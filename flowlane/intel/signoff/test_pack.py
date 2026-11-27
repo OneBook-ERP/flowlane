@@ -143,3 +143,34 @@ class TestPack(PackTestCase):
 		doc.snapshot = "{}"
 		with self.assertRaises(frappe.ValidationError):
 			doc.save(ignore_permissions=True)
+
+	def test_reject_then_approve_rest_stays_in_review(self):
+		name = self.submit()
+		rows = frappe.get_doc(pk.PACK, name).signatories
+		frappe.set_user(rows[0].user)
+		pk.act(name, rows[0].scope, "Reject")
+		self.approve_all(name)
+		self.assertEqual(frappe.db.get_value(pk.PACK, name, "status"), "In Review")
+
+	def test_two_signed_history_supersedes_all(self):
+		first = self.submit()
+		frappe.db.set_value(pk.PACK, first, "status", "Signed")  # legacy second Signed pack
+		old = frappe.copy_doc(frappe.get_doc(pk.PACK, first))
+		old.status = "Signed"
+		frappe.flags.intel_pack_write = True
+		old.insert(ignore_permissions=True)
+		frappe.flags.intel_pack_write = None
+		third = self.submit()
+		self.approve_all(third)
+		self.assertEqual(frappe.db.count(pk.PACK, {"company": "_Test Intel Co", "status": "Signed"}), 1)
+
+	def test_signed_signatories_frozen(self):
+		first = self.submit()
+		self.approve_all(first)
+		doc = frappe.get_doc(pk.PACK, first)
+		doc.signatories[0].user = USERS["d"] if doc.signatories[0].user != USERS["d"] else USERS["a"]
+		with self.assertRaises(frappe.ValidationError):
+			doc.save(ignore_permissions=True)
+
+	def test_next_version_tolerates_malformed(self):
+		self.assertEqual(pk._next_version(frappe._dict(version="abc"), {"L": "x"}, {}), "1.0")

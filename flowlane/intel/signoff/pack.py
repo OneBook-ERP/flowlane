@@ -3,7 +3,9 @@
 import json
 
 import frappe
+from frappe import scrub
 from frappe.utils import now_datetime
+from frappe.utils.synchronization import filelock
 
 from flowlane.flowlane_intel.doctype.intel_signed_pack.intel_signed_pack import FLAG
 from flowlane.intel.signoff.diff import diff_snapshots
@@ -27,8 +29,6 @@ def submit_for_review(map: str, signatories: list[dict], diagram_svg: str = "") 
 	snap = build_snapshot(map)
 	if not snap["steps"]:
 		frappe.throw(frappe._("The design has no steps; add steps before submitting for review"))
-	if frappe.db.exists(PACK, {"cycle": m.intel_cycle, "company": m.intel_company, "status": "In Review"}):
-		frappe.throw(frappe._("A pack for this design is already In Review; withdraw it first"))
 	hashes = lane_hashes(snap)
 	previous = _previous_signed(m.intel_cycle, m.intel_company)
 	prev_snap = json.loads(previous.snapshot) if previous else None
@@ -53,8 +53,11 @@ def submit_for_review(map: str, signatories: list[dict], diagram_svg: str = "") 
 			"signatories": rows,
 		}
 	)
-	with _pack_write():
-		pack.insert(ignore_permissions=True)
+	with filelock(f"intel_pack_{scrub(m.intel_cycle)}_{scrub(m.intel_company)}"):
+		if frappe.db.exists(PACK, {"cycle": m.intel_cycle, "company": m.intel_company, "status": "In Review"}):
+			frappe.throw(frappe._("A pack for this design is already In Review; withdraw it first"))
+		with _pack_write():
+			pack.insert(ignore_permissions=True)
 	return pack.name
 
 
@@ -68,7 +71,10 @@ def _previous_signed(cycle: str, company: str):
 def _next_version(previous, hashes: dict, prev_hashes: dict) -> str:
 	if not previous:
 		return "1.0"
-	major, minor = (int(p) for p in previous.version.split("."))
+	try:
+		major, minor = (int(p) for p in (previous.version or "").split("."))
+	except ValueError:
+		return "1.0"
 	lanes = [lane for lane in hashes if lane != OVERALL]
 	changed = [lane for lane in lanes if prev_hashes.get(lane) != hashes[lane]]
 	if lanes and len(changed) * 2 > len(lanes):
@@ -121,6 +127,7 @@ def act(pack: str, scope: str, decision: str, comment: str = "") -> dict:
 		frappe.throw(frappe._("Decision must be Approve or Reject"))
 	if APPROVER_ROLE not in frappe.get_roles():
 		frappe.throw(frappe._("Only an Intel Approver can sign"), frappe.PermissionError)
+	frappe.db.get_value(PACK, pack, "name", for_update=True)
 	doc = frappe.get_doc(PACK, pack)
 	if doc.status != "In Review":
 		frappe.throw(frappe._("Only a pack In Review can be signed"))

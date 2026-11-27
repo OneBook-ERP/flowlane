@@ -16,7 +16,13 @@ class IntelSignedPack(Document):
 			for field in FROZEN_FIELDS:
 				if self.get(field) != before.get(field):
 					frappe.throw(frappe._("A pack under review or signed cannot be edited"))
+		if before and before.status in ("Signed", "Superseded") and _rows(self) != _rows(before):
+			frappe.throw(frappe._("Signatories of a signed pack cannot be changed"))
 
 	def on_trash(self):
 		if self.status in FROZEN_STATUSES and not frappe.flags.get(FLAG):
 			frappe.throw(frappe._("A pack under review or signed cannot be deleted"))
+
+
+def _rows(doc) -> list:
+	return [r.as_dict(no_nulls=False, no_default_fields=True) for r in doc.signatories]

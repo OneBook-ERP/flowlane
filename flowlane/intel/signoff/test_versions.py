@@ -64,3 +64,8 @@ class TestVersions(PackTestCase):
 		self.approve_all(second.name)
 		self.add_gap(lanes[-1], "Another")
 		self.assertEqual(frappe.get_doc(pk.PACK, self.submit()).version, "2.1")
+
+	def test_minor_one_nine_to_one_ten(self):
+		first = self.signed_v1()
+		frappe.db.set_value(pk.PACK, first, "version", "1.9")
+		self.assertEqual(frappe.get_doc(pk.PACK, self.submit()).version, "1.10")
