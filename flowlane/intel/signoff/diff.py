@@ -60,9 +60,10 @@ def _changed_lanes(old: dict | None, new: dict, added: dict, removed: dict, chan
 
 def _row_lanes(section: str, row: dict, lane_of: dict, old_lane: dict) -> set:
 	if section == "scope":
-		return set()
+		return {"Overall"}
 	if section == "steps":
 		return {row["lane"], old_lane.get(row["step_id"])}
 	if section == "roles":
 		return {row["lane"]}
-	return {lane_of.get(row["from"] if section == "connections" else row["step_id"])}
+	step_id = row["from"] if section == "connections" else row["step_id"]
+	return {lane_of.get(step_id) or ("Overall" if step_id is None else None)}

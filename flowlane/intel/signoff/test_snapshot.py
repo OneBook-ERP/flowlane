@@ -2,7 +2,7 @@ import frappe
 
 from flowlane.intel.design.guard import intel_write
 from flowlane.intel.design.testing import IntelDesignTestCase
-from flowlane.intel.signoff.snapshot import _sorted, build_snapshot, canonical, content_hash, lane_hashes, lane_slices
+from flowlane.intel.signoff.snapshot import CONNECTION, _sorted, build_snapshot, canonical, content_hash, lane_hashes, lane_slices
 
 
 class TestSnapshot(IntelDesignTestCase):
@@ -42,4 +42,32 @@ class TestSnapshot(IntelDesignTestCase):
 		before, after = lane_hashes(snap), lane_hashes(build_snapshot(self.map))
 		self.assertNotEqual(before[lanes[0]], after[lanes[0]])
 		for lane in lanes[1:]:
+			self.assertEqual(before[lane], after[lane])
+
+	def test_gates_use_natural_keys(self):
+		gates = build_snapshot(self.map)["gates"]
+		names = set(frappe.get_all("Intel Setting Gate", pluck="name"))
+		for g in gates:
+			self.assertIn(".", g["gate"])
+			self.assertNotIn(g["gate"], names)
+
+	def test_dangling_connection_skipped(self):
+		parent = frappe.get_all("Flowlane Map Step", filters={"process_map": self.map}, pluck="name")[0]
+		before = len(build_snapshot(self.map)["connections"])
+		frappe.get_doc(  # bypass controller validation to simulate a stale row
+			{"doctype": CONNECTION, "parent": parent, "parenttype": "Flowlane Map Step", "parentfield": "connections", "to_step": "gone-step", "idx": 99}
+		).db_insert()
+		after = build_snapshot(self.map)["connections"]
+		self.assertEqual(len(after), before)
+		self.assertNotIn("gone-step", canonical(after))
+
+	def test_map_level_rule_changes_overall_only(self):
+		before = lane_hashes(build_snapshot(self.map))
+		self.assertIn("Overall", before)
+		rule = frappe.get_all("Intel Rule", filters={"process_map": self.map, "map_step": ["is", "not set"]}, pluck="name")[0]
+		with intel_write():
+			frappe.db.set_value("Intel Rule", rule, "plain_text", "changed text")
+		after = lane_hashes(build_snapshot(self.map))
+		self.assertNotEqual(before["Overall"], after["Overall"])
+		for lane in before.keys() - {"Overall"}:
 			self.assertEqual(before[lane], after[lane])

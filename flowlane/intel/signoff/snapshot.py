@@ -31,9 +31,21 @@ def build_snapshot(map: str) -> dict:
 		"roles": _roles(map),
 		"gaps": _gaps(map, step_ids),
 		"scope": _scope(map),
-		"gates": [{"gate": g["gate"], "open": g["open"]} for g in site_config.gate_states(m.intel_cycle)],
+		"gates": _gates(m.intel_cycle),
 	}
 	return _sorted(snap)
+
+
+def _gates(cycle: str) -> list[dict]:
+	"""Gates keyed by their natural key (settings_doctype.fieldname), never the DB name."""
+	keys = {
+		g.name: f"{g.settings_doctype}.{g.fieldname}"
+		for g in frappe.get_all("Intel Setting Gate", fields=["name", "settings_doctype", "fieldname"])
+	}
+	return [
+		{"gate": keys.get(g["gate"], g["gate"]), "from": g["from"], "to": g["to"], "effect": g["effect"], "open": g["open"]}
+		for g in site_config.gate_states(cycle)
+	]
 
 
 def _step(s) -> dict:
@@ -47,6 +59,7 @@ def _step(s) -> dict:
 
 
 def _connections(step_ids: dict) -> list[dict]:
+	"""Connections whose target step no longer exists (dangling) are skipped: a raw DB name must never enter the hash."""
 	if not step_ids:
 		return []
 	rows = frappe.get_all(
@@ -58,7 +71,7 @@ def _connections(step_ids: dict) -> list[dict]:
 	return [
 		{
 			"from": step_ids.get(r.parent),
-			"to": step_ids.get(r.to_step, r.to_step),
+			"to": step_ids[r.to_step],
 			"kind": kinds.get(r.intel_transition),
 			"transition": r.intel_transition,
 			"variant": r.intel_variant,
@@ -66,6 +79,7 @@ def _connections(step_ids: dict) -> list[dict]:
 			"label": r.label,
 		}
 		for r in rows
+		if r.to_step in step_ids
 	]
 
 
@@ -120,11 +134,18 @@ def content_hash(snap: dict) -> str:
 	return hashlib.sha256(canonical(snap).encode()).hexdigest()
 
 
+OVERALL = "Overall"
+
+
 def lane_slices(snap: dict) -> dict[str, dict]:
-	"""Per lane: its steps, outgoing connections, rules/gaps on its steps, and its role rows."""
+	"""Per lane: its steps, outgoing connections, rules/gaps on its steps, and its role rows.
+
+	A connection belongs to its source lane; a target-lane change re-signs via the target step row.
+	Rules/gaps with no step and all scope items form the pseudo-lane "Overall" (always present, always re-signs).
+	"""
 	lane_of = {s["step_id"]: s["lane"] for s in snap["steps"]}
 	lanes = {s["lane"] for s in snap["steps"]} | {r["lane"] for r in snap["roles"] if r["lane"]}
-	return {
+	out = {
 		lane: {
 			"steps": [s for s in snap["steps"] if s["lane"] == lane],
 			"connections": [c for c in snap["connections"] if lane_of.get(c["from"]) == lane],
@@ -132,8 +153,14 @@ def lane_slices(snap: dict) -> dict[str, dict]:
 			"gaps": [g for g in snap["gaps"] if lane_of.get(g["step_id"]) == lane],
 			"roles": [r for r in snap["roles"] if r["lane"] == lane],
 		}
-		for lane in sorted(lanes, key=str)
+		for lane in sorted(lanes - {OVERALL}, key=str)
 	}
+	out[OVERALL] = {
+		"rules": [r for r in snap["rules"] if r["step_id"] is None],
+		"gaps": [g for g in snap["gaps"] if g["step_id"] is None],
+		"scope": snap["scope"],
+	}
+	return out
 
 
 def lane_hashes(snap: dict) -> dict[str, str]:
