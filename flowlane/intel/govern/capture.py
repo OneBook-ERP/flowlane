@@ -10,22 +10,30 @@ _OWN_PREFIXES = ("Intel ", "Flowlane ")
 def capture_enabled() -> bool:
 	val = frappe.cache.get_value(_FLAG_KEY)
 	if val is None:
-		val = 1 if frappe.db.get_single_value("Intel Settings", "enable_event_capture") else 0
+		try:
+			val = 1 if frappe.db.get_single_value("Intel Settings", "enable_event_capture") else 0
+		except Exception:
+			val = 0  # pre-migrate: table missing, treat as off
 		frappe.cache.set_value(_FLAG_KEY, val)
 	return bool(val)
 
 
 def cycle_members() -> set:
+	local = getattr(frappe.local, "intel_cycle_members", None)
+	if local is not None:
+		return local
 	val = frappe.cache.get_value(_MEMBERS_KEY)
 	if val is None:
 		val = sorted(set(frappe.get_all("Intel Cycle Member", pluck="member_doctype")))
 		frappe.cache.set_value(_MEMBERS_KEY, val)
-	return set(val)
+	frappe.local.intel_cycle_members = set(val)
+	return frappe.local.intel_cycle_members
 
 
 def clear_cache(doc=None, method=None):
 	frappe.cache.delete_value(_FLAG_KEY)
 	frappe.cache.delete_value(_MEMBERS_KEY)
+	frappe.local.intel_cycle_members = None
 
 
 def _should_capture(doc) -> bool:
@@ -67,7 +75,14 @@ def record(doc, event, workflow_state=None):
 	except frappe.UniqueValidationError:
 		pass  # already recorded
 	except Exception:
+		_safe_log()
+
+
+def _safe_log():
+	try:
 		frappe.log_error(title="Intel capture failed")
+	except Exception:
+		pass
 
 
 def _guarded(doc, fn):
@@ -79,7 +94,7 @@ def _guarded(doc, fn):
 		if _should_capture(doc):
 			fn()
 	except Exception:
-		frappe.log_error(title="Intel capture failed")
+		_safe_log()
 	finally:
 		frappe.local.intel_capture_busy = False
 

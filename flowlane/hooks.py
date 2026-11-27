@@ -152,11 +152,13 @@ doc_events = {
 		"on_submit": "flowlane.intel.govern.capture.on_submit",
 		"on_cancel": "flowlane.intel.govern.capture.on_cancel",
 		"on_update": "flowlane.intel.govern.capture.on_update",
+		"on_update_after_submit": "flowlane.intel.govern.capture.on_update",
 	},
 	"Intel Settings": {"on_update": "flowlane.intel.govern.capture.clear_cache"},
 	"Intel Cycle": {
 		"on_update": "flowlane.intel.govern.capture.clear_cache",
 		"on_trash": "flowlane.intel.govern.capture.clear_cache",
+		"after_delete": "flowlane.intel.govern.capture.clear_cache",
 	},
 	"Flowlane Map Step": {
 		"validate": "flowlane.intel.design.guard.validate_map_step",

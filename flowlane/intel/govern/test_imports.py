@@ -23,6 +23,26 @@ class TestImports(IntegrationTestCase):
 		again = import_csv(src.name, f.file_url)  # dedupe
 		self.assertEqual(again["imported"], 0)
 
+	def test_bad_rows_reported_and_import_continues(self):
+		for d in ("amb-xyz", "amb-xyz", "ok-xyz"):
+			frappe.get_doc({"doctype": "ToDo", "description": d}).insert()
+		src = frappe.get_doc({"doctype": "Intel Import Source", "title": "t2-src2", "target_doctype": "ToDo",
+			"match_field": "description",
+			"column_map": json.dumps({"ref": "doc", "ts": "when", "note": "memo", "user_or_lane": "who"})}).insert()
+		csv_text = ("doc,when,memo,who\n,2026-02-01 09:00:00,a,L\namb-xyz,2026-02-01 09:00:00,b,L\n"
+			"ok-xyz,not-a-date,c,L\nok-xyz,,d,L\nok-xyz,2026-02-01 09:00:00,e,L\n")
+		f = frappe.get_doc({"doctype": "File", "file_name": "t2b.csv", "content": csv_text, "is_private": 1}).insert()
+		res = import_csv(src.name, f.file_url)
+		self.assertEqual(res["imported"], 1)
+		reasons = [r["reason"] for r in res["unmatched"]]
+		self.assertEqual(reasons, ["blank reference", "ambiguous match", "bad timestamp", "blank timestamp"])
+		self.assertEqual(frappe.db.get_value("Intel Import Source", src.name, "unmatched_count"), 4)
+
+	def test_match_field_validated(self):
+		with self.assertRaises(frappe.ValidationError):
+			frappe.get_doc({"doctype": "Intel Import Source", "title": "t2-bad", "target_doctype": "ToDo",
+				"match_field": "nope_field", "column_map": "{}"}).insert()
+
 	def test_manual_event(self):
 		todo = frappe.get_doc({"doctype": "ToDo", "description": "manual-t2"}).insert()
 		name = add_manual_event("ToDo", todo.name, "phoned vendor", "2026-02-02 10:00:00", "Buying", "phone")
