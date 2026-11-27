@@ -1,9 +1,12 @@
 <script setup>
 // Process Intel landing page: the cycles we can map, plus the extractor's last
 // run and a Re-scan button for Intel Consultants.
-import { computed } from 'vue'
+import { ref, computed } from 'vue'
+import { useRouter } from 'vue-router'
 import { Button, toast } from 'frappe-ui'
 import { lastRunResource, rescanResource, cycleGraphResource } from '@/intel/data/explorer.js'
+import { designsListResource } from '@/intel/data/design.js'
+import NewDesignDialog from '@/intel/components/NewDesignDialog.vue'
 
 const CYCLES = [
   { key: 'P2P', title: 'Procure to Pay', blurb: 'Material request, quotation, purchase order, receipt, invoice and payment.' },
@@ -20,6 +23,13 @@ const loadError = (key) => {
   const g = graphs[key]
   return g.loading ? null : g.error?.messages?.[0] || g.error?.message || null
 }
+
+// Designs: list_designs is restricted to Intel roles, so an error hides the section.
+const router = useRouter()
+const designs = designsListResource()
+const canDesign = computed(() => !designs.error && !!designs.data)
+const newFor = ref(null)
+const openDesign = (map) => router.push({ name: 'IntelDesign', params: { map } })
 
 const lastRun = lastRunResource()
 const rescan = rescanResource()
@@ -64,6 +74,29 @@ async function startRescan() {
         </component>
       </div>
 
+      <section v-if="canDesign" class="mt-8">
+        <div class="flex items-center justify-between">
+          <h2 class="text-lg font-semibold">To-Be designs</h2>
+          <div class="flex gap-2">
+            <Button v-for="c in CYCLES.filter((c) => !comingSoon(c.key))" :key="c.key" variant="subtle" @click="newFor = c.key">New {{ c.key }} design</Button>
+          </div>
+        </div>
+        <p v-if="!designs.data.length" class="mt-3 text-sm text-gray-600">No designs yet. Start one from a cycle above.</p>
+        <ul v-else class="mt-3 divide-y divide-gray-200 rounded-xl border border-gray-200 bg-white">
+          <li v-for="d in designs.data" :key="d.map">
+            <router-link :to="{ name: 'IntelDesign', params: { map: d.map } }" class="flex flex-wrap items-center justify-between gap-2 px-5 py-3 hover:bg-gray-50">
+              <div>
+                <div class="font-medium">{{ d.cycle }} · {{ d.company }}</div>
+                <div class="text-xs text-gray-500">{{ d.variants.join(', ') || 'no paths selected' }}</div>
+              </div>
+              <div class="text-xs text-gray-600">
+                {{ d.counts.deviations }} deviations · {{ d.counts.gaps_open }} gaps · {{ d.counts.rules }} rules · {{ d.counts.roles }} role rules
+              </div>
+            </router-link>
+          </li>
+        </ul>
+      </section>
+
       <section v-if="canRescan" class="mt-8 flex items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white p-5">
         <div class="text-sm">
           <div class="font-medium">Code scan</div>
@@ -75,5 +108,6 @@ async function startRescan() {
         <Button variant="subtle" :loading="rescan.loading" @click="startRescan">Re-scan</Button>
       </section>
     </div>
+    <NewDesignDialog v-if="newFor" :cycle="newFor" @close="newFor = null" @created="openDesign" />
   </div>
 </template>

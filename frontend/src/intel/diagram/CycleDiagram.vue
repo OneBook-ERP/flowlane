@@ -11,6 +11,9 @@ const props = defineProps({
   filters: { type: Object, required: true },
   highlightedVariant: { type: Object, default: null },
   selectedId: { type: String, default: null },
+  // Optional overrides (the designer): (edge) => style, (node info) => style.
+  edgeStyleFn: { type: Function, default: null },
+  nodeStyleFn: { type: Function, default: null },
 })
 const emit = defineEmits(['select'])
 
@@ -72,7 +75,8 @@ const edges = computed(() =>
   (layout.value?.edges || []).map((e) => {
     const source = (e.ids || [e.id]).map((id) => edgeById.value[id]).filter(Boolean)
     const full = { ...source[0], ...e, blocked: source.every((s) => s.blocked), gate: source.find((s) => s.gate)?.gate || null }
-    const style = edgeStyle(full, { highlightedVariant: props.highlightedVariant, filters: props.filters, activeStart: startHover.value })
+    const base = edgeStyle(full, { highlightedVariant: props.highlightedVariant, filters: props.filters, activeStart: startHover.value })
+    const style = props.edgeStyleFn ? { ...base, ...props.edgeStyleFn(full, source) } : base
     return {
       ...e,
       style,
@@ -90,6 +94,7 @@ function flagged(node) {
   return m.custom_fields + m.property_setters + m.server_scripts + m.client_scripts + m.print_formats + (m.doc_events?.length || 0) > 0
 }
 const info = (node) => nodeById.value[node.id] || {}
+const nodeLook = (node) => (props.nodeStyleFn ? props.nodeStyleFn(info(node)) : {})
 const trunc = (s, n = 22) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 </script>
 
@@ -165,18 +170,24 @@ const trunc = (s, n = 22) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
                 :width="n.w"
                 :height="n.h"
                 rx="8"
-                :fill="tint(n.lane).fill"
-                :stroke="selectedId === n.id ? '#111827' : tint(n.lane).stroke"
-                :stroke-width="selectedId === n.id ? 2.5 : 1.25"
-                :stroke-dasharray="info(n).missing ? '4 3' : undefined"
+                :fill="nodeLook(n).fill || tint(n.lane).fill"
+                :stroke="selectedId === n.id ? '#111827' : nodeLook(n).stroke || tint(n.lane).stroke"
+                :stroke-width="selectedId === n.id ? 2.5 : nodeLook(n).width || 1.25"
+                :stroke-dasharray="nodeLook(n).dash || (info(n).missing ? '4 3' : undefined)"
+                :opacity="nodeLook(n).opacity ?? 1"
               />
-              <text :x="n.x + 12" :y="n.y + n.h / 2" dominant-baseline="middle" font-size="12.5" font-weight="500" fill="#1f2937">
+              <text :x="n.x + 12" :y="n.y + n.h / 2" dominant-baseline="middle" font-size="12.5" font-weight="500" fill="#1f2937" :opacity="nodeLook(n).opacity ?? 1">
                 {{ trunc(info(n).label || n.id) }}
                 <title>{{ info(n).label || n.id }}</title>
               </text>
               <text v-if="filters.custom && flagged(n)" :x="n.x + n.w - 12" :y="n.y + 14" text-anchor="middle" font-size="12" fill="#b45309">
                 ⚑<title>Has customisations</title>
               </text>
+              <g v-if="info(n).gap_count" :transform="`translate(${n.x + n.w - 4},${n.y - 4})`">
+                <circle r="10" fill="#b45309" stroke="#fff" stroke-width="2" />
+                <text text-anchor="middle" dominant-baseline="central" font-size="11" font-weight="700" fill="#fff">{{ info(n).gap_count }}</text>
+                <title>{{ info(n).gap_count }} open gap{{ info(n).gap_count === 1 ? '' : 's' }}</title>
+              </g>
               <g v-if="info(n).workflow" :transform="`translate(${n.x + n.w - 14},${n.y + n.h - 13})`">
                 <path d="M0,-6 L6,0 L0,6 L-6,0 z" fill="#6b46c1" />
                 <title>Workflow: {{ info(n).workflow.name }}</title>
@@ -198,6 +209,10 @@ const trunc = (s, n = 22) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 
         <g>
           <template v-for="e in edges" :key="`l-${e.ids.join()}`">
+            <g v-if="e.style.label" :transform="`translate(${e.labelX},${e.labelY - 22})`">
+              <rect :x="-e.style.label.length * 3.4 - 8" y="-9" :width="e.style.label.length * 6.8 + 16" height="18" rx="9" fill="#fff" :stroke="e.style.stroke" />
+              <text x="0" y="0.5" text-anchor="middle" dominant-baseline="middle" font-size="10.5" font-weight="600" :fill="e.style.stroke">{{ e.style.label }}</text>
+            </g>
             <g v-if="e.partial && e.style.width > 1.5" :opacity="e.style.opacity" :transform="`translate(${e.labelX},${e.labelY})`">
               <rect x="-18" y="-8" width="36" height="14" rx="7" fill="#fff" stroke="#9ca3af" />
               <text x="0" y="0" text-anchor="middle" dominant-baseline="middle" font-size="9" fill="#4b5563">partial</text>

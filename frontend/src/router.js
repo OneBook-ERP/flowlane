@@ -40,6 +40,12 @@ const routes = [
     component: () => import('@/intel/pages/DoctypeLifecycle.vue'),
     props: true,
   },
+  {
+    path: '/intel/design/:map',
+    name: 'IntelDesign',
+    component: () => import('@/intel/pages/DesignEditor.vue'),
+    props: true,
+  },
 ]
 
 export const router = createRouter({
