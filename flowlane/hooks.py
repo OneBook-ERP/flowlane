@@ -184,6 +184,11 @@ doc_events = {
 # Scheduled Tasks
 # ---------------
 
+scheduler_events = {
+	"hourly": ["flowlane.intel.govern.job.scheduled_mine_hourly"],
+	"daily": ["flowlane.intel.govern.job.scheduled_mine_daily"],
+}
+
 # scheduler_events = {
 # 	"all": [
 # 		"flowlane.tasks.all"

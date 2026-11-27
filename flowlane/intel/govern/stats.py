@@ -1,0 +1,135 @@
+"""Edge and node statistics per (pack in force, company, month). Fully recomputed per (cycle, company): delete + insert."""
+
+from collections import defaultdict
+from statistics import median
+
+import frappe
+from frappe.utils import add_days, now_datetime
+
+from flowlane.intel.govern.cases import pack_in_force
+
+EDGE, NODE = "Intel Edge Stat", "Intel Node Stat"
+WAITING_DAYS = 3
+
+
+def compute_stats(cycle: str, company: str | None = None, exact_only: bool = False) -> dict:
+	"""Edge: count + median/p90 hours from upstream Submitted (fallback Created) to downstream Created.
+	Node: documents created in the month, waiting (submitted, no outbound link, older than 3 days; only doctypes that
+	have outbound links at all) and rework (Amended events). Period/pack come from the document's creation event."""
+	members = sorted(set(frappe.get_all("Intel Cycle Member", filters={"parent": cycle}, pluck="member_doctype")))
+	companies = [company] if company else sorted({c for c in frappe.get_all("Company", pluck="name")})
+	events = _events(members, exact_only)
+	out = {"edges": 0, "nodes": 0}
+	for comp in companies:
+		_clear(members, comp)
+		out["edges"] += _edges(cycle, comp, members, events)
+		out["nodes"] += _nodes(cycle, comp, members, events)
+	return out
+
+
+def _clear(members: list, company: str) -> None:
+	frappe.db.delete(EDGE, {"company": company, "from_doctype": ["in", members], "to_doctype": ["in", members]})
+	frappe.db.delete(NODE, {"company": company, "doctype": ["in", members]})
+
+
+def _events(members: list, exact_only: bool) -> dict:
+	"""{(doctype, name): {event: earliest ts}}"""
+	filters = {"ref_doctype": ["in", members], "event": ["in", ["Created", "Amended", "Submitted"]]}
+	if exact_only:
+		filters["ts_quality"] = "Exact"
+	out: dict = defaultdict(dict)
+	rows = frappe.get_all("Intel Event", filters=filters, fields=["ref_doctype", "ref_name", "event", "ts"], limit_page_length=0)
+	for r in rows:
+		cur = out[(r.ref_doctype, r.ref_name)]
+		if r.event not in cur or r.ts < cur[r.event]:
+			cur[r.event] = r.ts
+	return out
+
+
+def _created(ev: dict):
+	return ev.get("Created") or ev.get("Amended")
+
+
+def _period(ts) -> str:
+	return ts.strftime("%Y-%m")
+
+
+def _edges(cycle: str, company: str, members: list, events: dict) -> int:
+	links = frappe.get_all(
+		"Intel Doc Link",
+		filters={"company": company, "from_doctype": ["in", members], "to_doctype": ["in", members]},
+		fields=["from_doctype", "from_name", "to_doctype", "to_name"],
+		limit_page_length=0,
+	)
+	groups: dict = defaultdict(list)
+	for link in links:
+		down = _created(events.get((link.to_doctype, link.to_name), {}))
+		if not down:
+			continue
+		up = events.get((link.from_doctype, link.from_name), {})
+		start = up.get("Submitted") or _created(up)
+		hours = max((down - start).total_seconds() / 3600, 0) if start else None
+		pack = pack_in_force(cycle, company, down)
+		groups[(pack, _period(down), link.from_doctype, link.to_doctype)].append(hours)
+	for (pack, period, a, b), hours in groups.items():
+		known = sorted(h for h in hours if h is not None)
+		frappe.get_doc(
+			{
+				"doctype": EDGE,
+				"pack": pack,
+				"company": company,
+				"period": period,
+				"from_doctype": a,
+				"to_doctype": b,
+				"count": len(hours),
+				"median_hours": round(median(known), 2) if known else None,
+				"p90_hours": round(_percentile(known, 0.9), 2) if known else None,
+			}
+		).insert(ignore_permissions=True)
+	return len(groups)
+
+
+def _percentile(values: list, q: float) -> float:
+	pos = (len(values) - 1) * q
+	low = int(pos)
+	high = min(low + 1, len(values) - 1)
+	return values[low] + (values[high] - values[low]) * (pos - low)
+
+
+def _nodes(cycle: str, company: str, members: list, events: dict) -> int:
+	has_outbound = set(frappe.get_all("Intel Doc Link", filters={"company": company}, pluck="from_doctype"))
+	linked_from = set(frappe.db.get_all("Intel Doc Link", filters={"company": company}, fields=["from_doctype", "from_name"], as_list=True))
+	cutoff = add_days(now_datetime(), -WAITING_DAYS)
+	groups: dict = defaultdict(lambda: {"count": 0, "waiting": 0, "rework": 0})
+	for doctype in members:
+		names = _company_docs(doctype, company)
+		if not names:
+			continue
+		for name, docstatus in names.items():
+			ev = events.get((doctype, name), {})
+			created = _created(ev)
+			if not created:
+				continue
+			g = groups[(pack_in_force(cycle, company, created), _period(created), doctype)]
+			g["count"] += 1
+			g["rework"] += "Amended" in ev and 1 or 0
+			submitted = ev.get("Submitted")
+			if docstatus == 1 and submitted and submitted < cutoff and doctype in has_outbound and (doctype, name) not in linked_from:
+				g["waiting"] += 1
+	# the Node Stat field is literally named "doctype", which collides with Document.doctype: insert rows directly
+	now = now_datetime()
+	cols = ["name", "creation", "modified", "modified_by", "owner", "pack", "company", "period", "doctype", "count", "waiting", "rework_count"]
+	rows = [
+		[frappe.generate_hash(length=10), now, now, "Administrator", "Administrator", pack, company, period, doctype, g["count"], g["waiting"], g["rework"]]
+		for (pack, period, doctype), g in groups.items()
+	]
+	if rows:
+		frappe.db.bulk_insert(NODE, cols, rows)
+	return len(groups)
+
+
+def _company_docs(doctype: str, company: str) -> dict:
+	if not frappe.get_meta(doctype).has_field("company"):
+		return {}
+	rows = frappe.get_all(doctype, filters={"company": company}, fields=["name", "docstatus"], limit_page_length=0)
+	return {r.name: r.docstatus for r in rows}

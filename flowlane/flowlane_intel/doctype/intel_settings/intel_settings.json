@@ -7,7 +7,9 @@
  "field_order": [
   "enable_event_capture",
   "mining_schedule",
-  "visibility_mode"
+  "visibility_mode",
+  "last_mined_at",
+  "last_mining_summary"
  ],
  "fields": [
   {
@@ -29,6 +31,18 @@
    "fieldtype": "Select",
    "label": "Visibility Mode",
    "options": "Analyst-all\nLane-masked"
+  },
+  {
+   "fieldname": "last_mined_at",
+   "fieldtype": "Datetime",
+   "label": "Last Mined At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_mining_summary",
+   "fieldtype": "Small Text",
+   "label": "Last Mining Summary",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
@@ -40,8 +54,20 @@
  "name": "Intel Settings",
  "owner": "Administrator",
  "permissions": [
-  {"create": 1, "email": 1, "print": 1, "read": 1, "role": "System Manager", "share": 1, "write": 1},
-  {"read": 1, "role": "Intel Consultant", "write": 1}
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Intel Consultant",
+   "write": 1
+  }
  ],
  "sort_field": "creation",
  "sort_order": "DESC",
