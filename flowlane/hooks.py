@@ -147,6 +147,17 @@ after_migrate = "flowlane.setup.ensure_setup"
 # Hook on document methods and events
 
 doc_events = {
+	"*": {
+		"after_insert": "flowlane.intel.govern.capture.on_after_insert",
+		"on_submit": "flowlane.intel.govern.capture.on_submit",
+		"on_cancel": "flowlane.intel.govern.capture.on_cancel",
+		"on_update": "flowlane.intel.govern.capture.on_update",
+	},
+	"Intel Settings": {"on_update": "flowlane.intel.govern.capture.clear_cache"},
+	"Intel Cycle": {
+		"on_update": "flowlane.intel.govern.capture.clear_cache",
+		"on_trash": "flowlane.intel.govern.capture.clear_cache",
+	},
 	"Flowlane Map Step": {
 		"validate": "flowlane.intel.design.guard.validate_map_step",
 		"on_trash": "flowlane.intel.design.guard.validate_map_step",
