@@ -25,6 +25,9 @@ const tab = ref('variants')
 const selectedId = ref(null)
 const busy = ref(false)
 const filters = { ...DEFAULT_FILTERS, other: true }
+const canWrite = computed(() => !!design.value?.can_write)
+// Client customisation, not the site-wide marker counts, drives the flag here.
+const flagFn = (node) => node.intel_state === 'Configured'
 
 const selectedNode = computed(() => graph.value?.nodes.find((n) => n.id === selectedId.value) || null)
 const focusStep = computed(() => selectedNode.value?.step || null)
@@ -58,7 +61,7 @@ function nodeStyleFn(node) {
   const state = node.intel_state || 'Standard'
   if (state !== 'Standard') return designStyle(node, { differencesOnly: differencesOnly.value })
   const faded = differencesOnly.value && !changedNodeIds.value.has(node.id)
-  return { opacity: faded ? 0.45 : 1 }
+  return { opacity: faded ? 0.35 : 1 }
 }
 
 function selectNode(id) {
@@ -72,8 +75,10 @@ async function run(method, params, done) {
     const result = await api(method, params)
     await resource.reload()
     done?.(result)
+    return true
   } catch (e) {
     toast.error(errorText(e))
+    return false
   } finally {
     busy.value = false
   }
@@ -141,6 +146,7 @@ const LEGEND = [
           :selected-id="selectedId"
           :edge-style-fn="edgeStyleFn"
           :node-style-fn="nodeStyleFn"
+          :flag-fn="flagFn"
           @select="selectNode"
         />
       </main>
@@ -165,12 +171,12 @@ const LEGEND = [
           </span>
         </div>
         <div class="min-h-0 flex-1 overflow-y-auto p-4">
-          <VariantPicker v-if="tab === 'variants'" :variants="graph.variants" :selected="design.variants_selected" :busy="busy" @change="changeVariants" />
-          <GapPanel v-else-if="tab === 'gaps'" :gaps="design.gaps" :nodes="graph.nodes" :focus-step="focusStep" :busy="busy" @save="saveGap" @delete="remove('delete_gap')($event)" @clear-focus="selectedId = null" />
-          <RulesPanel v-else-if="tab === 'rules'" :rules="design.rules" :nodes="graph.nodes" :focus-step="focusStep" :busy="busy" @save="saveRule" @delete="remove('delete_rule')($event)" @clear-focus="selectedId = null" />
-          <RoleMatrix v-else-if="tab === 'roles'" :rows="design.roles" :lanes="lanes" :doctypes="doctypes" :busy="busy" @save="saveRole" @delete="remove('delete_role_row')($event)" />
-          <ScopePanel v-else-if="tab === 'scope'" :items="design.scope" :busy="busy" @save="saveScope" @delete="remove('delete_scope')($event)" />
-          <ProposalsPanel v-else :proposals="design.proposals" :busy="busy" @apply="applyProposals" />
+          <VariantPicker v-if="tab === 'variants'" :variants="graph.variants" :selected="design.variants_selected" :busy="busy" :can-write="canWrite" @change="changeVariants" />
+          <GapPanel v-else-if="tab === 'gaps'" :gaps="design.gaps" :nodes="graph.nodes" :focus-step="focusStep" :busy="busy" :can-write="canWrite" :saver="saveGap" @delete="remove('delete_gap')($event)" @clear-focus="selectedId = null" />
+          <RulesPanel v-else-if="tab === 'rules'" :rules="design.rules" :nodes="graph.nodes" :focus-step="focusStep" :busy="busy" :can-write="canWrite" :saver="saveRule" @delete="remove('delete_rule')($event)" @clear-focus="selectedId = null" />
+          <RoleMatrix v-else-if="tab === 'roles'" :rows="design.roles" :lanes="lanes" :doctypes="doctypes" :busy="busy" :can-write="canWrite" :saver="saveRole" @delete="remove('delete_role_row')($event)" />
+          <ScopePanel v-else-if="tab === 'scope'" :items="design.scope" :busy="busy" :can-write="canWrite" :saver="saveScope" @delete="remove('delete_scope')($event)" />
+          <ProposalsPanel v-else :proposals="design.proposals" :busy="busy" :can-write="canWrite" @apply="applyProposals" />
         </div>
       </aside>
     </div>

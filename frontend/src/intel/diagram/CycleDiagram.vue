@@ -14,6 +14,7 @@ const props = defineProps({
   // Optional overrides (the designer): (edge) => style, (node info) => style.
   edgeStyleFn: { type: Function, default: null },
   nodeStyleFn: { type: Function, default: null },
+  flagFn: { type: Function, default: null }, // replaces the customisation-marker test
 })
 const emit = defineEmits(['select'])
 
@@ -89,6 +90,7 @@ const colors = computed(() => [...new Set(edges.value.map((e) => e.style.stroke)
 const markerId = (c) => `arrow-${c.slice(1)}`
 
 function flagged(node) {
+  if (props.flagFn) return props.flagFn(info(node))
   const m = nodeById.value[node.id]?.markers
   if (!m) return false
   return m.custom_fields + m.property_setters + m.server_scripts + m.client_scripts + m.print_formats + (m.doc_events?.length || 0) > 0

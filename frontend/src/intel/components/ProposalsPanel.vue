@@ -3,7 +3,7 @@
 import { ref, watch } from 'vue'
 import { Button } from 'frappe-ui'
 
-const props = defineProps({ proposals: { type: Array, required: true }, busy: Boolean })
+const props = defineProps({ proposals: { type: Array, required: true }, busy: Boolean, canWrite: Boolean })
 const emit = defineEmits(['apply'])
 
 const ACTIONS = { add_connection: 'Add path', unavailable: 'No longer available', remove_variant_connection: 'Remove path' }
@@ -28,7 +28,7 @@ const toggle = (id) => (ticked.value = ticked.value.includes(id) ? ticked.value.
           </label>
         </li>
       </ul>
-      <Button class="mt-3" variant="solid" :loading="busy" :disabled="!ticked.length" @click="emit('apply', ticked)">
+      <Button v-if="canWrite" class="mt-3" variant="solid" :loading="busy" :disabled="!ticked.length" @click="emit('apply', ticked)">
         Apply {{ ticked.length }} change{{ ticked.length === 1 ? '' : 's' }}
       </Button>
     </template>

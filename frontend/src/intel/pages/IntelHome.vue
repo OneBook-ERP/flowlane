@@ -28,6 +28,7 @@ const loadError = (key) => {
 const router = useRouter()
 const designs = designsListResource()
 const canDesign = computed(() => !designs.error && !!designs.data)
+const canWrite = computed(() => !!designs.data?.can_write)
 const newFor = ref(null)
 const openDesign = (map) => router.push({ name: 'IntelDesign', params: { map } })
 
@@ -77,13 +78,13 @@ async function startRescan() {
       <section v-if="canDesign" class="mt-8">
         <div class="flex items-center justify-between">
           <h2 class="text-lg font-semibold">To-Be designs</h2>
-          <div class="flex gap-2">
+          <div v-if="canWrite" class="flex gap-2">
             <Button v-for="c in CYCLES.filter((c) => !comingSoon(c.key))" :key="c.key" variant="subtle" @click="newFor = c.key">New {{ c.key }} design</Button>
           </div>
         </div>
-        <p v-if="!designs.data.length" class="mt-3 text-sm text-gray-600">No designs yet. Start one from a cycle above.</p>
+        <p v-if="!designs.data.designs.length" class="mt-3 text-sm text-gray-600">No designs yet. Start one from a cycle above.</p>
         <ul v-else class="mt-3 divide-y divide-gray-200 rounded-xl border border-gray-200 bg-white">
-          <li v-for="d in designs.data" :key="d.map">
+          <li v-for="d in designs.data.designs" :key="d.map">
             <router-link :to="{ name: 'IntelDesign', params: { map: d.map } }" class="flex flex-wrap items-center justify-between gap-2 px-5 py-3 hover:bg-gray-50">
               <div>
                 <div class="font-medium">{{ d.cycle }} · {{ d.company }}</div>

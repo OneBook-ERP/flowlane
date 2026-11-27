@@ -27,6 +27,10 @@ def _can_read() -> None:
 	frappe.only_for(READ_ROLES)
 
 
+def _has_write() -> bool:
+	return bool(set(frappe.get_roles()) & set(WRITE_ROLES))
+
+
 def _can_write() -> None:
 	frappe.only_for(WRITE_ROLES)
 
@@ -44,7 +48,7 @@ def _intel_map(map: str) -> frappe._dict:
 
 
 @frappe.whitelist()
-def list_designs() -> list[dict]:
+def list_designs() -> dict:
 	_can_read()
 	maps = frappe.get_all(
 		MAP_DOCTYPE,
@@ -52,7 +56,7 @@ def list_designs() -> list[dict]:
 		fields=["name", "intel_cycle", "intel_company", "map_title", "intel_variants"],
 		order_by="modified desc",
 	)
-	return [
+	designs = [
 		{
 			"map": m.name,
 			"cycle": m.intel_cycle,
@@ -63,6 +67,7 @@ def list_designs() -> list[dict]:
 		}
 		for m in maps
 	]
+	return {"designs": designs, "can_write": _has_write()}
 
 
 def _counts(map: str) -> dict:
@@ -110,6 +115,7 @@ def get_design(map: str) -> dict:
 	graph = _graph(m, gaps)
 	return {
 		"map": map,
+		"can_write": _has_write(),
 		"cycle": m.intel_cycle,
 		"company": m.intel_company,
 		"variants_selected": variants,
@@ -296,6 +302,10 @@ def _variants(m, edges: list[dict]) -> list[dict]:
 	]
 
 
+def _n(count: int, noun: str) -> str:
+	return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
 def _summary(m, graph: dict, gaps: list[dict]) -> dict:
 	standard = frappe.db.count("Flowlane Map Step", {"process_map": m.name, "intel_state": "Standard"})
 	deviations = sum(1 for e in graph["edges"] if e["intel_state"] == "Deviation")
@@ -308,7 +318,9 @@ def _summary(m, graph: dict, gaps: list[dict]) -> dict:
 		"gaps_open": gaps_open,
 		"rules": rules,
 		"role_rules": role_rules,
-		"text": f"Standard {m.intel_cycle} + {deviations} deviations + {gaps_open} gaps + {rules} rules + {role_rules} role rules",
+		"text": (
+			f"Standard {m.intel_cycle} + {_n(deviations, 'deviation')} + {_n(gaps_open, 'gap')} + {_n(rules, 'rule')} + {_n(role_rules, 'role rule')}"
+		),
 	}
 
 

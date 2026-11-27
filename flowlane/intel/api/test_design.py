@@ -65,8 +65,9 @@ class TestDesignApi(IntegrationTestCase):
 			self.assertTrue(edge["in_variant"])
 			self.assertIn(edge["from"], {n["id"] for n in graph["nodes"]})
 		self.assertEqual(data["summary"]["deviations"], 1)
-		self.assertTrue(data["summary"]["text"].startswith("Standard P2P + 1 deviations + 0 gaps + "))
+		self.assertTrue(data["summary"]["text"].startswith("Standard P2P + 1 deviation + 0 gaps + "))
 		self.assertEqual(data["variants_selected"], ["Standard", SKIP])
+		self.assertTrue(data["can_write"])
 
 	def test_gap_crud_marks_step_gap_state(self):
 		before = self._node("Purchase Order")["intel_state"]
@@ -131,7 +132,7 @@ class TestDesignApi(IntegrationTestCase):
 		self.assertEqual([p for p in design.get_design(self.map)["proposals"] if (p["from"], p["to"]) == PAIR], [])
 
 	def test_designs_listing_variants_and_clone_guard(self):
-		listed = [d for d in design.list_designs() if d["map"] == self.map]
+		listed = [d for d in design.list_designs()["designs"] if d["map"] == self.map]
 		self.assertEqual(len(listed), 1)
 		self.assertEqual(set(listed[0]["counts"]), {"deviations", "gaps_open", "rules", "roles"})
 		with self.assertRaises(frappe.ValidationError):
@@ -142,6 +143,8 @@ class TestDesignApi(IntegrationTestCase):
 		frappe.get_doc({"doctype": "User", "email": APPROVER, "first_name": "Approver", "send_welcome_email": 0, "roles": [{"role": "Intel Approver"}]}).insert(ignore_permissions=True)
 		frappe.set_user(APPROVER)
 		self.assertEqual(design.get_design(self.map)["map"], self.map)
+		self.assertFalse(design.get_design(self.map)["can_write"])
+		self.assertFalse(design.list_designs()["can_write"])
 		with self.assertRaises(frappe.PermissionError):
 			design.save_gap({"process_map": self.map, "gap_type": "Other", "title": "x", "acceptance_test": "y"})
 		with self.assertRaises(frappe.PermissionError):

@@ -1,6 +1,6 @@
 <script setup>
 // Business rules the consultant records against a step or the whole process.
-import { ref, computed, watch } from 'vue'
+import { ref, computed } from 'vue'
 import { Button } from 'frappe-ui'
 
 const props = defineProps({
@@ -8,20 +8,22 @@ const props = defineProps({
   nodes: { type: Array, required: true },
   focusStep: { type: String, default: null },
   busy: Boolean,
+  canWrite: Boolean,
+  saver: { type: Function, required: true },
 })
-const emit = defineEmits(['save', 'delete', 'clear-focus'])
+const emit = defineEmits(['delete', 'clear-focus'])
 
 const TYPES = ['Approval', 'Setting', 'Validation', 'Other']
 const blank = () => ({ map_step: props.focusStep || '', rule_type: 'Approval', plain_text: '', source: 'Consultant' })
 const form = ref(blank())
 const adding = ref(false)
-watch(() => props.focusStep, () => (form.value = blank()))
+const confirmDelete = (r) => confirm('Delete this rule?') && emit('delete', r.name)
 
 const stepLabel = (step) => props.nodes.find((n) => n.step === step)?.label || 'Whole process'
 const shown = computed(() => (props.focusStep ? props.rules.filter((r) => r.map_step === props.focusStep) : props.rules))
 
-function submit() {
-  emit('save', { ...form.value, map_step: form.value.map_step || null })
+async function submit() {
+  if (!(await props.saver({ ...form.value, map_step: form.value.map_step || null }))) return
   form.value = blank()
   adding.value = false
 }
@@ -38,13 +40,13 @@ function submit() {
       <li v-for="r in shown" :key="r.name" class="rounded-lg border border-gray-200 p-2.5">
         <div class="flex items-start justify-between gap-2">
           <div>{{ r.plain_text }}</div>
-          <button class="text-gray-400 hover:text-red-600" aria-label="Delete rule" @click="emit('delete', r.name)">✕</button>
+          <button v-if="canWrite" class="text-gray-400 hover:text-red-600" aria-label="Delete rule" @click="confirmDelete(r)">✕</button>
         </div>
         <div class="text-xs text-gray-500">{{ r.rule_type || 'Rule' }} · {{ stepLabel(r.map_step) }} · {{ r.source }}</div>
       </li>
     </ul>
-    <Button v-if="!adding" variant="subtle" @click="adding = true">Add rule</Button>
-    <form v-else class="space-y-2 rounded-lg border border-gray-300 p-3" @submit.prevent="submit">
+    <Button v-if="canWrite && !adding" variant="subtle" @click="(form = blank()), (adding = true)">Add rule</Button>
+    <form v-else-if="canWrite" class="space-y-2 rounded-lg border border-gray-300 p-3" @submit.prevent="submit">
       <select v-model="form.map_step" class="w-full rounded border border-gray-300 px-2 py-1.5">
         <option value="">Whole process</option>
         <option v-for="n in nodes.filter((n) => n.step)" :key="n.step" :value="n.step">{{ n.label }}</option>

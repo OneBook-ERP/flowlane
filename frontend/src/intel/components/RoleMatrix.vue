@@ -3,19 +3,20 @@
 import { ref } from 'vue'
 import { Button } from 'frappe-ui'
 
-defineProps({ rows: { type: Array, required: true }, lanes: { type: Array, required: true }, doctypes: { type: Array, required: true }, busy: Boolean })
-const emit = defineEmits(['save', 'delete'])
+const props = defineProps({ rows: { type: Array, required: true }, lanes: { type: Array, required: true }, doctypes: { type: Array, required: true }, busy: Boolean, canWrite: Boolean, saver: { type: Function, required: true } })
+const emit = defineEmits(['delete'])
 
 const ACTIONS = ['Create', 'Approve', 'Submit', 'Cancel']
 const blank = () => ({ lane: '', doctype_name: '', action: 'Approve', frappe_roles: '', users: '' })
 const form = ref(blank())
 const adding = ref(false)
 
-function submit() {
-  emit('save', { ...form.value })
+async function submit() {
+  if (!(await props.saver({ ...form.value }))) return
   form.value = blank()
   adding.value = false
 }
+const confirmDelete = (r) => confirm('Delete this role rule?') && emit('delete', r.name)
 </script>
 
 <template>
@@ -29,12 +30,12 @@ function submit() {
           <td class="pr-2">{{ r.action }}</td>
           <td class="pr-2">{{ r.lane }}</td>
           <td class="pr-2">{{ r.frappe_roles || r.users }}</td>
-          <td><button class="text-gray-400 hover:text-red-600" aria-label="Delete role rule" @click="emit('delete', r.name)">✕</button></td>
+          <td><button v-if="canWrite" class="text-gray-400 hover:text-red-600" aria-label="Delete role rule" @click="confirmDelete(r)">✕</button></td>
         </tr>
       </tbody>
     </table>
-    <Button v-if="!adding" variant="subtle" @click="adding = true">Add role rule</Button>
-    <form v-else class="space-y-2 rounded-lg border border-gray-300 p-3" @submit.prevent="submit">
+    <Button v-if="canWrite && !adding" variant="subtle" @click="adding = true">Add role rule</Button>
+    <form v-else-if="canWrite" class="space-y-2 rounded-lg border border-gray-300 p-3" @submit.prevent="submit">
       <select v-model="form.doctype_name" class="w-full rounded border border-gray-300 px-2 py-1.5">
         <option value="" disabled>Document</option>
         <option v-for="d in doctypes" :key="d">{{ d }}</option>
