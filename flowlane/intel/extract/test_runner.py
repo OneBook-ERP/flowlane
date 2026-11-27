@@ -1,0 +1,91 @@
+import json
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from flowlane.intel.extract.runner import fingerprint, run_extraction
+
+PAIRS = [
+	("Material Request", "Purchase Order"),
+	("Material Request", "Supplier Quotation"),
+	("Material Request", "Request for Quotation"),
+	("Supplier Quotation", "Purchase Order"),
+	("Sales Order", "Purchase Order"),
+	("Sales Order", "Material Request"),
+	("Purchase Order", "Purchase Receipt"),
+	("Purchase Order", "Purchase Invoice"),
+	("Purchase Receipt", "Purchase Invoice"),
+	("Quotation", "Sales Order"),
+	("Sales Order", "Delivery Note"),
+	("Sales Order", "Sales Invoice"),
+	("Delivery Note", "Sales Invoice"),
+]
+
+
+def _get(frm, to, kind):
+	return frappe.db.get_value(
+		"Intel Transition",
+		{"from_doctype": frm, "to_doctype": to, "kind": kind, "active": 1},
+		["name", "link_child_doctype", "link_field", "requires_submitted"],
+		as_dict=True,
+	)
+
+
+def _diff(run):
+	value = frappe.db.get_value("Intel Extractor Run", run, "diff_summary")
+	return json.loads(value) if isinstance(value, str) else value
+
+
+class TestRunner(IntegrationTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		cls.run_name = run_extraction()
+
+	def test_fingerprint_stable(self):
+		self.assertEqual(fingerprint("A", "B", "Mapper", "m"), fingerprint("A", "B", "Mapper", "m"))
+		self.assertEqual(len(fingerprint("A", "B", "Mapper", "m")), 40)
+
+	def test_known_p2p_o2c_transitions_found(self):
+		for frm, to in PAIRS:
+			self.assertTrue(_get(frm, to, "Mapper"), f"missing {frm} -> {to}")
+
+	def test_po_to_pr_link_field(self):
+		row = _get("Purchase Order", "Purchase Receipt", "Mapper")
+		self.assertEqual(row.link_child_doctype, "Purchase Receipt Item")
+		self.assertEqual(row.link_field, "purchase_order")
+		self.assertEqual(row.requires_submitted, 1)
+
+	def test_new_without_source_added(self):
+		for to in ("Purchase Order", "Purchase Invoice"):
+			self.assertTrue(_get("__new__", to, "Manual"))
+
+	def test_link_spec_transitions(self):
+		for frm in ("Purchase Order", "Purchase Invoice"):
+			row = _get(frm, "Payment Entry", "Payment Reference")
+			self.assertTrue(row)
+			self.assertEqual(row.link_child_doctype, "Payment Entry Reference")
+
+	def test_rerun_is_idempotent(self):
+		before = frappe.db.count("Intel Transition", {"active": 1})
+		run = run_extraction()
+		self.assertEqual(frappe.db.count("Intel Transition", {"active": 1}), before)
+		self.assertEqual(_diff(run)["added"], [])
+		self.assertEqual(frappe.db.get_value("Intel Extractor Run", run, "status"), "Done")
+
+	def test_missing_transition_deactivated(self):
+		fp = fingerprint("Fake A", "Fake B", "Mapper", "fake.method")
+		frappe.get_doc(
+			{
+				"doctype": "Intel Transition",
+				"fingerprint": fp,
+				"from_doctype": "Fake A",
+				"to_doctype": "Fake B",
+				"kind": "Mapper",
+				"method": "fake.method",
+				"active": 1,
+			}
+		).insert(ignore_permissions=True)
+		run = run_extraction()
+		self.assertEqual(frappe.db.get_value("Intel Transition", fp, "active"), 0)
+		self.assertIn(fp, _diff(run)["removed"])

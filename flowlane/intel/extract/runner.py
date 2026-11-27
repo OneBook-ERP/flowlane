@@ -1,0 +1,237 @@
+"""Extractor run: scanner hits + catalogue -> persistent Intel Transition rows."""
+
+import hashlib
+import json
+
+import frappe
+from frappe.utils import now_datetime
+
+from flowlane.intel.extract.dashboards import scan_dashboards
+from flowlane.intel.extract.mappers import scan_app
+
+NEW = "__new__"
+PAYMENT_ENTRY = "Payment Entry"
+COPY_FIELDS = (
+	"from_doctype",
+	"to_doctype",
+	"kind",
+	"method",
+	"app",
+	"source_file",
+	"source_line",
+	"link_child_doctype",
+	"link_field",
+	"requires_submitted",
+	"partial_allowed",
+	"condition_text",
+	"is_dynamic",
+)
+
+
+def fingerprint(from_doctype: str, to_doctype: str, kind: str, method: str) -> str:
+	return hashlib.sha1("|".join((from_doctype, to_doctype, kind, method)).encode()).hexdigest()
+
+
+def run_extraction() -> str:
+	run = frappe.get_doc(
+		{"doctype": "Intel Extractor Run", "started_on": now_datetime(), "status": "Running"}
+	).insert(ignore_permissions=True)
+	savepoint = "intel_extract"
+	frappe.db.savepoint(savepoint)
+	try:
+		_extract(run)
+	except Exception:
+		frappe.db.rollback(save_point=savepoint)
+		frappe.db.set_value(
+			"Intel Extractor Run",
+			run.name,
+			{"status": "Failed", "finished_on": now_datetime(), "error": frappe.get_traceback()},
+		)
+		if not frappe.flags.in_test:
+			frappe.db.commit()
+		raise
+	return run.name
+
+
+def _extract(run) -> None:
+	seen: dict[str, dict] = {}
+	apps = frappe.get_installed_apps()
+	for app in apps:
+		for hit in scan_app(app, frappe.get_app_path(app)):
+			_add_hit(seen, app, hit)
+	members = _cycle_members()
+	_add_new_transitions(seen, members)
+	_add_link_specs(seen, members)
+	_add_dashboards(seen, [m["name"] for m in members])
+	diff = _upsert(seen, run.name)
+	run.db_set(
+		{
+			"status": "Done",
+			"finished_on": now_datetime(),
+			"apps_scanned": json.dumps(apps),
+			"counts": json.dumps(_counts(seen)),
+			"diff_summary": json.dumps(diff),
+		}
+	)
+
+
+def _put(seen: dict, **row) -> None:
+	fp = fingerprint(row["from_doctype"], row["to_doctype"], row["kind"], row["method"])
+	seen.setdefault(fp, {"fingerprint": fp, "active": 1, **row})
+
+
+def _add_hit(seen: dict, app: str, hit) -> None:
+	dynamic = bool(hit.is_dynamic)
+	frm, to = hit.from_doctype or "?", hit.to_doctype or "?"
+	method = hit.method
+	if dynamic:
+		frm, to, method = "?", "?", f"{hit.method}:{hit.source_line}"
+	_put(
+		seen,
+		from_doctype=frm,
+		to_doctype=to,
+		kind="Mapper",
+		method=method,
+		app=app,
+		source_file=hit.source_file,
+		source_line=hit.source_line,
+		link_child_doctype=hit.link_child_doctype,
+		link_field=hit.link_field,
+		requires_submitted=int(hit.requires_submitted),
+		partial_allowed=int(hit.partial_allowed),
+		condition_text=hit.condition_text,
+		is_dynamic=int(dynamic),
+	)
+
+
+def _cycle_members() -> list[dict]:
+	"""Distinct member doctypes that exist on this site, with their cycles and traits."""
+	found: dict[str, dict] = {}
+	for cycle in frappe.get_all("Intel Cycle", pluck="name"):
+		for row in frappe.get_doc("Intel Cycle", cycle).members:
+			dt = row.member_doctype
+			if not dt or not frappe.db.exists("DocType", dt):
+				continue
+			if dt not in found:
+				meta = frappe.get_meta(dt)
+				found[dt] = {
+					"name": dt,
+					"cycles": set(),
+					"submittable": bool(meta.is_submittable),
+					"standalone": not (meta.istable or meta.issingle),
+				}
+			found[dt]["cycles"].add(cycle)
+	return list(found.values())
+
+
+def _add_dashboards(seen: dict, doctypes: list[str]) -> None:
+	# a dashboard also lists upstream documents, so a mapper/link spec in either direction wins
+	known = {(r["from_doctype"], r["to_doctype"]) for r in seen.values() if r["kind"] != "Manual"}
+	for frm, to, fieldname in scan_dashboards(doctypes):
+		if (frm, to) in known or (to, frm) in known:
+			continue
+		_put(
+			seen,
+			from_doctype=frm,
+			to_doctype=to,
+			kind="Dashboard",
+			method=f"dashboard:{fieldname}",
+			link_field=fieldname,
+		)
+
+
+def _add_new_transitions(seen: dict, members: list[dict]) -> None:
+	for member in members:
+		if member["standalone"]:
+			_put(
+				seen,
+				from_doctype=NEW,
+				to_doctype=member["name"],
+				kind="Manual",
+				method="manual:new",
+			)
+
+
+def _add_link_specs(seen: dict, members: list[dict]) -> None:
+	for spec in frappe.get_all(
+		"Intel Link Spec",
+		fields=["child_doctype", "doctype_field", "name_field", "kind", "cycle"],
+	):
+		method = f"linkspec:{spec.kind}:{spec.child_doctype}.{spec.name_field}"
+		if spec.kind == "Payment Reference":
+			targets = [
+				m["name"]
+				for m in members
+				if m["submittable"]
+				and m["name"] != PAYMENT_ENTRY
+				and (not spec.cycle or spec.cycle in m["cycles"])
+			]
+			for dt in targets:
+				_put(
+					seen,
+					from_doctype=dt,
+					to_doctype=PAYMENT_ENTRY,
+					kind="Payment Reference",
+					method=method,
+					link_child_doctype=spec.child_doctype,
+					link_field=spec.name_field,
+					# the miner filters child rows on <doctype_field> = from_doctype
+					condition_text=f"doctype_field={spec.doctype_field}" if spec.doctype_field else "",
+				)
+		elif spec.kind in ("Return", "Amend"):
+			for dt in (spec.child_doctype,):
+				_put(
+					seen,
+					from_doctype=dt,
+					to_doctype=dt,
+					kind=spec.kind,
+					method=method,
+					link_child_doctype=spec.child_doctype,
+					link_field=spec.name_field,
+				)
+
+
+def _upsert(seen: dict, run_name: str) -> dict:
+	diff = {"added": [], "removed": [], "changed": []}
+	existing = {r.name: r for r in frappe.get_all("Intel Transition", fields=["name", "active", *COPY_FIELDS])}
+	for fp, row in seen.items():
+		old = existing.get(fp)
+		values = {k: row.get(k) for k in COPY_FIELDS if k in row}
+		if old is None:
+			frappe.get_doc(
+				{"doctype": "Intel Transition", "fingerprint": fp, "active": 1, "last_run": run_name, **values}
+			).insert(ignore_permissions=True)
+			diff["added"].append(fp)
+			continue
+		changes = {k: v for k, v in values.items() if (old.get(k) or None) != (v or None) and not (old.get(k) in (0, None) and v in (0, None, ""))}
+		if not old.active:
+			changes["active"] = 1
+		if changes:
+			diff["changed"].append(fp)
+		frappe.db.set_value("Intel Transition", fp, {**changes, "last_run": run_name})
+	for fp, old in existing.items():
+		if fp not in seen and old.active:
+			frappe.db.set_value("Intel Transition", fp, "active", 0)
+			diff["removed"].append(fp)
+	return diff
+
+
+def _counts(seen: dict) -> dict:
+	counts = {"total": len(seen), "dynamic": sum(1 for r in seen.values() if r.get("is_dynamic"))}
+	for row in seen.values():
+		counts[row["kind"]] = counts.get(row["kind"], 0) + 1
+	return counts
+
+
+def print_cycle_edges(cycle: str) -> None:
+	"""Print active transitions touching a cycle's members (checkpoint helper)."""
+	members = [r.member_doctype for r in frappe.get_doc("Intel Cycle", cycle).members]
+	rows = frappe.get_all(
+		"Intel Transition",
+		filters={"active": 1, "from_doctype": ["in", members + [NEW]], "to_doctype": ["in", members]},
+		fields=["from_doctype", "to_doctype", "kind", "link_child_doctype", "link_field", "method"],
+		order_by="kind, from_doctype, to_doctype",
+	)
+	for r in rows:
+		link = f"{r.link_child_doctype}.{r.link_field}" if r.link_child_doctype else (r.link_field or "-")
+		print(f"{r.from_doctype} → {r.to_doctype}  {r.kind}  {link}  {r.method}")

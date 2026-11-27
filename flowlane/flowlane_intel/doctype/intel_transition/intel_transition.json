@@ -1,0 +1,161 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-27 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "fingerprint",
+  "from_doctype",
+  "to_doctype",
+  "kind",
+  "method",
+  "app",
+  "source_file",
+  "source_line",
+  "link_child_doctype",
+  "link_field",
+  "requires_submitted",
+  "partial_allowed",
+  "condition_text",
+  "is_dynamic",
+  "active",
+  "last_run"
+ ],
+ "fields": [
+  {
+   "fieldname": "fingerprint",
+   "fieldtype": "Data",
+   "label": "Fingerprint",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "from_doctype",
+   "fieldtype": "Data",
+   "label": "From Doctype",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "to_doctype",
+   "fieldtype": "Data",
+   "label": "To Doctype",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "options": "Mapper\nDashboard\nLink Field\nPayment Reference\nReturn\nAmend\nManual",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "method",
+   "fieldtype": "Data",
+   "label": "Method"
+  },
+  {
+   "fieldname": "app",
+   "fieldtype": "Data",
+   "label": "App"
+  },
+  {
+   "fieldname": "source_file",
+   "fieldtype": "Data",
+   "label": "Source File"
+  },
+  {
+   "fieldname": "source_line",
+   "fieldtype": "Int",
+   "label": "Source Line"
+  },
+  {
+   "fieldname": "link_child_doctype",
+   "fieldtype": "Data",
+   "label": "Link Child Doctype"
+  },
+  {
+   "fieldname": "link_field",
+   "fieldtype": "Data",
+   "label": "Link Field"
+  },
+  {
+   "fieldname": "requires_submitted",
+   "fieldtype": "Check",
+   "label": "Requires Submitted"
+  },
+  {
+   "fieldname": "partial_allowed",
+   "fieldtype": "Check",
+   "label": "Partial Allowed"
+  },
+  {
+   "fieldname": "condition_text",
+   "fieldtype": "Small Text",
+   "label": "Condition Text"
+  },
+  {
+   "fieldname": "is_dynamic",
+   "fieldtype": "Check",
+   "label": "Is Dynamic"
+  },
+  {
+   "fieldname": "active",
+   "fieldtype": "Check",
+   "label": "Active",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "last_run",
+   "fieldtype": "Link",
+   "label": "Last Run",
+   "options": "Intel Extractor Run"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-11-27 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Flowlane Intel",
+ "name": "Intel Transition",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "Intel Consultant",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Intel Approver"
+  },
+  {
+   "read": 1,
+   "role": "Process Analyst"
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "field:fingerprint"
+}

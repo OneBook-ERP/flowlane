@@ -12,6 +12,7 @@ def ensure_intel_setup() -> None:
 	from flowlane.intel.catalog.seed import ensure_catalog
 
 	ensure_catalog()
+	_enqueue_extraction()
 
 
 def _ensure_roles() -> None:
@@ -20,3 +21,15 @@ def _ensure_roles() -> None:
 			frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": 1}).insert(
 				ignore_permissions=True
 			)
+
+
+def _enqueue_extraction() -> None:
+	"""Refresh transitions after every migrate; skipped in tests (the tests run it themselves)."""
+	if frappe.flags.in_test:
+		return
+	try:
+		frappe.enqueue(
+			"flowlane.intel.extract.runner.run_extraction", queue="long", enqueue_after_commit=True
+		)
+	except Exception:
+		frappe.log_error("Could not enqueue Intel extraction")
