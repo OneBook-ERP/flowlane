@@ -9,10 +9,21 @@ INTEL_ROLES = ("Intel Consultant", "Intel Approver", "Process Analyst", "Lane Ma
 
 def ensure_intel_setup() -> None:
 	_ensure_roles()
+	if not _has_erpnext():
+		# the catalogue links to ERPNext DocTypes; nothing to seed or extract without it
+		return
 	from flowlane.intel.catalog.seed import ensure_catalog
 
-	ensure_catalog()
+	try:
+		ensure_catalog()
+	except Exception:
+		frappe.log_error(title="Intel catalogue seeding failed")
+		return
 	_enqueue_extraction()
+
+
+def _has_erpnext() -> bool:
+	return "erpnext" in frappe.get_installed_apps()
 
 
 def _ensure_roles() -> None:

@@ -3,11 +3,16 @@ import frappe
 ALLOWED_ROLES = {"System Manager", "Intel Consultant"}
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def rescan() -> str:
 	if not ALLOWED_ROLES & set(frappe.get_roles()):
 		frappe.throw(frappe._("Not permitted"), frappe.PermissionError)
-	job = frappe.enqueue("flowlane.intel.extract.runner.run_extraction", queue="long")
+	job = frappe.enqueue(
+		"flowlane.intel.extract.runner.run_extraction",
+		queue="long",
+		job_id="flowlane_intel_extract",
+		deduplicate=True,
+	)
 	return getattr(job, "id", "") or ""
 
 

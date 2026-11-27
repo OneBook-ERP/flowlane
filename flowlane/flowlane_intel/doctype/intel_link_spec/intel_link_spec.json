@@ -9,7 +9,8 @@
   "doctype_field",
   "name_field",
   "kind",
-  "cycle"
+  "cycle",
+  "custom"
  ],
  "fields": [
   {
@@ -45,6 +46,11 @@
    "options": "Intel Cycle",
    "description": "Blank means all cycles",
    "in_list_view": 1
+  },
+  {
+   "fieldname": "custom",
+   "fieldtype": "Check",
+   "label": "Custom"
   }
  ],
  "index_web_pages_for_search": 1,

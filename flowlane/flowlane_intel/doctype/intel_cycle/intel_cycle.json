@@ -9,7 +9,8 @@
   "cycle_name",
   "title",
   "anchor_doctype",
-  "members"
+  "members",
+  "custom"
  ],
  "fields": [
   {
@@ -36,6 +37,11 @@
    "fieldtype": "Table",
    "label": "Members",
    "options": "Intel Cycle Member"
+  },
+  {
+   "fieldname": "custom",
+   "fieldtype": "Check",
+   "label": "Custom"
   }
  ],
  "index_web_pages_for_search": 1,

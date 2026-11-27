@@ -46,7 +46,7 @@ def _load_variants() -> int:
 	rows = json.loads((SEED_DIR / "variants_p2p.json").read_text())
 	for row in rows:
 		for step in row["steps"]:
-			step["transition"] = find_transition(step["from_doctype"], step["to_doctype"], step["kind"])[0]
+			step["transition"] = find_transition(step["from_doctype"], step["to_doctype"], step["kind"], step.get("method"))[0]
 	return sum(_upsert("Intel Variant", ("cycle", "variant_name"), row) for row in rows)
 
 
