@@ -1,0 +1,969 @@
+{
+ "cycle": "P2P",
+ "lanes": [
+  "Purchase Manager",
+  "Purchase User",
+  "Accounts Manager",
+  "Sales Manager",
+  "Start"
+ ],
+ "nodes": [
+  {
+   "id": "Material Request",
+   "label": "Material Request",
+   "lane": "Purchase Manager",
+   "lane_source": "submit",
+   "markers": {
+    "custom_fields": 0,
+    "property_setters": 1,
+    "server_scripts": 0,
+    "client_scripts": 0,
+    "print_formats": 0,
+    "doc_events": []
+   },
+   "workflow": null,
+   "missing": false
+  },
+  {
+   "id": "Request for Quotation",
+   "label": "Request for Quotation",
+   "lane": "Purchase Manager",
+   "lane_source": "submit",
+   "markers": {
+    "custom_fields": 0,
+    "property_setters": 1,
+    "server_scripts": 0,
+    "client_scripts": 0,
+    "print_formats": 4,
+    "doc_events": []
+   },
+   "workflow": null,
+   "missing": false
+  },
+  {
+   "id": "Supplier Quotation",
+   "label": "Supplier Quotation",
+   "lane": "Purchase Manager",
+   "lane_source": "submit",
+   "markers": {
+    "custom_fields": 0,
+    "property_setters": 8,
+    "server_scripts": 0,
+    "client_scripts": 0,
+    "print_formats": 0,
+    "doc_events": []
+   },
+   "workflow": null,
+   "missing": false
+  },
+  {
+   "id": "Purchase Order",
+   "label": "Purchase Order",
+   "lane": "Purchase Manager",
+   "lane_source": "submit",
+   "markers": {
+    "custom_fields": 0,
+    "property_setters": 10,
+    "server_scripts": 0,
+    "client_scripts": 0,
+    "print_formats": 5,
+    "doc_events": []
+   },
+   "workflow": null,
+   "missing": false
+  },
+  {
+   "id": "Purchase Receipt",
+   "label": "Purchase Receipt",
+   "lane": "Purchase User",
+   "lane_source": "submit",
+   "markers": {
+    "custom_fields": 0,
+    "property_setters": 9,
+    "server_scripts": 0,
+    "client_scripts": 0,
+    "print_formats": 1,
+    "doc_events": []
+   },
+   "workflow": null,
+   "missing": false
+  },
+  {
+   "id": "Purchase Invoice",
+   "label": "Purchase Invoice",
+   "lane": "Accounts Manager",
+   "lane_source": "submit",
+   "markers": {
+    "custom_fields": 0,
+    "property_setters": 11,
+    "server_scripts": 0,
+    "client_scripts": 0,
+    "print_formats": 6,
+    "doc_events": [
+     "validate"
+    ]
+   },
+   "workflow": null,
+   "missing": false
+  },
+  {
+   "id": "Payment Entry",
+   "label": "Payment Entry",
+   "lane": "Accounts Manager",
+   "lane_source": "submit",
+   "markers": {
+    "custom_fields": 0,
+    "property_setters": 2,
+    "server_scripts": 0,
+    "client_scripts": 0,
+    "print_formats": 1,
+    "doc_events": [
+     "on_trash"
+    ]
+   },
+   "workflow": null,
+   "missing": false
+  },
+  {
+   "id": "Sales Order",
+   "label": "Sales Order",
+   "lane": "Sales Manager",
+   "lane_source": "submit",
+   "markers": {
+    "custom_fields": 0,
+    "property_setters": 17,
+    "server_scripts": 0,
+    "client_scripts": 0,
+    "print_formats": 5,
+    "doc_events": []
+   },
+   "workflow": null,
+   "missing": false
+  },
+  {
+   "id": "__new__",
+   "label": "New",
+   "lane": "Start",
+   "lane_source": "hint",
+   "markers": null,
+   "workflow": null,
+   "missing": false
+  }
+ ],
+ "edges": [
+  {
+   "id": "0570613614696f36cc03d90e803672fd7444fab0",
+   "from": "Purchase Order",
+   "to": "Purchase Receipt",
+   "kind": "Mapper",
+   "variants": [
+    "Standard"
+   ],
+   "requires_submitted": true,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "erpnext.subcontracting.doctype.subcontracting_receipt.subcontracting_receipt.make_purchase_receipt",
+   "source": "/workspace/development/onebook-bench/apps/erpnext/erpnext/subcontracting/doctype/subcontracting_receipt/subcontracting_receipt.py:1507"
+  },
+  {
+   "id": "114ce8115b54f424197df1019a9e6b624015e1e7",
+   "from": "Material Request",
+   "to": "Purchase Order",
+   "kind": "Mapper",
+   "variants": [
+    "Standard",
+    "Make-to-order via MR"
+   ],
+   "requires_submitted": true,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "erpnext.stock.doctype.material_request.material_request.make_purchase_order",
+   "source": "/workspace/development/onebook-bench/apps/erpnext/erpnext/stock/doctype/material_request/material_request.py:832"
+  },
+  {
+   "id": "18c8a43d89fb4ea4b677edabb8d063ff038d970e",
+   "from": "__new__",
+   "to": "Material Request",
+   "kind": "Manual",
+   "variants": [],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "manual:new",
+   "source": ""
+  },
+  {
+   "id": "200ccd57a850ee3ce3c86055e2e3ca6087127a7a",
+   "from": "Purchase Order",
+   "to": "Purchase Order",
+   "kind": "Amend",
+   "variants": [
+    "Cancel & amend"
+   ],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": "rework",
+   "method": "linkspec:Amend:Purchase Order.amended_from",
+   "source": ""
+  },
+  {
+   "id": "275fa87baf546a750ccf88e6adf3baafac050023",
+   "from": "Material Request",
+   "to": "Request for Quotation",
+   "kind": "Mapper",
+   "variants": [
+    "RFQ-led"
+   ],
+   "requires_submitted": true,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "erpnext.buying.doctype.request_for_quotation.request_for_quotation.get_item_from_material_requests_based_on_supplier",
+   "source": "/workspace/development/onebook-bench/apps/erpnext/erpnext/buying/doctype/request_for_quotation/request_for_quotation.py:678"
+  },
+  {
+   "id": "3813b666a31c567338330fd03ae384bc07d5cfe9",
+   "from": "Purchase Invoice",
+   "to": "Purchase Invoice",
+   "kind": "Amend",
+   "variants": [
+    "Cancel & amend"
+   ],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": "rework",
+   "method": "linkspec:Amend:Purchase Invoice.amended_from",
+   "source": ""
+  },
+  {
+   "id": "388c8d04d3fddb532d367acf4dd25b14c819925c",
+   "from": "Supplier Quotation",
+   "to": "Supplier Quotation",
+   "kind": "Amend",
+   "variants": [],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": "rework",
+   "method": "linkspec:Amend:Supplier Quotation.amended_from",
+   "source": ""
+  },
+  {
+   "id": "421f315a922e2a713a6f6b960747d7624f24623b",
+   "from": "__new__",
+   "to": "Request for Quotation",
+   "kind": "Manual",
+   "variants": [],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "manual:new",
+   "source": ""
+  },
+  {
+   "id": "4e39b7f067aa7cf6379ccb2ad62af15864e4dcf1",
+   "from": "Purchase Receipt",
+   "to": "Purchase Receipt",
+   "kind": "Amend",
+   "variants": [],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": "rework",
+   "method": "linkspec:Amend:Purchase Receipt.amended_from",
+   "source": ""
+  },
+  {
+   "id": "6535feff92a34062c7d778ff11fe980d564f4797",
+   "from": "Purchase Invoice",
+   "to": "Purchase Invoice",
+   "kind": "Return",
+   "variants": [
+    "Debit note"
+   ],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": "return",
+   "method": "linkspec:Return:Purchase Invoice.return_against",
+   "source": ""
+  },
+  {
+   "id": "656e7a362f44961332edf7f059ee30b90569ed33",
+   "from": "__new__",
+   "to": "Purchase Order",
+   "kind": "Manual",
+   "variants": [
+    "Direct PO"
+   ],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "manual:new",
+   "source": ""
+  },
+  {
+   "id": "6c36ca727b0d427084b1acc926698258fdb32a8f",
+   "from": "Purchase Receipt",
+   "to": "Material Request",
+   "kind": "Dashboard",
+   "variants": [],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "dashboard:purchase_receipt_no",
+   "source": ""
+  },
+  {
+   "id": "6cd819b95df95f5d1659a3a6f3e2d2373b4115b3",
+   "from": "Material Request",
+   "to": "Purchase Order",
+   "kind": "Mapper",
+   "variants": [
+    "Standard",
+    "Make-to-order via MR"
+   ],
+   "requires_submitted": false,
+   "partial_allowed": true,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "erpnext.stock.doctype.material_request.material_request.make_purchase_order_based_on_supplier",
+   "source": "/workspace/development/onebook-bench/apps/erpnext/erpnext/stock/doctype/material_request/material_request.py:1031"
+  },
+  {
+   "id": "81a5139e618c4ca614c497e2cdca816b89f47efc",
+   "from": "Material Request",
+   "to": "Purchase Receipt",
+   "kind": "Dashboard",
+   "variants": [],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "dashboard:material_request",
+   "source": ""
+  },
+  {
+   "id": "82cf1ff1b988322461a684231e9cda7aa2a793c2",
+   "from": "Sales Order",
+   "to": "Payment Entry",
+   "kind": "Payment Reference",
+   "variants": [],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "linkspec:Payment Reference:Payment Entry Reference.reference_name",
+   "source": ""
+  },
+  {
+   "id": "8439878a22bb32b5e2068229e34199608098d775",
+   "from": "Material Request",
+   "to": "Material Request",
+   "kind": "Amend",
+   "variants": [],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": "rework",
+   "method": "linkspec:Amend:Material Request.amended_from",
+   "source": ""
+  },
+  {
+   "id": "8530a4acd199f274e8cfd10416089f0a8a47ec11",
+   "from": "Purchase Order",
+   "to": "Purchase Receipt",
+   "kind": "Mapper",
+   "variants": [
+    "Standard"
+   ],
+   "requires_submitted": true,
+   "partial_allowed": true,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt",
+   "source": "/workspace/development/onebook-bench/apps/erpnext/erpnext/buying/doctype/purchase_order/purchase_order.py:908"
+  },
+  {
+   "id": "8944cd18533ecb003be59665fe82b877a0175b47",
+   "from": "__new__",
+   "to": "Payment Entry",
+   "kind": "Manual",
+   "variants": [],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "manual:new",
+   "source": ""
+  },
+  {
+   "id": "8a5e8a03992c1419add13a63182b367f593b87d1",
+   "from": "Payment Entry",
+   "to": "Payment Entry",
+   "kind": "Amend",
+   "variants": [],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": "rework",
+   "method": "linkspec:Amend:Payment Entry.amended_from",
+   "source": ""
+  },
+  {
+   "id": "91de2ac6a18082c7e5691fd79593d4ca8547ba00",
+   "from": "Material Request",
+   "to": "Request for Quotation",
+   "kind": "Mapper",
+   "variants": [
+    "RFQ-led"
+   ],
+   "requires_submitted": true,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "erpnext.stock.doctype.material_request.material_request.make_request_for_quotation",
+   "source": "/workspace/development/onebook-bench/apps/erpnext/erpnext/stock/doctype/material_request/material_request.py:988"
+  },
+  {
+   "id": "99243755915191d00dbe50dec6ccc936a7f103e1",
+   "from": "Purchase Receipt",
+   "to": "Purchase Receipt",
+   "kind": "Return",
+   "variants": [
+    "Purchase return"
+   ],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": "return",
+   "method": "linkspec:Return:Purchase Receipt.return_against",
+   "source": ""
+  },
+  {
+   "id": "9c21ef19a06100ac46294c59d5d8901a36ebe573",
+   "from": "Purchase Receipt",
+   "to": "Purchase Invoice",
+   "kind": "Mapper",
+   "variants": [
+    "Standard"
+   ],
+   "requires_submitted": true,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "erpnext.stock.doctype.purchase_receipt.purchase_receipt.make_purchase_invoice",
+   "source": "/workspace/development/onebook-bench/apps/erpnext/erpnext/stock/doctype/purchase_receipt/purchase_receipt.py:1689"
+  },
+  {
+   "id": "a18234877b9f6e25d911df60baccfeb1b87a71cf",
+   "from": "Purchase Invoice",
+   "to": "Payment Entry",
+   "kind": "Payment Reference",
+   "variants": [
+    "Standard"
+   ],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "linkspec:Payment Reference:Payment Entry Reference.reference_name",
+   "source": ""
+  },
+  {
+   "id": "a40b8bb1e0b6aee8e7f579d76e6be0de0095dce6",
+   "from": "Sales Order",
+   "to": "Purchase Order",
+   "kind": "Mapper",
+   "variants": [
+    "Make-to-order direct"
+   ],
+   "requires_submitted": true,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "erpnext.selling.doctype.sales_order.sales_order.make_purchase_order",
+   "source": "/workspace/development/onebook-bench/apps/erpnext/erpnext/selling/doctype/sales_order/sales_order.py:2039"
+  },
+  {
+   "id": "a837903a536a585a99532532698483b905a197e0",
+   "from": "Purchase Order",
+   "to": "Purchase Invoice",
+   "kind": "Mapper",
+   "variants": [
+    "Skip receipt"
+   ],
+   "requires_submitted": true,
+   "partial_allowed": true,
+   "gate": {
+    "gate": "iurgmc0rto",
+    "from": "Purchase Order",
+    "to": "Purchase Invoice",
+    "effect": "Opens",
+    "current_value": "No",
+    "open": true,
+    "plain_label": "Purchase Receipt not required for Purchase Invoice"
+   },
+   "blocked": false,
+   "loop": null,
+   "method": "erpnext.buying.doctype.purchase_order.purchase_order.get_mapped_purchase_invoice",
+   "source": "/workspace/development/onebook-bench/apps/erpnext/erpnext/buying/doctype/purchase_order/purchase_order.py:1056"
+  },
+  {
+   "id": "a95097e89ba76298ca41ea8fb0dc069cc68e1de7",
+   "from": "__new__",
+   "to": "Purchase Receipt",
+   "kind": "Manual",
+   "variants": [
+    "Receipt without PO"
+   ],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "manual:new",
+   "source": ""
+  },
+  {
+   "id": "b525b72cb4aba9b14515889759e2d193b23d4d90",
+   "from": "Supplier Quotation",
+   "to": "Purchase Invoice",
+   "kind": "Mapper",
+   "variants": [],
+   "requires_submitted": true,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "erpnext.buying.doctype.supplier_quotation.supplier_quotation.make_purchase_invoice",
+   "source": "/workspace/development/onebook-bench/apps/erpnext/erpnext/buying/doctype/supplier_quotation/supplier_quotation.py:342"
+  },
+  {
+   "id": "b5d7183a56c62cc2f5d0949690ee14157be00aa8",
+   "from": "Material Request",
+   "to": "Purchase Receipt",
+   "kind": "Dashboard",
+   "variants": [],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "dashboard:items.material_request",
+   "source": ""
+  },
+  {
+   "id": "d54566dde4f6bcce2012278fa5da234ebeea585b",
+   "from": "Supplier Quotation",
+   "to": "Purchase Order",
+   "kind": "Mapper",
+   "variants": [
+    "Quotation-led",
+    "RFQ-led"
+   ],
+   "requires_submitted": true,
+   "partial_allowed": true,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "erpnext.buying.doctype.supplier_quotation.supplier_quotation.make_purchase_order",
+   "source": "/workspace/development/onebook-bench/apps/erpnext/erpnext/buying/doctype/supplier_quotation/supplier_quotation.py:300"
+  },
+  {
+   "id": "d874f9e9748eb3d525ed0c7055b2aa3789534010",
+   "from": "Sales Order",
+   "to": "Sales Order",
+   "kind": "Amend",
+   "variants": [],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": "rework",
+   "method": "linkspec:Amend:Sales Order.amended_from",
+   "source": ""
+  },
+  {
+   "id": "dc0c00201c6998669f4fcbc59d37b77645102598",
+   "from": "__new__",
+   "to": "Supplier Quotation",
+   "kind": "Manual",
+   "variants": [],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "manual:new",
+   "source": ""
+  },
+  {
+   "id": "deef645042cd16beacd1104bd29bd15004638bfc",
+   "from": "__new__",
+   "to": "Sales Order",
+   "kind": "Manual",
+   "variants": [],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "manual:new",
+   "source": ""
+  },
+  {
+   "id": "e8a6f6589c0491c2d75aa86ed3a19ea929fc3935",
+   "from": "__new__",
+   "to": "Purchase Invoice",
+   "kind": "Manual",
+   "variants": [
+    "Direct invoice"
+   ],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": {
+    "gate": "iuriec9m8c",
+    "from": "__new__",
+    "to": "Purchase Invoice",
+    "effect": "Opens",
+    "current_value": "No",
+    "open": true,
+    "plain_label": "Purchase Order not required for Purchase Invoice"
+   },
+   "blocked": false,
+   "loop": null,
+   "method": "manual:new",
+   "source": ""
+  },
+  {
+   "id": "e9783205c3a206b3c5fe6a7d8a95043edd2fb9df",
+   "from": "Purchase Order",
+   "to": "Payment Entry",
+   "kind": "Payment Reference",
+   "variants": [
+    "Advance payment against PO"
+   ],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "linkspec:Payment Reference:Payment Entry Reference.reference_name",
+   "source": ""
+  },
+  {
+   "id": "eb995b7ec283e2a8c803794808cd58c6a7e5edf4",
+   "from": "Material Request",
+   "to": "Supplier Quotation",
+   "kind": "Mapper",
+   "variants": [
+    "Quotation-led"
+   ],
+   "requires_submitted": true,
+   "partial_allowed": true,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "erpnext.stock.doctype.material_request.material_request.make_supplier_quotation",
+   "source": "/workspace/development/onebook-bench/apps/erpnext/erpnext/stock/doctype/material_request/material_request.py:1145"
+  },
+  {
+   "id": "ee12a54053932be9f65e57f6e29e7089818de092",
+   "from": "Sales Order",
+   "to": "Material Request",
+   "kind": "Mapper",
+   "variants": [
+    "Make-to-order via MR"
+   ],
+   "requires_submitted": true,
+   "partial_allowed": true,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "erpnext.selling.doctype.sales_order.sales_order.make_material_request",
+   "source": "/workspace/development/onebook-bench/apps/erpnext/erpnext/selling/doctype/sales_order/sales_order.py:1325"
+  },
+  {
+   "id": "eebc20d692afd0dcb0ee1a189682cadde1076225",
+   "from": "Request for Quotation",
+   "to": "Request for Quotation",
+   "kind": "Amend",
+   "variants": [],
+   "requires_submitted": false,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": "rework",
+   "method": "linkspec:Amend:Request for Quotation.amended_from",
+   "source": ""
+  },
+  {
+   "id": "f27e4d8e1c3e40d15a31735b6472e5f37a74652e",
+   "from": "Request for Quotation",
+   "to": "Supplier Quotation",
+   "kind": "Mapper",
+   "variants": [
+    "RFQ-led"
+   ],
+   "requires_submitted": true,
+   "partial_allowed": false,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "erpnext.buying.doctype.request_for_quotation.request_for_quotation.make_supplier_quotation_from_rfq",
+   "source": "/workspace/development/onebook-bench/apps/erpnext/erpnext/buying/doctype/request_for_quotation/request_for_quotation.py:477"
+  },
+  {
+   "id": "f66e948a8a6cbb62d5bf071800e38820ee5c4bd7",
+   "from": "Purchase Invoice",
+   "to": "Purchase Receipt",
+   "kind": "Mapper",
+   "variants": [],
+   "requires_submitted": true,
+   "partial_allowed": true,
+   "gate": null,
+   "blocked": false,
+   "loop": null,
+   "method": "erpnext.accounts.doctype.purchase_invoice.purchase_invoice.make_purchase_receipt",
+   "source": "/workspace/development/onebook-bench/apps/erpnext/erpnext/accounts/doctype/purchase_invoice/purchase_invoice.py:2402"
+  }
+ ],
+ "stubs": [
+  {
+   "from": "Purchase Invoice",
+   "to": "Stock Entry"
+  },
+  {
+   "from": "Material Request",
+   "to": "Stock Entry"
+  },
+  {
+   "from": "Sales Order",
+   "to": "Pick List"
+  },
+  {
+   "from": "__new__",
+   "to": "Quotation"
+  },
+  {
+   "from": "__new__",
+   "to": "Delivery Note"
+  },
+  {
+   "from": "Purchase Order",
+   "to": "Subcontracting Order"
+  },
+  {
+   "from": "Sales Order",
+   "to": "Maintenance Schedule"
+  },
+  {
+   "from": "Sales Order",
+   "to": "Delivery Note"
+  },
+  {
+   "from": "__new__",
+   "to": "Sales Invoice"
+  },
+  {
+   "from": "Purchase Order",
+   "to": "Delivery Note"
+  },
+  {
+   "from": "Material Request",
+   "to": "Pick List"
+  },
+  {
+   "from": "Material Request",
+   "to": "Delivery Note"
+  },
+  {
+   "from": "Supplier Quotation",
+   "to": "Quotation"
+  },
+  {
+   "from": "Sales Order",
+   "to": "Sales Invoice"
+  },
+  {
+   "from": "Purchase Receipt",
+   "to": "Stock Entry"
+  },
+  {
+   "from": "__new__",
+   "to": "Opportunity"
+  },
+  {
+   "from": "Payment Entry",
+   "to": "Payment Order"
+  },
+  {
+   "from": "Sales Order",
+   "to": "Subcontracting Inward Order"
+  },
+  {
+   "from": "Sales Order",
+   "to": "Maintenance Visit"
+  },
+  {
+   "from": "__new__",
+   "to": "Lead"
+  },
+  {
+   "from": "Sales Order",
+   "to": "Project"
+  }
+ ],
+ "variants": [
+  {
+   "name": "Standard",
+   "is_default": true,
+   "available": true,
+   "edge_ids": [
+    "114ce8115b54f424197df1019a9e6b624015e1e7",
+    "6cd819b95df95f5d1659a3a6f3e2d2373b4115b3",
+    "0570613614696f36cc03d90e803672fd7444fab0",
+    "8530a4acd199f274e8cfd10416089f0a8a47ec11",
+    "9c21ef19a06100ac46294c59d5d8901a36ebe573",
+    "a18234877b9f6e25d911df60baccfeb1b87a71cf"
+   ]
+  },
+  {
+   "name": "Quotation-led",
+   "is_default": false,
+   "available": true,
+   "edge_ids": [
+    "eb995b7ec283e2a8c803794808cd58c6a7e5edf4",
+    "d54566dde4f6bcce2012278fa5da234ebeea585b"
+   ]
+  },
+  {
+   "name": "RFQ-led",
+   "is_default": false,
+   "available": true,
+   "edge_ids": [
+    "275fa87baf546a750ccf88e6adf3baafac050023",
+    "91de2ac6a18082c7e5691fd79593d4ca8547ba00",
+    "f27e4d8e1c3e40d15a31735b6472e5f37a74652e",
+    "d54566dde4f6bcce2012278fa5da234ebeea585b"
+   ]
+  },
+  {
+   "name": "Make-to-order via MR",
+   "is_default": false,
+   "available": true,
+   "edge_ids": [
+    "ee12a54053932be9f65e57f6e29e7089818de092",
+    "114ce8115b54f424197df1019a9e6b624015e1e7",
+    "6cd819b95df95f5d1659a3a6f3e2d2373b4115b3"
+   ]
+  },
+  {
+   "name": "Make-to-order direct",
+   "is_default": false,
+   "available": true,
+   "edge_ids": [
+    "a40b8bb1e0b6aee8e7f579d76e6be0de0095dce6"
+   ]
+  },
+  {
+   "name": "Direct PO",
+   "is_default": false,
+   "available": true,
+   "edge_ids": [
+    "656e7a362f44961332edf7f059ee30b90569ed33"
+   ]
+  },
+  {
+   "name": "Skip receipt",
+   "is_default": false,
+   "available": true,
+   "edge_ids": [
+    "a837903a536a585a99532532698483b905a197e0"
+   ]
+  },
+  {
+   "name": "Direct invoice",
+   "is_default": false,
+   "available": true,
+   "edge_ids": [
+    "e8a6f6589c0491c2d75aa86ed3a19ea929fc3935"
+   ]
+  },
+  {
+   "name": "Advance payment against PO",
+   "is_default": false,
+   "available": true,
+   "edge_ids": [
+    "e9783205c3a206b3c5fe6a7d8a95043edd2fb9df"
+   ]
+  },
+  {
+   "name": "Receipt without PO",
+   "is_default": false,
+   "available": true,
+   "edge_ids": [
+    "a95097e89ba76298ca41ea8fb0dc069cc68e1de7"
+   ]
+  },
+  {
+   "name": "Purchase return",
+   "is_default": false,
+   "available": true,
+   "edge_ids": [
+    "99243755915191d00dbe50dec6ccc936a7f103e1"
+   ]
+  },
+  {
+   "name": "Debit note",
+   "is_default": false,
+   "available": true,
+   "edge_ids": [
+    "6535feff92a34062c7d778ff11fe980d564f4797"
+   ]
+  },
+  {
+   "name": "Cancel & amend",
+   "is_default": false,
+   "available": true,
+   "edge_ids": [
+    "200ccd57a850ee3ce3c86055e2e3ca6087127a7a",
+    "3813b666a31c567338330fd03ae384bc07d5cfe9"
+   ]
+  }
+ ],
+ "notes": []
+}

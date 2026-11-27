@@ -1,0 +1,52 @@
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from flowlane.intel.catalog.seed import ensure_catalog
+from flowlane.intel.graph.cycle_graph import build_cycle_graph
+
+
+class TestCycleGraph(IntegrationTestCase):
+	def setUp(self):
+		ensure_catalog()
+
+	def _edge(self, graph, from_dt, to_dt, kind=None):
+		return next(
+			e
+			for e in graph["edges"]
+			if e["from"] == from_dt and e["to"] == to_dt and (kind is None or e["kind"] == kind)
+		)
+
+	def test_cycle_graph_p2p_contents(self):
+		graph = build_cycle_graph("P2P")
+		ids = {n["id"] for n in graph["nodes"]}
+		self.assertTrue({"Purchase Order", "Purchase Receipt", "Purchase Invoice", "__new__"} <= ids)
+		self.assertIn("Skip receipt", self._edge(graph, "Purchase Order", "Purchase Invoice")["variants"])
+		po_pr = [e for e in graph["edges"] if (e["from"], e["to"]) == ("Purchase Order", "Purchase Receipt")]
+		self.assertTrue(any(e["partial_allowed"] for e in po_pr))
+		self.assertTrue(all(e["loop"] is None for e in po_pr))
+		amend = self._edge(graph, "Purchase Invoice", "Purchase Invoice", "Amend")
+		self.assertEqual(amend["loop"], "rework")
+		self.assertEqual(len(graph["variants"]), 13)
+		self.assertEqual(graph["lanes"], list(dict.fromkeys(n["lane"] for n in graph["nodes"])))
+
+	def test_gate_reflects_settings(self):
+		for value, blocked in (("Yes", True), ("No", False)):
+			frappe.db.set_single_value("Buying Settings", "pr_required", value)
+			edge = self._edge(build_cycle_graph("P2P"), "Purchase Order", "Purchase Invoice", "Mapper")
+			self.assertEqual(edge["blocked"], blocked, value)
+
+	def test_missing_member_doctype_is_skipped(self):
+		frappe.get_doc(
+			{
+				"doctype": "Intel Cycle",
+				"cycle_name": "ZTEST",
+				"title": "Z",
+				"members": [
+					{"member_doctype": "Purchase Order"},
+					{"member_doctype": "Nonexistent DocType"},
+				],
+			}
+		).insert(ignore_permissions=True, ignore_links=True)
+		graph = build_cycle_graph("ZTEST")
+		self.assertTrue(any("Nonexistent DocType" in note for note in graph["notes"]))
+		self.assertNotIn("Nonexistent DocType", {n["id"] for n in graph["nodes"]})

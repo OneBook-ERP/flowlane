@@ -1,0 +1,96 @@
+from unittest.mock import patch
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from flowlane.intel.graph import site_config
+
+
+class TestSiteConfig(IntegrationTestCase):
+	def test_lane_resolution_order(self):
+		po = site_config.lane_for("Purchase Order", "Purchasing")
+		self.assertEqual(po["source"], "submit")
+		self.assertTrue(po["roles"])
+		self.assertNotIn("System Manager", po["roles"])
+
+		def roles(doctype, perm):
+			return ["Clerk", "Store Keeper"] if perm == "create" else []
+
+		with patch.object(site_config, "_roles_with_perm", roles):
+			created = site_config.lane_for("X", "Store")
+		self.assertEqual((created["source"], created["lane"]), ("create", "Store Keeper"))
+
+		with patch.object(site_config, "_roles_with_perm", lambda *a: []):
+			hinted = site_config.lane_for("X", "Accounts")
+			bare = site_config.lane_for("X", None)
+		self.assertEqual((hinted["source"], hinted["lane"]), ("hint", "Accounts"))
+		self.assertEqual(bare["lane"], "Unassigned")
+
+	def test_workflow_condition_parsing(self):
+		self._make_workflow()
+		transitions = site_config.workflows_for("Purchase Order")[0]["transitions"]
+		by_action = {t["action"]: t for t in transitions}
+		big = by_action["Approve Big"]
+		self.assertTrue(big["machine_checkable"])
+		self.assertEqual(big["parsed"], {"field": "grand_total", "op": ">", "value": 50000})
+		self.assertTrue(big["plain"])
+		other = by_action["Approve Any"]
+		self.assertFalse(other["machine_checkable"])
+		self.assertIsNone(other["plain"])
+		self.assertIsNone(other["parsed"])
+
+	def test_markers_shape(self):
+		markers = site_config.markers_for("Purchase Order")
+		self.assertEqual(
+			set(markers),
+			{"custom_fields", "property_setters", "server_scripts", "client_scripts", "print_formats", "doc_events"},
+		)
+
+	def _make_workflow(self):
+		# Workflow creation adds a workflow_state custom field (DDL commits), so undo explicitly.
+		had_field = frappe.db.exists("Custom Field", "Purchase Order-workflow_state")
+		self.addCleanup(self._remove_workflow, had_field)
+		for state in ("Pending", "Approved"):
+			if not frappe.db.exists("Workflow State", state):
+				frappe.get_doc({"doctype": "Workflow State", "workflow_state_name": state}).insert()
+		for action in ("Approve Big", "Approve Any"):
+			if not frappe.db.exists("Workflow Action Master", action):
+				frappe.get_doc({"doctype": "Workflow Action Master", "workflow_action_name": action}).insert()
+		frappe.get_doc(
+			{
+				"doctype": "Workflow",
+				"workflow_name": "Intel Test PO Flow",
+				"document_type": "Purchase Order",
+				"is_active": 1,
+				"workflow_state_field": "workflow_state",
+				"states": [
+					{"state": "Pending", "doc_status": "0", "allow_edit": "All"},
+					{"state": "Approved", "doc_status": "0", "allow_edit": "All"},
+				],
+				"transitions": [
+					{
+						"state": "Pending",
+						"action": "Approve Big",
+						"next_state": "Approved",
+						"allowed": "All",
+						"condition": "doc.grand_total > 50000",
+					},
+					{
+						"state": "Pending",
+						"action": "Approve Any",
+						"next_state": "Approved",
+						"allowed": "All",
+						"condition": "frappe.session.user in get_approvers(doc)",
+					},
+				],
+			}
+		).insert(ignore_permissions=True)
+
+	def _remove_workflow(self, had_field):
+		frappe.db.rollback()
+		frappe.delete_doc("Workflow", "Intel Test PO Flow", force=True, ignore_missing=True)
+		for action in ("Approve Big", "Approve Any"):
+			frappe.delete_doc("Workflow Action Master", action, force=True, ignore_missing=True)
+		if not had_field:
+			frappe.delete_doc("Custom Field", "Purchase Order-workflow_state", force=True, ignore_missing=True)
+		frappe.db.commit()
