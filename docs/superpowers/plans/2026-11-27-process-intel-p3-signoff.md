@@ -35,7 +35,7 @@
 **Files:** Create `flowlane/intel/signoff/__init__.py`, `snapshot.py`, `diff.py`; Test `test_snapshot.py`, `test_diff.py`.
 
 **Interfaces:**
-- `snapshot.build_snapshot(map: str) -> dict` — `{"cycle", "company", "variants": [sorted], "steps": [{step_id, name, doctype, lane, intel_state}], "connections": [{from, to, transition, variant, intel_state, label}], "rules": [...], "roles": [...], "gaps": [{step_id, gap_type, title, acceptance_test}], "scope": [...], "gates": [{gate, open}]}`, every list sorted deterministically.
+- `snapshot.build_snapshot(map: str) -> dict` — `{"cycle", "company", "variants": [sorted], "steps": [{step_id, name, doctype, lane, intel_state}], "connections": [{from, to, kind, transition, variant, intel_state, label}]  (kind from the linked Intel Transition; R18: governance matches on (from, to, kind)), "rules": [...], "roles": [...], "gaps": [{step_id, gap_type, title, acceptance_test}], "scope": [...], "gates": [{gate, open}]}`, every list sorted deterministically.
 - `snapshot.canonical(obj) -> str`; `snapshot.content_hash(snap) -> str` (sha256 hex of canonical).
 - `snapshot.lane_slices(snap) -> dict[lane, dict]` — steps in lane, connections whose `from` step is in lane, rules/gaps on those steps, role rows of that lane; `snapshot.lane_hashes(snap) -> dict[lane, str]`.
 - `diff.diff_snapshots(old: dict|None, new: dict) -> {"added": {...}, "removed": {...}, "changed": {...}, "changed_lanes": [lanes]}` keyed by section (steps, connections, rules, roles, gaps, scope); `old=None` → everything added.

@@ -88,7 +88,7 @@
 
 **Interfaces:**
 - `cases.build_cases(cycle: str, since: str|None=None) -> dict` — per anchor doc (cycle anchor doctype) plus orphan member docs with no path to an anchor: walk Intel Doc Links both ways (BFS over member doctypes), collect transitions used (+ `__new__` for docs without inbound link), pick pack in force (company, anchor creation), upsert Intel Case.
-- `checks.check_paths(case, pack_snapshot) -> list[exception dict]` — transitions used ∉ snapshot connections' transitions (match by from/to/kind when fingerprints differ across extractor runs).
+- `checks.check_paths(case, pack_snapshot) -> list[exception dict]` — a used transition is a deviation when its (from_doctype, to_doctype, kind) pair is not among the snapshot connections' (from, to, kind) — match by pair, never by fingerprint (ruling R18).
 - `checks.check_roles(case, pack_snapshot) -> list` — for Created/Submitted/Cancelled events on case docs: user's lane (Intel User Lane at event ts) must be in snapshot roles for (doctype, action); unmapped user → exception "unmapped user".
 - `checks.check_approvals(case, pack_snapshot) -> list` — for machine-checkable Approval rules: docs of that doctype meeting `rule_field rule_op rule_value` must have a State Changed event to the approval's next_state by a user in `approving_lane` before their Submitted event; otherwise exception (missing / wrong lane / after submit). Non-checkable rules → case note "approval not checked".
 - `checks.run_checks(cycle, since=None) -> dict` — runs all three per Measured case, upserts Intel Exception by fingerprint (never resets a reviewed status), sets case flags.
