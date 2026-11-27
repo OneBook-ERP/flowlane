@@ -3,12 +3,19 @@
 // run and a Re-scan button for Intel Consultants.
 import { computed } from 'vue'
 import { Button, toast } from 'frappe-ui'
-import { lastRunResource, rescanResource } from '@/intel/data/explorer.js'
+import { lastRunResource, rescanResource, cycleGraphResource } from '@/intel/data/explorer.js'
 
 const CYCLES = [
   { key: 'P2P', title: 'Procure to Pay', blurb: 'Material request, quotation, purchase order, receipt, invoice and payment.' },
   { key: 'O2C', title: 'Order to Cash', blurb: 'Lead, quotation, sales order, delivery, invoice and payment.' },
 ]
+
+// O2C variants arrive in a later plan: a cycle with no variants is "coming soon".
+const graphs = Object.fromEntries(CYCLES.map((c) => [c.key, cycleGraphResource(c.key)]))
+const comingSoon = (key) => {
+  const g = graphs[key]
+  return !g.loading && (g.error || (g.data && !g.data.variants?.length))
+}
 
 const lastRun = lastRunResource()
 const rescan = rescanResource()
@@ -37,16 +44,19 @@ async function startRescan() {
       <p class="mt-1 text-sm text-gray-600">Every standard ERPNext path for a business cycle, drawn as a swimlane map.</p>
 
       <div class="mt-8 grid gap-4 sm:grid-cols-2">
-        <router-link
+        <component
+          :is="comingSoon(c.key) ? 'div' : 'router-link'"
           v-for="c in CYCLES"
           :key="c.key"
-          :to="{ name: 'IntelCycle', params: { cycle: c.key } }"
-          class="rounded-xl border border-gray-200 bg-white p-5 transition-shadow hover:shadow-md"
+          v-bind="comingSoon(c.key) ? { 'aria-disabled': true } : { to: { name: 'IntelCycle', params: { cycle: c.key } } }"
+          class="rounded-xl border border-gray-200 bg-white p-5"
+          :class="comingSoon(c.key) ? 'opacity-60' : 'transition-shadow hover:shadow-md'"
         >
           <div class="text-xs font-semibold uppercase tracking-wide text-gray-500">{{ c.key }}</div>
           <div class="mt-1 text-lg font-semibold">{{ c.title }}</div>
           <p class="mt-2 text-sm text-gray-600">{{ c.blurb }}</p>
-        </router-link>
+          <span v-if="comingSoon(c.key)" class="mt-3 inline-block rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-600">coming soon</span>
+        </component>
       </div>
 
       <section v-if="canRescan" class="mt-8 flex items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white p-5">

@@ -23,26 +23,34 @@ const TINTS = [
   { band: '#f8fafc', fill: '#f5f3ff', stroke: '#c4b5fd' },
 ]
 const BADGES = {
-  rework: { icon: '↻', title: 'cancel & amend' },
-  return: { icon: '⤺', title: 'returns' },
+  rework: { icon: '↻', title: 'can be cancelled & amended', color: '#6b46c1', fill: '#f5f3ff' },
+  return: { icon: '⤺', title: 'returns allowed', color: '#0f766e', fill: '#f0fdfa' },
 }
 
 const layout = ref(null)
 const box = ref(null)
 const boxWidth = ref(0)
+const boxHeight = ref(0)
+const startHover = ref(false)
 let observer
 onMounted(() => {
-  observer = new ResizeObserver(([entry]) => (boxWidth.value = entry.contentRect.width))
+  observer = new ResizeObserver(([entry]) => {
+    boxWidth.value = entry.contentRect.width
+    boxHeight.value = entry.contentRect.height
+  })
   if (box.value) observer.observe(box.value)
 })
 onBeforeUnmount(() => observer?.disconnect())
-// Fit the viewport width, but never below a readable 75%; the toolbar's
-// zoom buttons override this with an explicit scale.
+// Fit the whole diagram into the canvas (true ratio, floor 0.4); the zoom
+// buttons override this with an explicit scale.
 const zoom = ref(null)
+const totalW = computed(() => (layout.value ? layout.value.width + LABEL_W + 40 : 1))
+const totalH = computed(() => (layout.value ? layout.value.height + 8 : 1))
 const fit = computed(() => {
-  if (!layout.value || !boxWidth.value) return 1
-  return Math.min(1, Math.max(0.75, boxWidth.value / (layout.value.width + LABEL_W + 40)))
+  if (!layout.value || !boxWidth.value || !boxHeight.value) return 1
+  return Math.min(1, Math.max(0.4, Math.min(boxWidth.value / totalW.value, boxHeight.value / totalH.value)))
 })
+const overflowing = computed(() => totalW.value * scale.value > boxWidth.value + 1 || totalH.value * scale.value > boxHeight.value + 1)
 const scale = computed(() => zoom.value ?? fit.value)
 const zoomBy = (f) => (zoom.value = Math.min(1.5, Math.max(0.4, scale.value * f)))
 watch(
@@ -62,7 +70,7 @@ const edges = computed(() =>
   (layout.value?.edges || []).map((e) => {
     const source = (e.ids || [e.id]).map((id) => edgeById.value[id]).filter(Boolean)
     const full = { ...source[0], ...e, blocked: source.every((s) => s.blocked), gate: source.find((s) => s.gate)?.gate || null }
-    const style = edgeStyle(full, { highlightedVariant: props.highlightedVariant, filters: props.filters })
+    const style = edgeStyle(full, { highlightedVariant: props.highlightedVariant, filters: props.filters, activeStart: startHover.value })
     return {
       ...e,
       style,
@@ -137,6 +145,8 @@ const trunc = (s, n = 22) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
             :key="n.id"
             class="cursor-pointer"
             @click.stop="emit('select', n.id)"
+            @mouseenter="n.shape === 'start' && (startHover = true)"
+            @mouseleave="n.shape === 'start' && (startHover = false)"
           >
             <circle
               v-if="n.shape === 'start'"
@@ -173,10 +183,10 @@ const trunc = (s, n = 22) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
                 <g
                   v-for="(b, i) in n.badges"
                   :key="b.loop"
-                  :transform="`translate(${n.x + 8 + i * 108},${n.y - 9})`"
+                  :transform="`translate(${n.x + 8 + i * 30},${n.y - 8})`"
                 >
-                  <rect width="102" height="17" rx="8.5" fill="#f5f3ff" stroke="#6b46c1" />
-                  <text x="51" y="9" text-anchor="middle" dominant-baseline="middle" font-size="10" fill="#6b46c1">{{ BADGES[b.loop].icon }} {{ BADGES[b.loop].title }}</text>
+                  <rect width="26" height="16" rx="8" :fill="BADGES[b.loop].fill" :stroke="BADGES[b.loop].color" />
+                  <text x="13" y="8.5" text-anchor="middle" dominant-baseline="middle" font-size="11" :fill="BADGES[b.loop].color">{{ BADGES[b.loop].icon }}</text>
                   <title>{{ BADGES[b.loop].title }}</title>
                 </g>
               </g>
@@ -186,7 +196,7 @@ const trunc = (s, n = 22) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 
         <g>
           <template v-for="e in edges" :key="`l-${e.ids.join()}`">
-            <g v-if="e.partial" :opacity="e.style.opacity" :transform="`translate(${e.labelX},${e.labelY})`">
+            <g v-if="e.partial && e.style.width > 1.5" :opacity="e.style.opacity" :transform="`translate(${e.labelX},${e.labelY})`">
               <rect x="-18" y="-8" width="36" height="14" rx="7" fill="#fff" stroke="#9ca3af" />
               <text x="0" y="0" text-anchor="middle" dominant-baseline="middle" font-size="9" fill="#4b5563">partial</text>
             </g>
@@ -197,6 +207,7 @@ const trunc = (s, n = 22) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
     </template>
     <div v-else class="p-8 text-sm text-gray-500">Laying out…</div>
   </div>
+  <div v-if="overflowing" class="pointer-events-none absolute bottom-4 right-4 rounded-full bg-gray-900/80 px-3 py-1 text-xs text-white">scroll for more</div>
   <div class="absolute bottom-4 left-4 flex overflow-hidden rounded-lg border border-gray-300 bg-white text-sm shadow-sm">
     <button class="px-2.5 py-1 hover:bg-gray-50" aria-label="Zoom out" @click="zoomBy(0.85)">−</button>
     <button class="border-x border-gray-300 px-2.5 py-1 text-xs hover:bg-gray-50" @click="zoom = null">Fit</button>

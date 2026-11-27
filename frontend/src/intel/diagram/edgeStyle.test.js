@@ -14,6 +14,10 @@ describe('edgeStyle', () => {
   it('dashes Manual edges from __new__', () => {
     expect(style({ kind: 'Manual', from: '__new__' })).toMatchObject({ dash: '6 6', visible: true })
   })
+  it('keeps Start edges thin and light until the Start node is hovered', () => {
+    expect(style({ kind: 'Manual', from: '__new__' })).toMatchObject({ width: 1, stroke: '#cbd5e1' })
+    expect(style({ kind: 'Manual', from: '__new__' }, { activeStart: true })).toMatchObject({ width: 1.5, stroke: '#475569' })
+  })
   it('colours edges whose gate Opens amber and dashed', () => {
     expect(style({ gate: { effect: 'Opens' } })).toMatchObject({ stroke: '#b45309', dash: '6 4' })
   })

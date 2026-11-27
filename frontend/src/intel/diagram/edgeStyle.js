@@ -25,10 +25,17 @@ function isVisible(edge, filters) {
   return edge.in_variant !== false || !!filters.other
 }
 
-export function edgeStyle(edge, { highlightedVariant = null, filters = DEFAULT_FILTERS } = {}) {
-  const look = baseLook(edge, filters)
-  const style = { ...look, width: 1.5, visible: isVisible(edge, filters) }
-  if (!highlightedVariant) return style
+// Start edges and gate edges are long and numerous: keep them thin and quiet
+// unless a variant uses them or the Start node is hovered.
+function quietLook(edge, style, activeStart) {
+  if (edge.from === '__new__' && !activeStart) return { ...style, stroke: '#cbd5e1', width: 1 }
+  if (edge.gate?.effect === 'Opens' && !edge.blocked) return { ...style, width: 1 }
+  return style
+}
+
+export function edgeStyle(edge, { highlightedVariant = null, filters = DEFAULT_FILTERS, activeStart = false } = {}) {
+  const style = { ...baseLook(edge, filters), width: 1.5, visible: isVisible(edge, filters) }
+  if (!highlightedVariant) return quietLook(edge, style, activeStart)
   if (inVariant(edge, highlightedVariant)) return { ...style, width: 3, opacity: 1 }
-  return { ...style, opacity: DIM }
+  return { ...quietLook(edge, style, activeStart), opacity: DIM }
 }
