@@ -11,7 +11,7 @@ CLAUSE_SPLIT = re.compile(r"\s+and\s+")
 
 def build_lifecycle(doctype: str) -> dict:
 	workflows = workflows_for(doctype)
-	phrases = frappe.get_all("Intel Phrase", fields=["pattern", "is_regex", "plain_text"])
+	phrases = frappe.get_all("Intel Phrase", fields=["pattern", "is_regex", "plain_text"], order_by="name asc")
 	return {
 		"doctype": doctype,
 		"docstatus": _docstatus(doctype),

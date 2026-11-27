@@ -6,7 +6,7 @@
   "members": [
    {
     "member_doctype": "Material Request",
-    "default_lane_hint": "Stores",
+    "default_lane_hint": "Stock",
     "is_start": 1,
     "is_end": 0
    },
@@ -30,7 +30,7 @@
    },
    {
     "member_doctype": "Purchase Receipt",
-    "default_lane_hint": "Stores",
+    "default_lane_hint": "Stock",
     "is_start": 0,
     "is_end": 0
    },
@@ -85,7 +85,7 @@
    },
    {
     "member_doctype": "Delivery Note",
-    "default_lane_hint": "Warehouse",
+    "default_lane_hint": "Stock",
     "is_start": 0,
     "is_end": 0
    },

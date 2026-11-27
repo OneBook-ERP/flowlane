@@ -30,10 +30,14 @@ class TestCycleGraph(IntegrationTestCase):
 		self.assertEqual(graph["lanes"], list(dict.fromkeys(n["lane"] for n in graph["nodes"])))
 
 	def test_gate_reflects_settings(self):
-		for value, blocked in (("Yes", True), ("No", False)):
-			frappe.db.set_single_value("Buying Settings", "pr_required", value)
-			edge = self._edge(build_cycle_graph("P2P"), "Purchase Order", "Purchase Invoice", "Mapper")
-			self.assertEqual(edge["blocked"], blocked, value)
+		original = frappe.db.get_single_value("Buying Settings", "pr_required")
+		try:
+			for value, blocked in (("Yes", True), ("No", False)):
+				frappe.db.set_single_value("Buying Settings", "pr_required", value)
+				edge = self._edge(build_cycle_graph("P2P"), "Purchase Order", "Purchase Invoice", "Mapper")
+				self.assertEqual(edge["blocked"], blocked, value)
+		finally:
+			frappe.db.set_single_value("Buying Settings", "pr_required", original)
 
 	def test_missing_member_doctype_is_skipped(self):
 		frappe.get_doc(

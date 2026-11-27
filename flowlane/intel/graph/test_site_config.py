@@ -8,12 +8,12 @@ from flowlane.intel.graph import site_config
 
 class TestSiteConfig(IntegrationTestCase):
 	def test_lane_resolution_order(self):
-		po = site_config.lane_for("Purchase Order", "Purchasing")
+		po = site_config.lane_for("Purchase Order", "Purchase")
 		self.assertEqual(po["source"], "submit")
 		self.assertTrue(po["roles"])
 		self.assertNotIn("System Manager", po["roles"])
 		self.assertEqual(po["lane"], "Purchase")
-		self.assertEqual(site_config.lane_for("Purchase Receipt", "Stores")["lane"], "Stock")
+		self.assertEqual(site_config.lane_for("Purchase Receipt", "Stock")["lane"], "Stock")
 		self.assertEqual(site_config.role_family("Stock Master Manager"), "Stock")
 		self.assertEqual(site_config.role_family("Accounts User"), "Accounts")
 
@@ -21,7 +21,7 @@ class TestSiteConfig(IntegrationTestCase):
 			return ["Clerk", "Store Keeper"] if perm == "create" else []
 
 		with patch.object(site_config, "_roles_with_perm", roles):
-			created = site_config.lane_for("X", "Store")
+			created = site_config.lane_for("X", "Store Keeper")
 		self.assertEqual((created["source"], created["lane"]), ("create", "Store Keeper"))
 
 		with patch.object(site_config, "_roles_with_perm", lambda *a: []):
@@ -54,9 +54,12 @@ class TestSiteConfig(IntegrationTestCase):
 		# Workflow creation adds a workflow_state custom field (DDL commits), so undo explicitly.
 		had_field = frappe.db.exists("Custom Field", "Purchase Order-workflow_state")
 		self.addCleanup(self._remove_workflow, had_field)
+		created_states = []
 		for state in ("Pending", "Approved"):
 			if not frappe.db.exists("Workflow State", state):
 				frappe.get_doc({"doctype": "Workflow State", "workflow_state_name": state}).insert()
+				created_states.append(state)
+		self.addCleanup(self._remove_states, created_states)
 		for action in ("Approve Big", "Approve Any"):
 			if not frappe.db.exists("Workflow Action Master", action):
 				frappe.get_doc({"doctype": "Workflow Action Master", "workflow_action_name": action}).insert()
@@ -97,4 +100,9 @@ class TestSiteConfig(IntegrationTestCase):
 			frappe.delete_doc("Workflow Action Master", action, force=True, ignore_missing=True)
 		if not had_field:
 			frappe.delete_doc("Custom Field", "Purchase Order-workflow_state", force=True, ignore_missing=True)
+		frappe.db.commit()
+
+	def _remove_states(self, states):
+		for state in states:
+			frappe.delete_doc("Workflow State", state, force=True, ignore_missing=True)
 		frappe.db.commit()

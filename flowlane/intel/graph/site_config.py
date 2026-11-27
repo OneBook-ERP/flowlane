@@ -40,15 +40,9 @@ def role_family(role: str) -> str:
 def _pick_role(roles: list[str], hint: str | None) -> str:
 	if hint:
 		for role in roles:
-			if _family_matches(role_family(role), hint):
+			if role_family(role).lower() == hint.lower():
 				return role
 	return roles[0]
-
-
-def _family_matches(family: str, hint: str) -> bool:
-	"""Same word, or sharing a 3-letter stem ('Stores' ~ 'Stock')."""
-	family, hint = family.lower(), hint.lower()
-	return family in hint or hint in family or family[:3] == hint[:3]
 
 
 def workflows_for(doctype: str) -> list[dict]:
@@ -136,5 +130,6 @@ def _gate_state(gate) -> dict:
 def _current_value(settings_doctype: str, fieldname: str):
 	try:
 		return frappe.db.get_single_value(settings_doctype, fieldname)
-	except Exception:
+	except (frappe.DoesNotExistError, frappe.db.ProgrammingError):
+		frappe.log_error(title=f"Intel gate setting unreadable: {settings_doctype}.{fieldname}")
 		return None
