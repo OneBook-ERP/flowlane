@@ -22,6 +22,8 @@ const TINTS = [
   { band: '#ffffff', fill: '#fdf2f8', stroke: '#f9a8d4' },
   { band: '#f8fafc', fill: '#f5f3ff', stroke: '#c4b5fd' },
 ]
+const GENERIC_BADGE = { icon: '•', title: 'loop', color: '#6b46c1', fill: '#f5f3ff' }
+const badgeFor = (loop) => BADGES[loop] || GENERIC_BADGE
 const BADGES = {
   rework: { icon: '↻', title: 'can be cancelled & amended', color: '#6b46c1', fill: '#f5f3ff' },
   return: { icon: '⤺', title: 'returns allowed', color: '#0f766e', fill: '#f0fdfa' },
@@ -75,7 +77,7 @@ const edges = computed(() =>
       ...e,
       style,
       partial: source.some((s) => s.partial_allowed),
-      title: `${e.from} → ${e.to}${e.count > 1 ? ` (${e.count} routes)` : ''}${full.gate ? ` · gate: ${full.gate.plain_label}` : ''}`,
+      title: `${full.from} → ${full.to}${e.count > 1 ? ` (${e.count} routes)` : ''}${full.gate ? ` · gate: ${full.gate.plain_label}` : ''}`,
     }
   }).filter((e) => e.style.visible)
 )
@@ -185,9 +187,9 @@ const trunc = (s, n = 22) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
                   :key="b.loop"
                   :transform="`translate(${n.x + 8 + i * 30},${n.y - 8})`"
                 >
-                  <rect width="26" height="16" rx="8" :fill="BADGES[b.loop].fill" :stroke="BADGES[b.loop].color" />
-                  <text x="13" y="8.5" text-anchor="middle" dominant-baseline="middle" font-size="11" :fill="BADGES[b.loop].color">{{ BADGES[b.loop].icon }}</text>
-                  <title>{{ BADGES[b.loop].title }}</title>
+                  <rect width="26" height="16" rx="8" :fill="badgeFor(b.loop).fill" :stroke="badgeFor(b.loop).color" />
+                  <text x="13" y="8.5" text-anchor="middle" dominant-baseline="middle" font-size="11" :fill="badgeFor(b.loop).color">{{ badgeFor(b.loop).icon }}</text>
+                  <title>{{ badgeFor(b.loop).title }}</title>
                 </g>
               </g>
             </template>

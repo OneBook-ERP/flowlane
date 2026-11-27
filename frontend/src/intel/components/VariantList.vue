@@ -17,6 +17,7 @@ const emit = defineEmits(['hover', 'pin'])
       <li
         v-for="v in variants"
         :key="v.name"
+        role="button"
         tabindex="0"
         :aria-pressed="pinned === v.name"
         class="cursor-pointer rounded-lg border px-3 py-2 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-gray-400"

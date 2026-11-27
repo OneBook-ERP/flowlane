@@ -25,13 +25,13 @@ const selectedNode = computed(() => graph.value?.nodes.find((n) => n.id === sele
 const notes = computed(() => (graph.value?.notes || []).map((n) => (typeof n === 'string' ? n : n?.text || n?.message)).filter(Boolean))
 const LEGEND = [
   { line: '#475569', text: 'standard path' },
-  { line: '#94a3b8', dash: '6 6', text: 'new, no source' },
+  { line: '#cbd5e1', dash: '6 6', text: 'new, no source' },
   { line: '#b45309', dash: '6 4', text: 'open only by a setting' },
   { line: '#a3a3a3', text: 'blocked' },
   { glyph: '↻', color: '#6b46c1', text: 'cancel & amend' },
   { glyph: '⤺', color: '#0f766e', text: 'returns' },
   { glyph: '⚑', color: '#b45309', text: 'custom rule' },
-  { glyph: '◇', color: '#6b46c1', text: 'workflow approval' },
+  { glyph: '◆', color: '#6b46c1', text: 'workflow approval' },
   { glyph: 'partial', color: '#4b5563', text: 'partial allowed' },
 ]
 const CYCLE_TITLES = { P2P: 'Procure to Pay', O2C: 'Order to Cash' }

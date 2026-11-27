@@ -14,7 +14,11 @@ const CYCLES = [
 const graphs = Object.fromEntries(CYCLES.map((c) => [c.key, cycleGraphResource(c.key)]))
 const comingSoon = (key) => {
   const g = graphs[key]
-  return !g.loading && (g.error || (g.data && !g.data.variants?.length))
+  return !g.loading && !!g.data && !g.data.variants?.length
+}
+const loadError = (key) => {
+  const g = graphs[key]
+  return g.loading ? null : g.error?.messages?.[0] || g.error?.message || null
 }
 
 const lastRun = lastRunResource()
@@ -56,6 +60,7 @@ async function startRescan() {
           <div class="mt-1 text-lg font-semibold">{{ c.title }}</div>
           <p class="mt-2 text-sm text-gray-600">{{ c.blurb }}</p>
           <span v-if="comingSoon(c.key)" class="mt-3 inline-block rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-600">coming soon</span>
+          <span v-else-if="loadError(c.key)" class="mt-3 block text-xs text-red-700">Could not load: {{ loadError(c.key) }}</span>
         </component>
       </div>
 
