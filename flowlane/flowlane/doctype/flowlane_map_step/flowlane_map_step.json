@@ -26,7 +26,9 @@
   "manual_x",
   "manual_y",
   "connections",
-  "pain_points"
+  "pain_points",
+  "intel_state",
+  "intel_managed"
  ],
  "fields": [
   {
@@ -150,6 +152,20 @@
    "fieldtype": "Table",
    "label": "Pain Points",
    "options": "Flowlane Pain Point"
+  },
+  {
+   "fieldname": "intel_state",
+   "fieldtype": "Select",
+   "label": "Intel State",
+   "options": "\nStandard\nConfigured\nGap\nManual",
+   "depends_on": "eval:doc.intel_managed"
+  },
+  {
+   "fieldname": "intel_managed",
+   "fieldtype": "Check",
+   "label": "Intel Managed",
+   "default": "0",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,

@@ -12,7 +12,13 @@
   "direction",
   "status",
   "version_label",
-  "thumbnail"
+  "thumbnail",
+  "intel_section",
+  "intel_cycle",
+  "intel_role",
+  "intel_company",
+  "intel_variants",
+  "intel_archived"
  ],
  "fields": [
   {
@@ -63,6 +69,42 @@
    "fieldtype": "Attach Image",
    "label": "Thumbnail",
    "read_only": 1
+  },
+  {
+   "fieldname": "intel_section",
+   "fieldtype": "Section Break",
+   "label": "Process Intel",
+   "collapsible": 1,
+   "depends_on": "eval:doc.intel_role"
+  },
+  {
+   "fieldname": "intel_cycle",
+   "fieldtype": "Link",
+   "label": "Intel Cycle",
+   "options": "Intel Cycle"
+  },
+  {
+   "fieldname": "intel_role",
+   "fieldtype": "Select",
+   "label": "Intel Role",
+   "options": "\nTo-Be Design"
+  },
+  {
+   "fieldname": "intel_company",
+   "fieldtype": "Link",
+   "label": "Intel Company",
+   "options": "Company"
+  },
+  {
+   "fieldname": "intel_variants",
+   "fieldtype": "Small Text",
+   "label": "Intel Variants"
+  },
+  {
+   "fieldname": "intel_archived",
+   "fieldtype": "Check",
+   "label": "Intel Archived",
+   "default": "0"
   }
  ],
  "index_web_pages_for_search": 1,

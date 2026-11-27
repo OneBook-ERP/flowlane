@@ -14,6 +14,8 @@ import json
 import frappe
 from frappe.utils.file_manager import save_file
 
+from flowlane.intel.design.guard import assert_not_intel_map
+
 # Scalar Map Step fields the Table tab reads and writes (everything except the
 # child tables and the record name). Keep in sync with the frontend STEP_FIELDS.
 STEP_FIELDS = (
@@ -41,6 +43,7 @@ STEP_FIELDS = (
 @frappe.whitelist()
 def get_map(map: str) -> dict:
 	"""Map header plus its steps, each with connections and pain points."""
+	assert_not_intel_map(map)
 	if not frappe.db.exists("Flowlane Process Map", map):
 		frappe.throw(frappe._("Process Map {0} not found.").format(map))
 

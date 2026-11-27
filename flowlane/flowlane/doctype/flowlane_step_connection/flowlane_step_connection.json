@@ -8,7 +8,11 @@
  "field_order": [
   "to_step",
   "label",
-  "condition"
+  "condition",
+  "intel_transition",
+  "intel_variant",
+  "intel_state",
+  "intel_override"
  ],
  "fields": [
   {
@@ -29,6 +33,30 @@
    "fieldname": "condition",
    "fieldtype": "Small Text",
    "label": "Condition"
+  },
+  {
+   "fieldname": "intel_transition",
+   "fieldtype": "Link",
+   "label": "Intel Transition",
+   "options": "Intel Transition"
+  },
+  {
+   "fieldname": "intel_variant",
+   "fieldtype": "Link",
+   "label": "Intel Variant",
+   "options": "Intel Variant"
+  },
+  {
+   "fieldname": "intel_state",
+   "fieldtype": "Select",
+   "label": "Intel State",
+   "options": "\nStandard\nDeviation\nConfigured\nManual"
+  },
+  {
+   "fieldname": "intel_override",
+   "fieldtype": "Check",
+   "label": "Intel Override",
+   "default": "0"
   }
  ],
  "index_web_pages_for_search": 1,
