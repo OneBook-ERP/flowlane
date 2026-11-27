@@ -10,13 +10,13 @@ from flowlane.intel.design.hierarchy import ensure_design_parent
 from flowlane.intel.graph.site_config import (
 	lane_for,
 	gate_states,
-	markers_for,
 	role_family,
 	workflows_for,
 )
 
 START_ID = "START"
 NEW = "__new__"
+START_LANE = "Start"
 
 
 def generate_tobe(cycle: str, company: str, variant_names: list[str] | None = None) -> str:
@@ -86,9 +86,7 @@ def _ensure_step(map: str, doctype: str, hints: dict) -> tuple[str, int]:
 	if name:
 		return name, 0
 	is_start = doctype == NEW
-	lane = _ensure_lane(lane_for(doctype, hints.get(doctype))["lane"]) if not is_start else _ensure_lane(
-		_start_lane(hints)
-	)
+	lane = _ensure_lane(START_LANE if is_start else lane_for(doctype, hints.get(doctype))["lane"])
 	doc = frappe.get_doc(
 		{
 			"doctype": "Flowlane Map Step",
@@ -106,10 +104,6 @@ def _ensure_step(map: str, doctype: str, hints: dict) -> tuple[str, int]:
 	return doc.name, 1
 
 
-def _start_lane(hints: dict) -> str:
-	return next((hint for hint in hints.values() if hint), "Unassigned")
-
-
 def _ensure_lane(lane: str) -> str:
 	if not frappe.db.exists("Flowlane Lane Role", lane):
 		frappe.get_doc({"doctype": "Flowlane Lane Role", "role_name": lane, "sort_order": 0}).insert(
@@ -119,9 +113,19 @@ def _ensure_lane(lane: str) -> str:
 
 
 def _is_configured(doctype: str) -> bool:
-	return any(count for count in markers_for(doctype).values() if isinstance(count, int)) or bool(
-		workflows_for(doctype)
-	)
+	"""Configured = the site differs from standard: workflow, scripts, or user-made customizations."""
+	return bool(workflows_for(doctype)) or any(user_customizations_for(doctype).values())
+
+
+def user_customizations_for(doctype: str) -> dict:
+	user_made = {"is_system_generated": 0}
+	return {
+		"workflows": len(workflows_for(doctype)),
+		"server_scripts": frappe.db.count("Server Script", {"reference_doctype": doctype}),
+		"client_scripts": frappe.db.count("Client Script", {"dt": doctype}),
+		"custom_fields": frappe.db.count("Custom Field", {"dt": doctype, **user_made}),
+		"property_setters": frappe.db.count("Property Setter", {"doc_type": doctype, **user_made}),
+	}
 
 
 def _ensure_connection(source: str, target: str, step: dict, variant: str, label: str, is_default: bool) -> int:

@@ -3,7 +3,7 @@ import json
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from flowlane.intel.design.generate import apply_variants, generate_tobe
+from flowlane.intel.design.generate import _is_configured, apply_variants, generate_tobe
 from flowlane.intel.design.guard import intel_write
 
 CYCLE = "P2P"
@@ -16,13 +16,17 @@ class TestGenerate(IntegrationTestCase):
 		self.map = generate_tobe(CYCLE, COMPANY)
 
 	def _cleanup(self):
-		frappe.db.rollback()
+		frappe.db.rollback()  # runs after _drop_field (LIFO), whose commit is already done
 		with intel_write():
 			for doctype in ("Intel Rule", "Intel Role Matrix Row", "Flowlane Map Step"):
 				for name in frappe.get_all(doctype, filters={"process_map": ["in", self._maps()]}, pluck="name"):
 					frappe.delete_doc(doctype, name, force=True, ignore_missing=True)
 			for name in self._maps():
 				frappe.delete_doc("Flowlane Process Map", name, force=True, ignore_missing=True)
+
+	def _drop_field(self, name):
+		frappe.delete_doc("Custom Field", name, force=True)
+		frappe.db.commit()
 
 	def _maps(self):
 		return frappe.get_all(
@@ -68,6 +72,26 @@ class TestGenerate(IntegrationTestCase):
 		]:
 			self.assertEqual(edges[pair].intel_state, "Standard")
 			self.assertTrue(edges[pair].intel_transition)
+
+	def test_configured_only_for_user_customizations(self):
+		states = {
+			r.step_id: r.intel_state
+			for r in frappe.get_all("Flowlane Map Step", filters={"process_map": self.map}, fields=["step_id", "intel_state"])
+		}
+		self.assertEqual(states["Purchase Receipt"], "Standard")
+		self.assertFalse(_is_configured("Purchase Order"))
+		field = frappe.get_doc(
+			{
+				"doctype": "Custom Field",
+				"dt": "Purchase Order",
+				"fieldname": "intel_test_field",
+				"fieldtype": "Data",
+				"label": "Intel Test",
+				"is_system_generated": 0,
+			}
+		).insert()
+		self.addCleanup(self._drop_field, field.name)
+		self.assertTrue(_is_configured("Purchase Order"))
 
 	def test_deviation_variant_marked(self):
 		apply_variants(self.map, ["Skip receipt"])
