@@ -1,0 +1,140 @@
+"""Canonical, hashable snapshot of a To-Be design (pure reads; no timestamps, no clone-unstable names)."""
+
+import hashlib
+import json
+
+import frappe
+
+from flowlane.intel.graph import site_config
+
+CONNECTION = "Flowlane Step Connection"
+OVERALL_SECTIONS = ("steps", "connections", "rules", "roles", "gaps", "scope", "gates")
+
+
+def build_snapshot(map: str) -> dict:
+	m = frappe.db.get_value(
+		"Flowlane Process Map", map, ["intel_cycle", "intel_company", "intel_variants"], as_dict=True
+	)
+	step_rows = frappe.get_all(
+		"Flowlane Map Step",
+		filters={"process_map": map},
+		fields=["name", "step_id", "step_name", "erpnext_doctype", "lane_role", "intel_state"],
+	)
+	step_ids = {s.name: s.step_id for s in step_rows}
+	snap = {
+		"cycle": m.intel_cycle,
+		"company": m.intel_company,
+		"variants": sorted(json.loads(m.intel_variants or "[]")),
+		"steps": [_step(s) for s in step_rows],
+		"connections": _connections(step_ids),
+		"rules": _rules(map, step_ids),
+		"roles": _roles(map),
+		"gaps": _gaps(map, step_ids),
+		"scope": _scope(map),
+		"gates": [{"gate": g["gate"], "open": g["open"]} for g in site_config.gate_states(m.intel_cycle)],
+	}
+	return _sorted(snap)
+
+
+def _step(s) -> dict:
+	return {
+		"step_id": s.step_id,
+		"name": s.step_name,
+		"doctype": s.erpnext_doctype,
+		"lane": s.lane_role,
+		"intel_state": s.intel_state,
+	}
+
+
+def _connections(step_ids: dict) -> list[dict]:
+	if not step_ids:
+		return []
+	rows = frappe.get_all(
+		CONNECTION,
+		filters={"parent": ["in", list(step_ids)], "parenttype": "Flowlane Map Step"},
+		fields=["parent", "to_step", "label", "intel_transition", "intel_variant", "intel_state"],
+	)
+	kinds = _transition_kinds({r.intel_transition for r in rows if r.intel_transition})
+	return [
+		{
+			"from": step_ids.get(r.parent),
+			"to": step_ids.get(r.to_step, r.to_step),
+			"kind": kinds.get(r.intel_transition),
+			"transition": r.intel_transition,
+			"variant": r.intel_variant,
+			"intel_state": r.intel_state,
+			"label": r.label,
+		}
+		for r in rows
+	]
+
+
+def _transition_kinds(names: set) -> dict:
+	if not names:
+		return {}
+	rows = frappe.get_all("Intel Transition", filters={"name": ["in", list(names)]}, fields=["name", "kind"])
+	return {r.name: r.kind for r in rows}
+
+
+def _rules(map: str, step_ids: dict) -> list[dict]:
+	fields = ["map_step", "rule_type", "plain_text", "source", "machine_checkable", "rule_field", "rule_op", "rule_value", "approving_lane"]
+	rows = frappe.get_all("Intel Rule", filters={"process_map": map}, fields=fields)
+	return [_rule(r, step_ids) for r in rows]
+
+
+def _rule(row, step_ids: dict) -> dict:
+	out = dict(row)  # source_ref is a DB name that differs per clone: deliberately excluded
+	out["step_id"] = step_ids.get(out.pop("map_step"))
+	return out
+
+
+def _roles(map: str) -> list[dict]:
+	fields = ["lane", "doctype_name", "action", "frappe_roles", "users"]
+	return [dict(r) for r in frappe.get_all("Intel Role Matrix Row", filters={"process_map": map}, fields=fields)]
+
+
+def _gaps(map: str, step_ids: dict) -> list[dict]:
+	rows = frappe.get_all(
+		"Intel Gap", filters={"process_map": map}, fields=["map_step", "gap_type", "title", "acceptance_test"]
+	)
+	return [
+		{"step_id": step_ids.get(r.map_step), "gap_type": r.gap_type, "title": r.title, "acceptance_test": r.acceptance_test}
+		for r in rows
+	]
+
+
+def _scope(map: str) -> list[dict]:
+	return [dict(r) for r in frappe.get_all("Intel Scope Item", filters={"process_map": map}, fields=["kind", "text"])]
+
+
+def _sorted(snap: dict) -> dict:
+	"""Order every list deterministically (by full canonical form of each row)."""
+	return {k: sorted(v, key=canonical) if isinstance(v, list) and k != "variants" else v for k, v in snap.items()}
+
+
+def canonical(obj) -> str:
+	return json.dumps(obj, sort_keys=True, separators=(",", ":"), default=str)
+
+
+def content_hash(snap: dict) -> str:
+	return hashlib.sha256(canonical(snap).encode()).hexdigest()
+
+
+def lane_slices(snap: dict) -> dict[str, dict]:
+	"""Per lane: its steps, outgoing connections, rules/gaps on its steps, and its role rows."""
+	lane_of = {s["step_id"]: s["lane"] for s in snap["steps"]}
+	lanes = {s["lane"] for s in snap["steps"]} | {r["lane"] for r in snap["roles"] if r["lane"]}
+	return {
+		lane: {
+			"steps": [s for s in snap["steps"] if s["lane"] == lane],
+			"connections": [c for c in snap["connections"] if lane_of.get(c["from"]) == lane],
+			"rules": [r for r in snap["rules"] if lane_of.get(r["step_id"]) == lane],
+			"gaps": [g for g in snap["gaps"] if lane_of.get(g["step_id"]) == lane],
+			"roles": [r for r in snap["roles"] if r["lane"] == lane],
+		}
+		for lane in sorted(lanes, key=str)
+	}
+
+
+def lane_hashes(snap: dict) -> dict[str, str]:
+	return {lane: content_hash(piece) for lane, piece in lane_slices(snap).items()}
