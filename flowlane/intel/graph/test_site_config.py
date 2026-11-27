@@ -106,3 +106,21 @@ class TestSiteConfig(IntegrationTestCase):
 		for state in states:
 			frappe.delete_doc("Workflow State", state, force=True, ignore_missing=True)
 		frappe.db.commit()
+
+	def test_gate_with_bogus_fieldname_reads_none(self):
+		frappe.get_doc(
+			{
+				"doctype": "Intel Setting Gate",
+				"settings_doctype": "Buying Settings",
+				"fieldname": "no_such_field_xyz",
+				"value": "Yes",
+				"effect": "Opens",
+				"from_doctype": "Purchase Order",
+				"to_doctype": "Purchase Receipt",
+				"plain_label": "bogus",
+			}
+		).insert(ignore_permissions=True)
+		gates = [g for g in site_config.gate_states("P2P") if g["plain_label"] == "bogus"]
+		self.assertEqual(len(gates), 1)
+		self.assertIsNone(gates[0]["current_value"])
+		self.assertFalse(gates[0]["open"])

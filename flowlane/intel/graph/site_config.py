@@ -130,6 +130,6 @@ def _gate_state(gate) -> dict:
 def _current_value(settings_doctype: str, fieldname: str):
 	try:
 		return frappe.db.get_single_value(settings_doctype, fieldname)
-	except (frappe.DoesNotExistError, frappe.db.ProgrammingError):
+	except (frappe.ValidationError, frappe.db.ProgrammingError):
 		frappe.log_error(title=f"Intel gate setting unreadable: {settings_doctype}.{fieldname}")
 		return None
