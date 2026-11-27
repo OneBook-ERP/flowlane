@@ -10,6 +10,7 @@ from frappe.utils.synchronization import filelock
 from flowlane.flowlane_intel.doctype.intel_signed_pack.intel_signed_pack import FLAG
 from flowlane.intel.signoff.diff import diff_snapshots
 from flowlane.intel.signoff.snapshot import OVERALL, build_snapshot, content_hash, lane_hashes
+from flowlane.intel.signoff.svg import sanitize_svg
 
 PACK = "Intel Signed Pack"
 CONSULTANT_ROLES = ("Intel Consultant", "System Manager")
@@ -23,6 +24,7 @@ def _require_consultant() -> None:
 
 def submit_for_review(map: str, signatories: list[dict], diagram_svg: str = "") -> str:
 	_require_consultant()
+	diagram_svg = sanitize_svg(diagram_svg)
 	m = frappe.db.get_value("Flowlane Process Map", map, ["intel_role", "intel_cycle", "intel_company"], as_dict=True)
 	if not m or not m.intel_role:
 		frappe.throw(frappe._("{0} is not a Process Intel design").format(map))

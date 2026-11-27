@@ -1,5 +1,6 @@
 """Signed Process Pack as a short PDF: HTML from a Jinja template, rendered by Frappe's PDF generator."""
 
+import base64
 import json
 import re
 from pathlib import Path
@@ -10,6 +11,7 @@ from frappe.utils import format_datetime
 from frappe.utils.pdf import get_pdf
 
 from flowlane.intel.signoff.snapshot import OVERALL
+from flowlane.intel.signoff.svg import sanitize_svg
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "intel_pack.html"
 PACK = "Intel Signed Pack"
@@ -32,7 +34,7 @@ def render_pack_html(pack: str) -> str:
 		"change": change,
 		"has_change": bool(doc.previous_pack) and any(change.get(k) for k in ("added", "removed", "changed")),
 		"change_rows": _change_rows(change),
-		"diagram_svg": _fit_svg(doc.diagram_svg or ""),
+		"diagram_src": _diagram_src(doc.diagram_svg),
 		"effective": format_datetime(doc.effective_from, "dd MMM yyyy") if doc.effective_from else "",
 		"OVERALL": OVERALL,
 	}
@@ -44,6 +46,14 @@ _ROOT = re.compile(r"<svg\b[^>]*>", re.I)
 _VIEWBOX = re.compile(r'viewBox="\s*[-\d.]+[ ,]+[-\d.]+[ ,]+([\d.]+)[ ,]+([\d.]+)\s*"')
 _SIZE = re.compile(r'\s(width|height)="[^"]*"')
 FIT_WIDTH = 680  # px; the printable A4 width in wkhtmltopdf's 96dpi layout
+
+
+def _diagram_src(svg: str | None) -> str:
+	"""The map goes in as an image: an SVG in image context cannot fetch subresources or run script."""
+	svg = sanitize_svg(svg)
+	if not svg:
+		return ""
+	return "data:image/svg+xml;base64," + base64.b64encode(_fit_svg(svg).encode()).decode()
 
 
 def _fit_svg(svg: str) -> str:
@@ -113,6 +123,5 @@ def render_pack_pdf(pack: str) -> bytes:
 		"margin-left": "14mm",
 		"margin-right": "14mm",
 		"page-size": "A4",
-		"enable-local-file-access": "",
 	}
 	return get_pdf(render_pack_html(pack), options)

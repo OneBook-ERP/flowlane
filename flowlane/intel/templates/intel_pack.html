@@ -13,7 +13,7 @@
  .badge { font-weight: 600; } .ok { color: #166534; } .pending { color: #92400e; } .rejected { color: #b91c1c; }
  .muted { color: #6b7280; }
  .svgbox { border: 1px solid #e5e7eb; padding: 6px; text-align: center; }
- .svgbox svg { display: block; margin: 0 auto; }
+ .svgbox img { display: block; margin: 0 auto; }
  .added { color: #166534; } .removed { color: #b91c1c; text-decoration: line-through; } .changed { color: #92400e; }
 </style></head><body>
 
@@ -40,7 +40,7 @@
 <div class="page-break"></div>
 <h2 style="margin-top:0">Process map</h2>
 <p><b>{{ summary }}</b></p>
-{% if diagram_svg %}<div class="svgbox">{{ diagram_svg | safe }}</div>{% else %}<p class="muted">No diagram was attached to this pack.</p>{% endif %}
+{% if diagram_src %}<div class="svgbox"><img src="{{ diagram_src }}" alt="Process map"></div>{% else %}<p class="muted">No diagram was attached to this pack.</p>{% endif %}
 
 {% if snap.rules %}
 <h2>Rules</h2>

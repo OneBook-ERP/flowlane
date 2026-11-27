@@ -1,14 +1,18 @@
 import frappe
 from frappe.model.document import Document
 
+from flowlane.intel.signoff.svg import sanitize_svg
+
 FROZEN_STATUSES = ("In Review", "Signed", "Superseded")
-FROZEN_FIELDS = ("process_map", "cycle", "company", "version", "snapshot", "content_hash", "lane_hashes", "previous_pack", "change_summary")
+FROZEN_FIELDS = ("process_map", "cycle", "company", "version", "snapshot", "content_hash", "lane_hashes", "previous_pack", "change_summary", "diagram_svg")
 FLAG = "intel_pack_write"
 
 
 class IntelSignedPack(Document):
 	def validate(self):
 		"""An In Review / Signed / Superseded pack's content is immutable; workflow code opts in via the flag."""
+		# The field skips Frappe's XSS filter, so every write path (API, Desk, REST) is rebuilt here.
+		self.diagram_svg = sanitize_svg(self.diagram_svg)
 		if self.is_new() or frappe.flags.get(FLAG):
 			return
 		before = self.get_doc_before_save()
