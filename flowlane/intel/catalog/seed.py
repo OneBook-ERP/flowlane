@@ -38,7 +38,11 @@ def _load_variants() -> int:
 	if not frappe.db.exists("Intel Extractor Run", {"status": "Done"}):
 		from flowlane.intel.extract.runner import run_extraction
 
-		run_extraction()
+		try:
+			run_extraction()
+		except Exception:
+			frappe.log_error(title="Intel extraction failed; variants not loaded")
+			return 0
 	rows = json.loads((SEED_DIR / "variants_p2p.json").read_text())
 	for row in rows:
 		for step in row["steps"]:

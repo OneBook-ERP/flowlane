@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import frappe
 from frappe.tests import IntegrationTestCase
 
@@ -7,6 +9,7 @@ from flowlane.intel.catalog.variants import resolve_variant_steps, variant_avail
 AVAILABLE = (
 	"Standard",
 	"Quotation-led",
+	"RFQ-led",
 	"Make-to-order direct",
 	"Direct PO",
 	"Skip receipt",
@@ -42,3 +45,14 @@ class TestVariants(IntegrationTestCase):
 	def test_seed_idempotent(self):
 		ensure_catalog()
 		self.assertEqual(frappe.db.count("Intel Variant"), 13)
+
+	def test_extraction_failure_does_not_abort_seed(self):
+		frappe.db.delete("Intel Variant")
+		frappe.db.delete("Intel Extractor Run")
+		with patch("flowlane.intel.extract.runner.run_extraction", side_effect=RuntimeError("boom")):
+			counts = ensure_catalog()
+		self.assertEqual(counts["Intel Variant"], 0)
+		self.assertEqual(frappe.db.count("Intel Variant"), 0)
+
+	def test_cycle_filter(self):
+		self.assertTrue(variant_available("Skip receipt", cycle="P2P"))

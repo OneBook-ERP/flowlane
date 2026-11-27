@@ -5,21 +5,24 @@
 import frappe
 
 
-def resolve_variant_steps(variant_name: str) -> list[dict]:
+def resolve_variant_steps(variant_name: str, cycle: str | None = None) -> list[dict]:
 	"""Each step plus `available`: an active transition with the same from/to/kind exists.
 
 	Matching is by from/to/kind for every kind (method-agnostic), which is robust to
 	several mapper methods or link specs producing the same edge.
 	"""
-	variant = frappe.get_all("Intel Variant", filters={"variant_name": variant_name}, pluck="name", limit=1)
+	filters = {"variant_name": variant_name}
+	if cycle:
+		filters["cycle"] = cycle
+	variant = frappe.get_all("Intel Variant", filters=filters, pluck="name", limit=1)
 	if not variant:
 		frappe.throw(f"Intel Variant {variant_name} not found")
 	steps = frappe.get_doc("Intel Variant", variant[0]).steps
 	return [_resolve(step) for step in sorted(steps, key=lambda s: s.sequence)]
 
 
-def variant_available(variant_name: str) -> bool:
-	return all(step["available"] for step in resolve_variant_steps(variant_name))
+def variant_available(variant_name: str, cycle: str | None = None) -> bool:
+	return all(step["available"] for step in resolve_variant_steps(variant_name, cycle))
 
 
 def find_transition(from_doctype: str, to_doctype: str, kind: str) -> tuple[str | None, bool]:
