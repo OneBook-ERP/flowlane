@@ -1,0 +1,258 @@
+"""Generate a To-Be design (Process Map + steps + connections) from chosen Intel variants."""
+
+import json
+
+import frappe
+
+from flowlane.intel.catalog.variants import resolve_variant_steps
+from flowlane.intel.design.guard import intel_write
+from flowlane.intel.design.hierarchy import ensure_design_parent
+from flowlane.intel.graph.site_config import (
+	lane_for,
+	gate_states,
+	markers_for,
+	role_family,
+	workflows_for,
+)
+
+START_ID = "START"
+NEW = "__new__"
+
+
+def generate_tobe(cycle: str, company: str, variant_names: list[str] | None = None) -> str:
+	existing = frappe.db.get_value(
+		"Flowlane Process Map",
+		{"intel_cycle": cycle, "intel_company": company, "intel_archived": 0, "intel_role": "To-Be Design"},
+	)
+	if existing:
+		return existing
+	variant_names = variant_names or [_default_variant(cycle)]
+	title = frappe.db.get_value("Intel Cycle", cycle, "title") or cycle
+	with intel_write():
+		map_name = frappe.get_doc(
+			{
+				"doctype": "Flowlane Process Map",
+				"sub_process": ensure_design_parent(cycle),
+				"map_title": f"{title} — {company}",
+				"map_type": "To-Be",
+				"direction": "Left-to-Right",
+				"intel_role": "To-Be Design",
+				"intel_cycle": cycle,
+				"intel_company": company,
+				"intel_variants": json.dumps(variant_names),
+			}
+		).insert(ignore_permissions=True).name
+	apply_variants(map_name, variant_names)
+	suggest_rules_and_roles(map_name)
+	return map_name
+
+
+def _default_variant(cycle: str) -> str:
+	name = frappe.db.get_value("Intel Variant", {"cycle": cycle, "is_default": 1}, "variant_name")
+	if not name:
+		frappe.throw(f"Cycle {cycle} has no default variant")
+	return name
+
+
+def apply_variants(map: str, variant_names: list[str]) -> dict:
+	cycle = frappe.db.get_value("Flowlane Process Map", map, "intel_cycle")
+	hints = _lane_hints(cycle)
+	counts = {"added_steps": 0, "added_connections": 0}
+	with intel_write():
+		for variant_name in variant_names:
+			is_default = bool(frappe.db.get_value("Intel Variant", {"cycle": cycle, "variant_name": variant_name}, "is_default"))
+			for step in resolve_variant_steps(variant_name, cycle):
+				if step["from_doctype"] == step["to_doctype"]:
+					continue
+				source, created_a = _ensure_step(map, step["from_doctype"], hints)
+				target, created_b = _ensure_step(map, step["to_doctype"], hints)
+				counts["added_steps"] += created_a + created_b
+				counts["added_connections"] += _ensure_connection(
+					source, target, step, f"{cycle}-{variant_name}", variant_name, is_default
+				)
+	return counts
+
+
+def _lane_hints(cycle: str) -> dict:
+	rows = frappe.get_all(
+		"Intel Cycle Member", filters={"parent": cycle}, fields=["member_doctype", "default_lane_hint"]
+	)
+	return {row.member_doctype: row.default_lane_hint for row in rows}
+
+
+def _ensure_step(map: str, doctype: str, hints: dict) -> tuple[str, int]:
+	step_id = START_ID if doctype == NEW else doctype
+	name = frappe.db.get_value("Flowlane Map Step", {"process_map": map, "step_id": step_id})
+	if name:
+		return name, 0
+	is_start = doctype == NEW
+	lane = _ensure_lane(lane_for(doctype, hints.get(doctype))["lane"]) if not is_start else _ensure_lane(
+		_start_lane(hints)
+	)
+	doc = frappe.get_doc(
+		{
+			"doctype": "Flowlane Map Step",
+			"process_map": map,
+			"step_id": step_id,
+			"step_name": "Start" if is_start else doctype,
+			"erpnext_doctype": None if is_start else doctype,
+			"node_type": "Start/End" if is_start else "Process/Task",
+			"lane_role": lane,
+			"sequence": frappe.db.count("Flowlane Map Step", {"process_map": map}) + 1,
+			"intel_managed": 1,
+			"intel_state": "Standard" if is_start or not _is_configured(doctype) else "Configured",
+		}
+	).insert(ignore_permissions=True)
+	return doc.name, 1
+
+
+def _start_lane(hints: dict) -> str:
+	return next((hint for hint in hints.values() if hint), "Unassigned")
+
+
+def _ensure_lane(lane: str) -> str:
+	if not frappe.db.exists("Flowlane Lane Role", lane):
+		frappe.get_doc({"doctype": "Flowlane Lane Role", "role_name": lane, "sort_order": 0}).insert(
+			ignore_permissions=True
+		)
+	return lane
+
+
+def _is_configured(doctype: str) -> bool:
+	return any(count for count in markers_for(doctype).values() if isinstance(count, int)) or bool(
+		workflows_for(doctype)
+	)
+
+
+def _ensure_connection(source: str, target: str, step: dict, variant: str, label: str, is_default: bool) -> int:
+	doc = frappe.get_doc("Flowlane Map Step", source)
+	if any(row.to_step == target for row in doc.connections):
+		return 0
+	doc.append(
+		"connections",
+		{
+			"to_step": target,
+			"label": None if is_default else label,
+			"intel_transition": step["transition"],
+			"intel_variant": variant,
+			"intel_state": "Standard" if is_default else "Deviation",
+		},
+	)
+	doc.save(ignore_permissions=True)
+	return 1
+
+
+def suggest_rules_and_roles(map: str) -> dict:
+	cycle = frappe.db.get_value("Flowlane Process Map", map, "intel_cycle")
+	doctypes = _map_doctypes(map)
+	with intel_write():
+		rules = _suggest_workflow_rules(map, doctypes) + _suggest_gate_rules(map, cycle)
+		rows = _suggest_role_rows(map, doctypes, _lane_hints(cycle))
+	return {"rules": rules, "role_rows": rows}
+
+
+def _map_doctypes(map: str) -> list[str]:
+	return frappe.get_all(
+		"Flowlane Map Step",
+		filters={"process_map": map, "erpnext_doctype": ["is", "set"]},
+		pluck="erpnext_doctype",
+		order_by="sequence asc",
+	)
+
+
+def _step_for(map: str, doctype: str) -> str | None:
+	return frappe.db.get_value("Flowlane Map Step", {"process_map": map, "step_id": doctype})
+
+
+def _suggest_workflow_rules(map: str, doctypes: list[str]) -> int:
+	created = 0
+	for doctype in doctypes:
+		for workflow in workflows_for(doctype):
+			for t in workflow["transitions"]:
+				if not t["condition"]:
+					continue
+				ref = f"{workflow['name']}: {t['state']} -> {t['action']} -> {t['next_state']}"
+				parsed = t["parsed"] or {}
+				created += _ensure_rule(
+					map,
+					ref,
+					{
+						"map_step": _step_for(map, doctype),
+						"rule_type": "Approval",
+						"plain_text": t["plain"] or t["condition"],
+						"source": "Workflow",
+						"machine_checkable": 1 if t["machine_checkable"] else 0,
+						"rule_field": parsed.get("field"),
+						"rule_op": parsed.get("op"),
+						"rule_value": None if "value" not in parsed else str(parsed["value"]),
+						"approving_lane": role_family(t["allowed"]) if t["allowed"] else None,
+					},
+				)
+	return created
+
+
+def _suggest_gate_rules(map: str, cycle: str) -> int:
+	created = 0
+	for gate in gate_states(cycle):
+		text = f"{gate['plain_label']} (currently: {gate['current_value']})"
+		created += _ensure_rule(
+			map,
+			gate["gate"],
+			{
+				"map_step": _step_for(map, gate["from"] if gate["from"] != NEW else "START"),
+				"rule_type": "Setting",
+				"plain_text": text,
+				"source": "Setting",
+				"machine_checkable": 0,
+			},
+		)
+	return created
+
+
+def _ensure_rule(map: str, ref: str, values: dict) -> int:
+	if frappe.db.exists("Intel Rule", {"process_map": map, "source": values["source"], "source_ref": ref}):
+		return 0
+	frappe.get_doc({"doctype": "Intel Rule", "process_map": map, "source_ref": ref, **values}).insert(
+		ignore_permissions=True
+	)
+	return 1
+
+
+def _suggest_role_rows(map: str, doctypes: list[str], hints: dict) -> int:
+	created = 0
+	for doctype in doctypes:
+		by_action = _perm_roles(doctype)
+		for action, roles in by_action.items():
+			for lane, lane_roles in _group_by_family(roles).items():
+				created += _ensure_role_row(map, lane, doctype, action, lane_roles)
+		for workflow in workflows_for(doctype):
+			allowed = sorted({t["allowed"] for t in workflow["transitions"] if t["allowed"]})
+			for lane, lane_roles in _group_by_family(allowed).items():
+				created += _ensure_role_row(map, lane, doctype, "Approve", lane_roles)
+	return created
+
+
+def _perm_roles(doctype: str) -> dict[str, list[str]]:
+	rows = frappe.get_meta(doctype).permissions
+	out = {}
+	for action, perm in (("Create", "create"), ("Submit", "submit"), ("Cancel", "cancel")):
+		roles = {r.role for r in rows if not r.get("permlevel") and r.get(perm)}
+		out[action] = sorted(roles - {"System Manager", "Administrator", "All", "Guest"})
+	return out
+
+
+def _group_by_family(roles: list[str]) -> dict[str, list[str]]:
+	groups: dict[str, list[str]] = {}
+	for role in roles:
+		groups.setdefault(role_family(role), []).append(role)
+	return groups
+
+
+def _ensure_role_row(map: str, lane: str, doctype: str, action: str, roles: list[str]) -> int:
+	key = {"process_map": map, "lane": lane, "doctype_name": doctype, "action": action}
+	if frappe.db.exists("Intel Role Matrix Row", key):
+		return 0
+	frappe.get_doc({"doctype": "Intel Role Matrix Row", **key, "frappe_roles": ", ".join(roles)}).insert(
+		ignore_permissions=True
+	)
+	return 1
