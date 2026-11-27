@@ -1,0 +1,127 @@
+import json
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from flowlane.intel.design.generate import generate_tobe
+from flowlane.intel.design.guard import intel_write
+from flowlane.intel.design.regen import apply_proposals, compute_proposals, mark_override
+
+CYCLE = "P2P"
+COMPANY = "Demo Trading Co"
+SKIP = ("Purchase Order", "Purchase Invoice")
+FIRST = ("Material Request", "Purchase Order")
+
+
+class TestRegen(IntegrationTestCase):
+	def setUp(self):
+		self.addCleanup(self._cleanup)
+		self.map = generate_tobe(CYCLE, COMPANY)
+
+	def _cleanup(self):
+		frappe.db.rollback()
+		maps = self._maps()
+		with intel_write():
+			for doctype in ("Intel Gap", "Intel Rule", "Intel Role Matrix Row", "Flowlane Map Step"):
+				for name in frappe.get_all(doctype, filters={"process_map": ["in", maps]}, pluck="name"):
+					frappe.delete_doc(doctype, name, force=True, ignore_missing=True)
+			for name in maps:
+				frappe.delete_doc("Flowlane Process Map", name, force=True, ignore_missing=True)
+
+	def _maps(self):
+		return frappe.get_all(
+			"Flowlane Process Map", filters={"intel_cycle": CYCLE, "intel_company": COMPANY}, pluck="name"
+		)
+
+	def _select(self, names):
+		frappe.db.set_value("Flowlane Process Map", self.map, "intel_variants", json.dumps(names))
+
+	def _step(self, doctype):
+		return frappe.db.get_value("Flowlane Map Step", {"process_map": self.map, "step_id": doctype})
+
+	def _edge(self, pair):
+		source, target = self._step(pair[0]), self._step(pair[1])
+		if not (source and target):
+			return None
+		rows = frappe.get_doc("Flowlane Map Step", source).connections
+		return next((r for r in rows if r.to_step == target), None)
+
+	def _actions(self, action):
+		return [p for p in compute_proposals(self.map) if p["action"] == action]
+
+	def _gap(self, doctype):
+		frappe.get_doc(
+			{
+				"doctype": "Intel Gap",
+				"process_map": self.map,
+				"map_step": self._step(doctype),
+				"gap_type": "Other",
+				"title": "G",
+				"acceptance_test": "works",
+			}
+		).insert()
+
+	def _deviate(self):
+		self._select(["Standard", "Skip receipt"])
+		(proposal,) = [p for p in self._actions("add_connection") if (p["from"], p["to"]) == SKIP]
+		apply_proposals(self.map, [proposal["id"]])
+		self._select(["Standard"])
+
+	def test_no_proposals_when_in_sync(self):
+		self.assertEqual(compute_proposals(self.map), [])
+
+	def test_add_proposal_after_variant_selected(self):
+		self._select(["Standard", "Skip receipt"])
+		(proposal,) = [p for p in self._actions("add_connection") if (p["from"], p["to"]) == SKIP]
+		self.assertEqual(proposal["id"], [p for p in compute_proposals(self.map) if p["from"] == SKIP[0] and p["to"] == SKIP[1]][0]["id"])
+		self.assertIsNone(self._edge(SKIP))
+		apply_proposals(self.map, [proposal["id"]])
+		self.assertEqual(self._edge(SKIP).intel_state, "Deviation")
+
+	def test_inactive_transition_proposed_not_deleted(self):
+		row = self._edge(FIRST)
+		frappe.db.set_value("Intel Transition", row.intel_transition, "active", 0)
+		(proposal,) = [p for p in self._actions("unavailable") if (p["from"], p["to"]) == FIRST]
+		self.assertTrue(self._edge(FIRST))
+		apply_proposals(self.map, [proposal["id"]])
+		self.assertTrue(self._edge(FIRST).label.endswith("(not available on this version)"))
+		self.assertEqual([p for p in self._actions("unavailable") if (p["from"], p["to"]) == FIRST], [])
+
+	def test_overridden_connection_untouched(self):
+		row = self._edge(FIRST)
+		frappe.db.set_value("Intel Transition", row.intel_transition, "active", 0)
+		mark_override(row.name)
+		self.assertEqual([p for p in compute_proposals(self.map) if (p["from"], p["to"]) == FIRST], [])
+		self._select([])
+		self.assertEqual([p for p in compute_proposals(self.map) if (p["from"], p["to"]) == FIRST], [])
+
+	def test_manual_connection_untouched(self):
+		row = self._edge(FIRST)
+		frappe.db.set_value("Flowlane Step Connection", row.name, "intel_state", "Manual")
+		self._select([])
+		self.assertEqual([p for p in compute_proposals(self.map) if (p["from"], p["to"]) == FIRST], [])
+
+	def test_deselect_variant_keeps_gapped_steps(self):
+		self._deviate()
+		self._gap("Purchase Invoice")
+		(proposal,) = [p for p in self._actions("remove_variant_connection") if (p["from"], p["to"]) == SKIP]
+		self.assertEqual(proposal["reason"], "has gaps — kept")
+		apply_proposals(self.map, [proposal["id"]])
+		self.assertTrue(self._edge(SKIP))
+		self.assertTrue(self._step("Purchase Invoice"))
+
+	def test_deselect_variant_removes_connection_only(self):
+		self._deviate()
+		(proposal,) = [p for p in self._actions("remove_variant_connection") if (p["from"], p["to"]) == SKIP]
+		apply_proposals(self.map, [proposal["id"]])
+		self.assertIsNone(self._edge(SKIP))
+		self.assertTrue(self._step("Purchase Order") and self._step("Purchase Invoice"))
+
+	def test_apply_only_selected_ids(self):
+		self._select(["Standard", "Skip receipt", "Make-to-order via MR"])
+		proposals = self._actions("add_connection")
+		self.assertGreater(len(proposals), 1)
+		apply_proposals(self.map, [proposals[0]["id"]])
+		remaining = {p["id"] for p in self._actions("add_connection")}
+		self.assertNotIn(proposals[0]["id"], remaining)
+		self.assertEqual(remaining, {p["id"] for p in proposals[1:]})

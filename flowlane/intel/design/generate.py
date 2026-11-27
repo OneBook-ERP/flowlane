@@ -52,6 +52,7 @@ def _create_map(cycle: str, company: str, variant_names: list[str]) -> str:
 				"intel_role": "To-Be Design",
 				"intel_cycle": cycle,
 				"intel_company": company,
+				"version_label": company,
 				"intel_variants": json.dumps(variant_names),
 			}
 		).insert(ignore_permissions=True).name
