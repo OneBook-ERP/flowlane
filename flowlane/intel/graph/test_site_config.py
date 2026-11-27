@@ -108,7 +108,7 @@ class TestSiteConfig(IntegrationTestCase):
 		frappe.db.commit()
 
 	def test_gate_with_bogus_fieldname_reads_none(self):
-		frappe.get_doc(
+		gate = frappe.get_doc(
 			{
 				"doctype": "Intel Setting Gate",
 				"settings_doctype": "Buying Settings",
@@ -120,7 +120,41 @@ class TestSiteConfig(IntegrationTestCase):
 				"plain_label": "bogus",
 			}
 		).insert(ignore_permissions=True)
+
+		def cleanup():
+			# other tests in this class commit (DDL), so rollback alone would leak the row
+			frappe.delete_doc("Intel Setting Gate", gate.name, force=True, ignore_missing=True)
+			frappe.db.commit()
+
+		self.addCleanup(cleanup)
 		gates = [g for g in site_config.gate_states("P2P") if g["plain_label"] == "bogus"]
 		self.assertEqual(len(gates), 1)
 		self.assertIsNone(gates[0]["current_value"])
-		self.assertFalse(gates[0]["open"])
+		self.assertIsNone(gates[0]["open"])
+
+	def test_lane_roles_follow_custom_docperm_replacement(self):
+		before = site_config.lane_for("Purchase Order", "Purchase")
+		self.assertIn("Purchase Manager", before["roles"])
+		perm = frappe.get_doc(
+			{
+				"doctype": "Custom DocPerm",
+				"parent": "Purchase Order",
+				"parenttype": "DocType",
+				"parentfield": "permissions",
+				"role": "Stock User",
+				"permlevel": 0,
+				"read": 1,
+				"create": 1,
+				"submit": 1,
+			}
+		).insert(ignore_permissions=True)
+
+		def cleanup():
+			frappe.delete_doc("Custom DocPerm", perm.name, force=True, ignore_missing=True)
+			frappe.db.commit()
+			frappe.clear_cache(doctype="Purchase Order")
+
+		self.addCleanup(cleanup)
+		frappe.clear_cache(doctype="Purchase Order")
+		after = site_config.lane_for("Purchase Order", "Purchase")
+		self.assertEqual(after["roles"], ["Stock User"])

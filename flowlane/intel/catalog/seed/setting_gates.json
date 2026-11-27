@@ -10,6 +10,15 @@
  },
  {
   "settings_doctype": "Buying Settings",
+  "fieldname": "po_required",
+  "value": "No",
+  "effect": "Opens",
+  "from_doctype": "__new__",
+  "to_doctype": "Purchase Receipt",
+  "plain_label": "Purchase Order not required for Purchase Receipt"
+ },
+ {
+  "settings_doctype": "Buying Settings",
   "fieldname": "pr_required",
   "value": "No",
   "effect": "Opens",

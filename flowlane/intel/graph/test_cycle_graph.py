@@ -27,6 +27,14 @@ class TestCycleGraph(IntegrationTestCase):
 		amend = self._edge(graph, "Purchase Invoice", "Purchase Invoice", "Amend")
 		self.assertEqual(amend["loop"], "rework")
 		self.assertEqual(len(graph["variants"]), 13)
+		standard = next(v for v in graph["variants"] if v["name"] == "Standard")
+		pinned = [e for e in po_pr if e["id"] in standard["edge_ids"]]
+		self.assertEqual(len(pinned), 1)
+		self.assertTrue(pinned[0]["method"].endswith("purchase_order.make_purchase_receipt"))
+		po_node = next(n for n in graph["nodes"] if n["id"] == "Purchase Order")
+		self.assertIn("Purchase Manager", po_node["roles"])
+		self.assertEqual(next(n for n in graph["nodes"] if n["id"] == "__new__")["roles"], [])
+		self.assertTrue(all(not e["blocked"] for e in po_pr))
 		self.assertEqual(graph["lanes"], list(dict.fromkeys(n["lane"] for n in graph["nodes"])))
 
 	def test_gate_reflects_settings(self):

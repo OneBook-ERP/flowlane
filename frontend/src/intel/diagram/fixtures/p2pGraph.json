@@ -13,6 +13,12 @@
    "label": "Material Request",
    "lane": "Stock",
    "lane_source": "submit",
+   "roles": [
+    "Purchase Manager",
+    "Purchase User",
+    "Stock Manager",
+    "Stock User"
+   ],
    "markers": {
     "custom_fields": 0,
     "property_setters": 1,
@@ -29,6 +35,10 @@
    "label": "Request for Quotation",
    "lane": "Purchase",
    "lane_source": "submit",
+   "roles": [
+    "Manufacturing Manager",
+    "Purchase Manager"
+   ],
    "markers": {
     "custom_fields": 0,
     "property_setters": 1,
@@ -45,6 +55,11 @@
    "label": "Supplier Quotation",
    "lane": "Purchase",
    "lane_source": "submit",
+   "roles": [
+    "Manufacturing Manager",
+    "Purchase Manager",
+    "Purchase User"
+   ],
    "markers": {
     "custom_fields": 0,
     "property_setters": 8,
@@ -61,6 +76,10 @@
    "label": "Purchase Order",
    "lane": "Purchase",
    "lane_source": "submit",
+   "roles": [
+    "Purchase Manager",
+    "Purchase User"
+   ],
    "markers": {
     "custom_fields": 0,
     "property_setters": 10,
@@ -77,6 +96,11 @@
    "label": "Purchase Receipt",
    "lane": "Stock",
    "lane_source": "submit",
+   "roles": [
+    "Purchase User",
+    "Stock Manager",
+    "Stock User"
+   ],
    "markers": {
     "custom_fields": 0,
     "property_setters": 9,
@@ -93,6 +117,10 @@
    "label": "Purchase Invoice",
    "lane": "Accounts",
    "lane_source": "submit",
+   "roles": [
+    "Accounts Manager",
+    "Accounts User"
+   ],
    "markers": {
     "custom_fields": 0,
     "property_setters": 11,
@@ -111,6 +139,10 @@
    "label": "Payment Entry",
    "lane": "Accounts",
    "lane_source": "submit",
+   "roles": [
+    "Accounts Manager",
+    "Accounts User"
+   ],
    "markers": {
     "custom_fields": 0,
     "property_setters": 2,
@@ -129,6 +161,11 @@
    "label": "Sales Order",
    "lane": "Sales",
    "lane_source": "submit",
+   "roles": [
+    "Maintenance User",
+    "Sales Manager",
+    "Sales User"
+   ],
    "markers": {
     "custom_fields": 0,
     "property_setters": 17,
@@ -145,6 +182,7 @@
    "label": "New",
    "lane": "Start",
    "lane_source": "hint",
+   "roles": [],
    "markers": null,
    "workflow": null,
    "missing": false
@@ -156,10 +194,8 @@
    "from": "Purchase Order",
    "to": "Purchase Receipt",
    "kind": "Mapper",
-   "variants": [
-    "Standard"
-   ],
-   "in_variant": true,
+   "variants": [],
+   "in_variant": false,
    "requires_submitted": true,
    "partial_allowed": false,
    "gate": null,
@@ -223,10 +259,8 @@
    "from": "Material Request",
    "to": "Request for Quotation",
    "kind": "Mapper",
-   "variants": [
-    "RFQ-led"
-   ],
-   "in_variant": true,
+   "variants": [],
+   "in_variant": false,
    "requires_submitted": true,
    "partial_allowed": false,
    "gate": null,
@@ -336,11 +370,8 @@
    "from": "Material Request",
    "to": "Purchase Order",
    "kind": "Mapper",
-   "variants": [
-    "Standard",
-    "Make-to-order via MR"
-   ],
-   "in_variant": true,
+   "variants": [],
+   "in_variant": false,
    "requires_submitted": false,
    "partial_allowed": true,
    "gate": null,
@@ -527,9 +558,9 @@
     "from": "Purchase Order",
     "to": "Purchase Invoice",
     "effect": "Opens",
+    "plain_label": "Purchase Receipt not required for Purchase Invoice",
     "current_value": "No",
-    "open": true,
-    "plain_label": "Purchase Receipt not required for Purchase Invoice"
+    "open": true
    },
    "blocked": false,
    "loop": null,
@@ -547,7 +578,15 @@
    "in_variant": true,
    "requires_submitted": false,
    "partial_allowed": false,
-   "gate": null,
+   "gate": {
+    "gate": "hgrdeie1el",
+    "from": "__new__",
+    "to": "Purchase Receipt",
+    "effect": "Opens",
+    "plain_label": "Purchase Order not required for Purchase Receipt",
+    "current_value": "No",
+    "open": true
+   },
    "blocked": false,
    "loop": null,
    "method": "manual:new",
@@ -647,9 +686,9 @@
     "from": "__new__",
     "to": "Purchase Invoice",
     "effect": "Opens",
+    "plain_label": "Purchase Order not required for Purchase Invoice",
     "current_value": "No",
-    "open": true,
-    "plain_label": "Purchase Order not required for Purchase Invoice"
+    "open": true
    },
    "blocked": false,
    "loop": null,
@@ -857,8 +896,6 @@
    "available": true,
    "edge_ids": [
     "114ce8115b54f424197df1019a9e6b624015e1e7",
-    "6cd819b95df95f5d1659a3a6f3e2d2373b4115b3",
-    "0570613614696f36cc03d90e803672fd7444fab0",
     "8530a4acd199f274e8cfd10416089f0a8a47ec11",
     "9c21ef19a06100ac46294c59d5d8901a36ebe573",
     "a18234877b9f6e25d911df60baccfeb1b87a71cf"
@@ -878,7 +915,6 @@
    "is_default": false,
    "available": true,
    "edge_ids": [
-    "275fa87baf546a750ccf88e6adf3baafac050023",
     "91de2ac6a18082c7e5691fd79593d4ca8547ba00",
     "f27e4d8e1c3e40d15a31735b6472e5f37a74652e",
     "d54566dde4f6bcce2012278fa5da234ebeea585b"
@@ -890,8 +926,7 @@
    "available": true,
    "edge_ids": [
     "ee12a54053932be9f65e57f6e29e7089818de092",
-    "114ce8115b54f424197df1019a9e6b624015e1e7",
-    "6cd819b95df95f5d1659a3a6f3e2d2373b4115b3"
+    "114ce8115b54f424197df1019a9e6b624015e1e7"
    ]
   },
   {

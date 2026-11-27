@@ -2,7 +2,7 @@
 
 import frappe
 
-from flowlane.intel.catalog.variants import resolve_variant_steps, variant_available
+from flowlane.intel.catalog.variants import resolve_variant_steps
 from flowlane.intel.graph import site_config
 
 NEW = "__new__"
@@ -65,6 +65,7 @@ def _node(member) -> dict:
 		"label": doctype,
 		"lane": lane["lane"],
 		"lane_source": lane["source"],
+		"roles": lane["roles"],
 		"markers": site_config.markers_for(doctype),
 		"workflow": workflows[0] if workflows else None,
 		"missing": False,
@@ -77,6 +78,7 @@ def _start_node() -> dict:
 		"label": "New",
 		"lane": "Start",
 		"lane_source": "hint",
+		"roles": [],
 		"markers": None,
 		"workflow": None,
 		"missing": False,
@@ -121,7 +123,7 @@ def _edge(row, gates: list) -> dict:
 		"requires_submitted": bool(row.requires_submitted),
 		"partial_allowed": bool(row.partial_allowed),
 		"gate": gate,
-		"blocked": bool(gate) and not gate["open"],
+		"blocked": bool(gate) and gate["open"] is False,
 		"loop": LOOPS.get(row.kind) if is_self else None,
 		"method": row.method,
 		"source": _source(row),
@@ -147,15 +149,29 @@ def _variants(cycle: str, edges: list) -> list[dict]:
 
 def _variant(row, cycle: str, edges: list) -> dict:
 	edge_ids = []
-	for step in resolve_variant_steps(row.variant_name, cycle):
-		for edge in edges:
-			key = (edge["from"], edge["to"], edge["kind"])
-			if key == (step["from_doctype"], step["to_doctype"], step["kind"]) and edge["id"] not in edge_ids:
+	steps = resolve_variant_steps(row.variant_name, cycle)
+	by_id = {edge["id"]: edge for edge in edges}
+	for step in steps:
+		pinned = by_id.get(step["transition"])
+		if pinned and (pinned["from"], pinned["to"], pinned["kind"]) == (
+			step["from_doctype"],
+			step["to_doctype"],
+			step["kind"],
+		):
+			matches = [pinned]  # the variant pins one transition (see method hint)
+		else:
+			matches = [
+				e
+				for e in edges
+				if (e["from"], e["to"], e["kind"]) == (step["from_doctype"], step["to_doctype"], step["kind"])
+			]
+		for edge in matches:
+			if edge["id"] not in edge_ids:
 				edge_ids.append(edge["id"])
 	return {
 		"name": row.variant_name,
 		"is_default": bool(row.is_default),
-		"available": variant_available(row.variant_name, cycle),
+		"available": all(step["available"] for step in steps),
 		"edge_ids": edge_ids,
 	}
 

@@ -20,15 +20,9 @@ def lane_for(doctype: str, hint: str | None) -> dict:
 
 
 def _roles_with_perm(doctype: str, perm: str) -> list[str]:
-	roles = set()
-	for perm_doctype in ("DocPerm", "Custom DocPerm"):
-		roles.update(
-			frappe.get_all(
-				perm_doctype,
-				filters={"parent": doctype, "permlevel": 0, perm: 1},
-				pluck="role",
-			)
-		)
+	# Meta swaps in Custom DocPerm when the site has customised permissions
+	rows = frappe.get_meta(doctype).permissions
+	roles = {r.role for r in rows if not r.get("permlevel") and r.get(perm)}
 	return sorted(roles - IGNORED_ROLES)
 
 
@@ -115,16 +109,32 @@ def gate_states(cycle: str) -> list[dict]:
 
 def _gate_state(gate) -> dict:
 	current = _current_value(gate.settings_doctype, gate.fieldname)
+	if current is None and not _setting_exists(gate.settings_doctype, gate.fieldname):
+		# unreadable setting: unknown, never evidence that the path is blocked
+		return {**_gate_base(gate), "current_value": None, "open": None}
 	matches = str(current if current is not None else "") == str(gate.value)
+	return {
+		**_gate_base(gate),
+		"current_value": current,
+		"open": matches if gate.effect == "Opens" else not matches,
+	}
+
+
+def _gate_base(gate) -> dict:
 	return {
 		"gate": gate.name,
 		"from": gate.from_doctype,
 		"to": gate.to_doctype,
 		"effect": gate.effect,
-		"current_value": current,
-		"open": matches if gate.effect == "Opens" else not matches,
 		"plain_label": gate.plain_label,
 	}
+
+
+def _setting_exists(settings_doctype: str, fieldname: str) -> bool:
+	try:
+		return bool(frappe.get_meta(settings_doctype).has_field(fieldname))
+	except frappe.DoesNotExistError:
+		return False
 
 
 def _current_value(settings_doctype: str, fieldname: str):
