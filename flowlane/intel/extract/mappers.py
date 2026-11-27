@@ -136,15 +136,16 @@ def _build_hit(call, func_node, method, source_file):
 	hit.from_doctype = first if isinstance(first, str) else None
 	mapping = _resolve_mapping(args[2], func_node, call) if len(args) > 2 else None
 	entries = _entries(mapping) if mapping is not None else {}
-	if hit.from_doctype is None or not entries:
-		hit.is_dynamic = True
 	if not entries:
+		hit.is_dynamic = True
 		return hit
 
-	header = entries.get(hit.from_doctype) if hit.from_doctype else next(iter(entries.values()))
+	# without a literal source doctype the header cannot be identified
+	header = entries.get(hit.from_doctype) if hit.from_doctype else None
 	if header is not None:
 		hit.to_doctype = _str_opt(header, "doctype")
 		hit.requires_submitted = _requires_submitted(header)
+	hit.is_dynamic = hit.from_doctype is None or hit.to_doctype is None
 
 	children = [o for key, o in entries.items() if hit.from_doctype is None or key != hit.from_doctype]
 	linked = next((o for o in children if _parent_link_field(o)), None)

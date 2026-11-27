@@ -78,6 +78,26 @@ def make_x(source_name):
 	)
 '''
 
+DYN_TARGET = '''
+def make_order(source_name):
+	return get_mapped_doc("Blanket Order", source_name, {"Blanket Order": {"doctype": target_dt}})
+'''
+
+DYN_SOURCE_CHILD_FIRST = '''
+def make_return(dt, source_name):
+	return get_mapped_doc(dt, source_name, {"Payment Schedule": {"doctype": "Payment Schedule"}})
+'''
+
+SUBSCRIPT = '''
+def make_delivery_note(source_name):
+	mapper = {"Sales Order": {"doctype": "Delivery Note"}}
+	mapper["Sales Order Item"] = {
+		"doctype": "Delivery Note Item",
+		"field_map": {"parent": "against_sales_order"},
+	}
+	return get_mapped_doc("Sales Order", source_name, mapper)
+'''
+
 
 class TestMappers(unittest.TestCase):
 	def test_literal_mapping(self):
@@ -116,3 +136,22 @@ class TestMappers(unittest.TestCase):
 		self.assertIsNone(hit.link_child_doctype)
 		self.assertFalse(hit.requires_submitted)
 		self.assertFalse(hit.partial_allowed)
+
+	def test_non_literal_target_is_dynamic(self):
+		(hit,) = scan_source(DYN_TARGET, MOD, "x.py")
+		self.assertEqual(hit.from_doctype, "Blanket Order")
+		self.assertIsNone(hit.to_doctype)
+		self.assertIs(hit.is_dynamic, True)
+
+	def test_unknown_source_does_not_guess_header(self):
+		(hit,) = scan_source(DYN_SOURCE_CHILD_FIRST, MOD, "x.py")
+		self.assertIsNone(hit.from_doctype)
+		self.assertIsNone(hit.to_doctype)
+		self.assertIs(hit.is_dynamic, True)
+
+	def test_subscript_assignment_folded_into_mapping(self):
+		(hit,) = scan_source(SUBSCRIPT, MOD, "x.py")
+		self.assertEqual(hit.to_doctype, "Delivery Note")
+		self.assertEqual(hit.link_field, "against_sales_order")
+		self.assertEqual(hit.link_child_doctype, "Delivery Note Item")
+		self.assertFalse(hit.is_dynamic)
