@@ -4,7 +4,7 @@
 import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { Button, toast } from 'frappe-ui'
-import { packApi, packResource } from '@/intel/data/pack.js'
+import { downloadPackPdf, packApi, packResource } from '@/intel/data/pack.js'
 import { errorText } from '@/intel/data/design.js'
 import { designStyle, strongestState } from '@/intel/diagram/designStyle.js'
 import { DEFAULT_FILTERS } from '@/intel/diagram/edgeStyle.js'
@@ -94,10 +94,10 @@ async function withdraw() {
   }
 }
 
-async function openPdf() {
+async function downloadPdf() {
   busy.value = true
   try {
-    window.open(await packApi('download_pdf', { pack: props.pack }), '_blank')
+    await downloadPackPdf(props.pack)
   } catch (e) {
     toast.error(errorText(e))
   } finally {
@@ -129,7 +129,7 @@ const fmt = (v) => (v ? new Date(v.replace(' ', 'T')).toLocaleDateString() : '')
         <div class="flex items-center gap-3">
           <label class="flex cursor-pointer items-center gap-2 text-sm"><input v-model="differencesOnly" type="checkbox" /> Differences only</label>
           <Button v-if="data.can_withdraw" variant="subtle" :loading="busy" @click="withdraw">Withdraw</Button>
-          <Button variant="solid" :loading="busy" @click="openPdf">Download PDF</Button>
+          <Button variant="solid" :loading="busy" @click="downloadPdf">Download PDF</Button>
         </div>
       </header>
 

@@ -1,9 +1,9 @@
 """Whitelisted endpoints behind the Signed Process Pack review page."""
 
 import json
-import re
 
 import frappe
+from frappe.permissions import get_allowed_docs_for_doctype, get_user_permissions
 from frappe.utils.file_manager import save_file
 
 from flowlane.intel.api.design import READ_ROLES
@@ -15,6 +15,7 @@ from flowlane.intel.signoff.snapshot import build_snapshot, lane_hashes
 PACK = pack_module.PACK
 LIST_FIELDS = ["name", "process_map", "cycle", "company", "version", "status", "content_hash", "effective_from", "submitted_by", "submitted_on"]
 OPEN_STATES = ("Pending",)
+FINAL_STATES = ("Signed", "Superseded")
 
 
 def _can_read() -> None:
@@ -25,13 +26,16 @@ def _can_read() -> None:
 def list_packs(map: str | None = None) -> list[dict]:
 	_can_read()
 	filters = {"process_map": map} if map else {}
-	return frappe.get_all(PACK, filters=filters, fields=LIST_FIELDS, order_by="creation desc")
+	allowed = _allowed_companies()
+	if allowed is not None:
+		filters["company"] = ["in", allowed or [""]]
+	return frappe.get_list(PACK, filters=filters, fields=LIST_FIELDS, order_by="creation desc")
 
 
 @frappe.whitelist()
 def get_pack(pack: str) -> dict:
 	_can_read()
-	doc = frappe.get_doc(PACK, pack)
+	doc = _readable_pack(pack)
 	snap = json.loads(doc.snapshot)
 	return {
 		"pack": {f: doc.get(f) for f in LIST_FIELDS + ["previous_pack", "pdf"]},
@@ -41,13 +45,31 @@ def get_pack(pack: str) -> dict:
 		"my_scopes": _my_scopes(doc),
 		"can_withdraw": doc.status == "In Review" and bool(set(frappe.get_roles()) & set(pack_module.CONSULTANT_ROLES)),
 		"diff": json.loads(doc.change_summary) if doc.change_summary else None,
-		"versions": frappe.get_all(
+		"versions": frappe.get_list(
 			PACK,
 			filters={"cycle": doc.cycle, "company": doc.company},
 			fields=["name", "version", "status"],
 			order_by="creation desc",
 		),
 	}
+
+
+def _readable_pack(pack: str):
+	doc = frappe.get_doc(PACK, pack)
+	doc.check_permission("read")
+	allowed = _allowed_companies()
+	if allowed is not None and doc.company not in allowed:
+		frappe.throw(frappe._("Not permitted"), frappe.PermissionError)
+	return doc
+
+
+def _allowed_companies() -> list[str] | None:
+	"""Companies the user is restricted to by User Permissions, or None when unrestricted.
+
+	The pack's company is a Data field, so Frappe does not apply Company User Permissions to it by itself.
+	"""
+	perms = get_user_permissions(frappe.session.user).get("Company")
+	return get_allowed_docs_for_doctype(perms, PACK) if perms else None
 
 
 def _signatory(row) -> dict:
@@ -91,46 +113,46 @@ def _approvers() -> list[dict]:
 	)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def submit_for_review(map: str, signatories, diagram_svg: str = "") -> str:
 	if isinstance(signatories, str):
 		signatories = json.loads(signatories)
-	return pack_module.submit_for_review(map, signatories, _clean_svg(diagram_svg))
+	# The diagram is rebuilt from an allowlist inside submit_for_review and again in the pack's validate.
+	return pack_module.submit_for_review(map, signatories, diagram_svg)
 
 
-# The diagram field skips Frappe's HTML filter (it would strip every drawing attribute), so it is cleaned here.
-_BAD_SVG = re.compile(
-	r"<(script|foreignObject|iframe|object|embed|use)\b.*?(</\1\s*>|/>)|<(script|foreignObject|iframe|object|embed|use)\b[^>]*>|\son\w+\s*=\s*(\"[^\"]*\"|'[^']*')|javascript:",
-	re.I | re.S,
-)
-
-
-def _clean_svg(svg: str) -> str:
-	svg = (svg or "").strip()
-	if svg and not svg.lower().startswith("<svg"):
-		frappe.throw(frappe._("The diagram must be an SVG"))
-	return _BAD_SVG.sub("", svg)
-
-
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def act(pack: str, scope: str, decision: str, comment: str = "") -> dict:
 	_can_read()
 	return pack_module.act(pack, scope, decision, comment)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def withdraw(pack: str) -> None:
 	pack_module.withdraw(pack)
 
 
-@frappe.whitelist()
-def download_pdf(pack: str) -> str:
+@frappe.whitelist(methods=["POST"])
+def download_pdf(pack: str) -> None:
+	"""Sends the PDF as a file download."""
 	_can_read()
-	frappe.get_doc(PACK, pack).check_permission("read")
-	doc = frappe.get_doc(PACK, pack)
-	file = save_file(f"signed-pack-{doc.cycle}-v{doc.version}.pdf", render_pack_pdf(pack), PACK, pack, is_private=1)
-	frappe.db.set_value(PACK, pack, "pdf", file.file_url, update_modified=False)
-	return file.file_url
+	doc = _readable_pack(pack)
+	name = f"signed-pack-{doc.cycle}-v{doc.version}.pdf"
+	frappe.local.response.update(filename=name, filecontent=_pdf_bytes(doc, name), type="download")
+
+
+def _pdf_bytes(doc, name: str) -> bytes:
+	"""A signed pack never changes, so its PDF is rendered once and kept; any other pack is streamed, never stored."""
+	if doc.status not in FINAL_STATES:
+		return render_pack_pdf(doc.name)
+	stored = frappe.db.get_value(PACK, doc.name, "pdf", for_update=True)  # serialise first renders
+	file = stored and frappe.db.get_value("File", {"file_url": stored, "attached_to_doctype": PACK, "attached_to_name": doc.name})
+	if file:
+		return frappe.get_doc("File", file).get_content()
+	content = render_pack_pdf(doc.name)
+	saved = save_file(name, content, PACK, doc.name, is_private=1)
+	frappe.db.set_value(PACK, doc.name, "pdf", saved.file_url, update_modified=False)
+	return content
 
 
 # ---------------------------------------------------------------- snapshot to diagram graph
