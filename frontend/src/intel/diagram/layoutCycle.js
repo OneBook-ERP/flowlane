@@ -91,15 +91,20 @@ function isForward(from, to) {
 function portOffsets(edges, byId) {
   const groups = {}
   for (const e of edges) {
-    if (!isForward(byId[e.from], byId[e.to])) continue
+    if (!isForward(byId[e.from], byId[e.to])) {
+      ;(groups[`bout:${e.from}`] ||= []).push({ e, other: byId[e.to], key: 'bout', axis: 'x' })
+      ;(groups[`bin:${e.to}`] ||= []).push({ e, other: byId[e.from], key: 'bin', axis: 'x' })
+      continue
+    }
     ;(groups[`out:${e.from}`] ||= []).push({ e, other: byId[e.to], key: 'out' })
     ;(groups[`in:${e.to}`] ||= []).push({ e, other: byId[e.from], key: 'in' })
   }
   const offsets = {}
   for (const list of Object.values(groups)) {
-    list.sort((p, q) => p.other.y - q.other.y || p.e.id.localeCompare(q.e.id))
+    const ax = list[0].axis
+    list.sort((p, q) => p.other[ax || 'y'] - q.other[ax || 'y'] || p.e.id.localeCompare(q.e.id))
     list.forEach((p, i) => {
-      ;(offsets[p.e.id] ||= {})[p.key] = spread(list.length, i)
+      ;(offsets[p.e.id] ||= {})[p.key] = ax ? (i - (list.length - 1) / 2) * 14 : spread(list.length, i)
     })
   }
   return offsets
@@ -121,28 +126,60 @@ function curved(edge, pts, extra = {}) {
     points: pts,
     path: `M ${f(start.x)} ${f(start.y)} C ${f(c1.x)} ${f(c1.y)}, ${f(c2.x)} ${f(c2.y)}, ${f(end.x)} ${f(end.y)}`,
     labelX: mid.x,
-    labelY: mid.y - 6,
+    labelY: mid.y,
     ...extra,
   }
 }
 
-function forwardEdge(edge, from, to, port, k) {
+function forwardEdge(edge, from, to, port, ctx) {
   const sy = from.y + from.h / 2 + (port.out || 0)
   const ty = to.y + to.h / 2 + (port.in || 0)
   const sx = from.x + from.w
-  const dx = Math.max(50, (to.x - sx) / 2) + k * 14
-  return curved(edge, [
-    { x: sx, y: sy }, { x: sx + dx, y: sy }, { x: to.x - dx, y: ty }, { x: to.x, y: ty },
-  ])
+  const dx = Math.max(50, (to.x - sx) / 2)
+  const direct = [{ x: sx, y: sy }, { x: sx + dx, y: sy }, { x: to.x - dx, y: ty }, { x: to.x, y: ty }]
+  if (!hitsNode(direct, ctx.nodes, from, to)) return curved(edge, direct)
+  const gy = gutterY(from, to, ctx.bands)
+  const cy = sy + (gy - sy) * 1.35
+  const cy2 = ty + (gy - ty) * 1.35
+  const routed = [{ x: sx, y: sy }, { x: sx + dx, y: cy }, { x: to.x - dx, y: cy2 }, { x: to.x, y: ty }]
+  return curved(edge, hitsNode(routed, ctx.nodes, from, to) > hitsNode(direct, ctx.nodes, from, to) ? direct : routed)
 }
 
-function backwardEdge(edge, from, to, k, n) {
-  const sx = from.x + from.w / 2 + (k - (n - 1) / 2) * 14
-  const tx = to.x + to.w / 2 + (k - (n - 1) / 2) * 14
+function bezierAt(p, t) {
+  const u = 1 - t
+  const w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]
+  return { x: p.reduce((s, q, i) => s + w[i] * q.x, 0), y: p.reduce((s, q, i) => s + w[i] * q.y, 0) }
+}
+
+// Number of sampled curve points that fall inside an intermediate node box.
+function hitsNode(points, nodes, from, to) {
+  let hits = 0
+  for (let t = 0.05; t < 0.96; t += 0.05) {
+    const p = bezierAt(points, t)
+    for (const n of nodes) {
+      if (n === from || n === to) continue
+      if (p.x > n.x - 4 && p.x < n.x + n.w + 4 && p.y > n.y - 4 && p.y < n.y + n.h + 4) hits++
+    }
+  }
+  return hits
+}
+
+// y of a lane gutter between the two lanes (or just below the source lane).
+function gutterY(from, to, bands) {
+  const fb = bands.find((b) => b.name === from.lane)
+  const tb = bands.find((b) => b.name === to.lane)
+  if (tb.y > fb.y) return fb.y + fb.height
+  if (tb.y < fb.y) return fb.y
+  return fb.y + fb.height - 8
+}
+
+function backwardEdge(edge, from, to, port) {
+  const sx = from.x + from.w / 2 + (port.bout || 0)
+  const tx = to.x + to.w / 2 + (port.bin || 0)
   const bottom = Math.max(from.y + from.h, to.y + to.h)
-  const depth = bottom + BACK_RISE + k * 8
+  const depth = bottom + BACK_RISE + 10
   return curved(edge, [
-    { x: sx, y: from.y + from.h }, { x: sx, y: depth + 10 }, { x: tx, y: depth + 10 }, { x: tx, y: to.y + to.h },
+    { x: sx, y: from.y + from.h }, { x: sx, y: depth }, { x: tx, y: depth }, { x: tx, y: to.y + to.h },
   ])
 }
 
@@ -175,21 +212,21 @@ function mergeParallel(graph, byId) {
   }))
 }
 
-function buildEdges(graph, byId) {
+function buildEdges(graph, byId, ctx) {
   const merged = mergeParallel(graph, byId)
   const ports = portOffsets(merged, byId)
   return merged.map((e) => {
     const from = byId[e.from]
     const to = byId[e.to]
     const geometry = isForward(from, to)
-      ? forwardEdge(e, from, to, ports[e.id] || {}, 0)
-      : backwardEdge(e, from, to, 0, 1)
+      ? forwardEdge(e, from, to, ports[e.id] || {}, ctx)
+      : backwardEdge(e, from, to, ports[e.id] || {})
     return { ...geometry, ids: e.ids, count: e.count, kind: e.kind, in_variant: e.in_variant }
   })
 }
 
 export async function layoutCycle(graph, { direction = 'RIGHT', manual = {} } = {}) {
-  const lanes = laneOrder(graph.lanes)
+  const lanes = laneOrder([...new Set([...graph.lanes, ...graph.nodes.map((n) => n.lane)])])
   const xs = await layerX(graph, direction)
   const { placed, bands, height } = placeNodes(graph, xs, lanes)
   for (const n of placed) {
@@ -201,5 +238,5 @@ export async function layoutCycle(graph, { direction = 'RIGHT', manual = {} } = 
   }
   const byId = Object.fromEntries(placed.map((n) => [n.id, n]))
   const width = Math.max(0, ...placed.map((n) => n.x + n.w)) + MARGIN
-  return { width, height, lanes: bands, nodes: placed, edges: buildEdges(graph, byId) }
+  return { width, height, lanes: bands, nodes: placed, edges: buildEdges(graph, byId, { nodes: placed, bands }) }
 }

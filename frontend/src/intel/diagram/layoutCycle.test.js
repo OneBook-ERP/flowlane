@@ -69,4 +69,35 @@ describe('layoutCycle', () => {
     const out = await layoutCycle(graph)
     expect(out.nodes.find((n) => n.id === '__new__').shape).toBe('start')
   })
+
+  it('places a node whose lane is not in graph.lanes inside a band', async () => {
+    const g = {
+      ...graph,
+      nodes: [...graph.nodes, { id: 'Ghost', label: 'Ghost', lane: 'Unlisted' }],
+    }
+    const out = await layoutCycle(g)
+    const n = out.nodes.find((x) => x.id === 'Ghost')
+    const band = out.lanes.find((l) => l.name === 'Unlisted')
+    expect(n.y).toBeGreaterThanOrEqual(band.y)
+    expect(n.y + n.h).toBeLessThanOrEqual(band.y + band.height)
+  })
+
+  it('keeps lane min height 120 and a layer gap of at least 120', async () => {
+    const out = await layoutCycle(graph)
+    for (const l of out.lanes) expect(l.height).toBeGreaterThanOrEqual(120)
+    const boxes = out.nodes.filter((n) => n.shape === 'box').sort((a, b) => a.x - b.x)
+    for (let i = 1; i < boxes.length; i++) {
+      const dx = boxes[i].x - boxes[i - 1].x
+      if (dx > 1) expect(dx).toBeGreaterThanOrEqual(160 + 120 - 1)
+    }
+  })
+
+  it('puts the edge label at bezier t=0.5', async () => {
+    const out = await layoutCycle(graph)
+    for (const e of out.edges) {
+      const [a, b, c, d] = e.points
+      expect(e.labelX).toBeCloseTo((a.x + 3 * b.x + 3 * c.x + d.x) / 8, 5)
+      expect(e.labelY).toBeCloseTo((a.y + 3 * b.y + 3 * c.y + d.y) / 8, 5)
+    }
+  })
 })
