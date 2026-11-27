@@ -5,7 +5,7 @@ from frappe.tests import IntegrationTestCase
 
 from flowlane.intel.design.generate import generate_tobe
 from flowlane.intel.design.guard import intel_write
-from flowlane.intel.design.regen import apply_proposals, compute_proposals, mark_override
+from flowlane.intel.design.regen import apply_proposals, compute_proposals, mark_override, suppress
 
 CYCLE = "P2P"
 COMPANY = "Demo Trading Co"
@@ -125,3 +125,35 @@ class TestRegen(IntegrationTestCase):
 		remaining = {p["id"] for p in self._actions("add_connection")}
 		self.assertNotIn(proposals[0]["id"], remaining)
 		self.assertEqual(remaining, {p["id"] for p in proposals[1:]})
+
+	def test_apply_unknown_id_is_noop(self):
+		self._select(["Standard", "Skip receipt"])
+		counts = apply_proposals(self.map, ["nope"])
+		self.assertEqual(sum(counts.values()), 0)
+		self.assertIsNone(self._edge(SKIP))
+
+	def test_suppressed_add_not_proposed(self):
+		self._select(["Standard", "Skip receipt"])
+		(proposal,) = [p for p in self._actions("add_connection") if (p["from"], p["to"]) == SKIP]
+		suppress(self.map, SKIP[0], SKIP[1], proposal["variant"])
+		suppress(self.map, SKIP[0], SKIP[1], proposal["variant"])
+		self.assertEqual([p for p in self._actions("add_connection") if (p["from"], p["to"]) == SKIP], [])
+		self.assertEqual(len(json.loads(frappe.db.get_value("Flowlane Process Map", self.map, "intel_suppressed"))), 1)
+
+	def test_manual_row_on_same_pair_never_touched(self):
+		managed = self._edge(FIRST)
+		source = frappe.get_doc("Flowlane Map Step", self._step(FIRST[0]))
+		source.append(
+			"connections",
+			{"to_step": managed.to_step, "intel_state": "Manual", "intel_variant": managed.intel_variant, "label": "mine"},
+		)
+		with intel_write():
+			source.save(ignore_permissions=True)
+		frappe.db.set_value("Intel Transition", managed.intel_transition, "active", 0)
+		(proposal,) = [p for p in self._actions("unavailable") if (p["from"], p["to"]) == FIRST]
+		apply_proposals(self.map, [proposal["id"]])
+		self._select([])
+		(removal,) = [p for p in self._actions("remove_variant_connection") if (p["from"], p["to"]) == FIRST]
+		apply_proposals(self.map, [removal["id"]])
+		rows = frappe.get_doc("Flowlane Map Step", source.name).connections
+		self.assertEqual([(r.intel_state, r.label) for r in rows if r.to_step == managed.to_step], [("Manual", "mine")])

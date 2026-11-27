@@ -123,3 +123,9 @@ class TestGenerate(IntegrationTestCase):
 		self.assertTrue(rows)
 		gate_rules = frappe.get_all("Intel Rule", filters={"process_map": self.map, "source": "Setting"}, pluck="plain_text")
 		self.assertTrue(any(frappe.db.get_value("Intel Setting Gate", {"plain_label": t.split(" (currently")[0]}, "fieldname") == "pr_required" for t in gate_rules))
+
+	def test_regenerate_after_archive_gets_new_map(self):
+		frappe.db.set_value("Flowlane Process Map", self.map, "intel_archived", 1)
+		new = generate_tobe(CYCLE, COMPANY)
+		self.assertNotEqual(new, self.map)
+		self.assertEqual(frappe.db.get_value("Flowlane Process Map", new, "version_label"), f"{COMPANY} (2)")

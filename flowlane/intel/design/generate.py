@@ -52,10 +52,20 @@ def _create_map(cycle: str, company: str, variant_names: list[str]) -> str:
 				"intel_role": "To-Be Design",
 				"intel_cycle": cycle,
 				"intel_company": company,
-				"version_label": company,
+				"version_label": _free_label(cycle, company),
 				"intel_variants": json.dumps(variant_names),
 			}
 		).insert(ignore_permissions=True).name
+
+
+def _free_label(cycle: str, company: str) -> str:
+	"""Archived maps keep their label, and the controller ignores archived rows when checking uniqueness."""
+	taken = set(frappe.get_all("Flowlane Process Map", filters={"intel_cycle": cycle, "intel_company": company}, pluck="version_label"))
+	label, n = company, 1
+	while label in taken:
+		n += 1
+		label = f"{company} ({n})"
+	return label
 
 
 def _default_variant(cycle: str) -> str:

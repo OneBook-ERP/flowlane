@@ -18,7 +18,7 @@ def compute_proposals(map: str) -> list[dict]:
 	cycle = frappe.db.get_value("Flowlane Process Map", map, "intel_cycle")
 	selected = _selected_variants(map, cycle)
 	edges = _edges(map)
-	proposals = _add_proposals(cycle, selected, edges)
+	proposals = _add_proposals(map, cycle, selected, edges)
 	proposals += _managed_proposals(map, cycle, selected, edges)
 	return proposals
 
@@ -51,7 +51,7 @@ def _selected_variants(map: str, cycle: str) -> list[dict]:
 		filters={"cycle": cycle, "variant_name": ["in", names]},
 		fields=["name", "variant_name", "is_default"],
 	)
-	return sorted(rows, key=lambda r: not r.is_default)
+	return sorted(rows, key=lambda r: (not r.is_default, r.variant_name))
 
 
 def _step_id_map(map: str) -> dict[str, str]:
@@ -62,12 +62,12 @@ def _step_id_map(map: str) -> dict[str, str]:
 
 
 def _edges(map: str) -> dict:
-	"""(from step_id, to step_id) -> connection row (+ source step name and managed flag)."""
+	"""(from step_id, to step_id) -> every connection row on that pair (+ source step name)."""
 	ids = _step_id_map(map)
 	edges = {}
 	for name, step_id in ids.items():
 		for row in frappe.get_doc("Flowlane Map Step", name).connections:
-			edges[(step_id, ids.get(row.to_step))] = frappe._dict(row.as_dict(), source=name)
+			edges.setdefault((step_id, ids.get(row.to_step)), []).append(frappe._dict(row.as_dict(), source=name))
 	return edges
 
 
@@ -88,8 +88,8 @@ def _proposal(action, from_id, to_id, variant, transition, reason) -> dict:
 	}
 
 
-def _add_proposals(cycle: str, selected: list[dict], edges: dict) -> list[dict]:
-	proposals, seen = [], set()
+def _add_proposals(map: str, cycle: str, selected: list[dict], edges: dict) -> list[dict]:
+	proposals, seen = [], set(_suppressed(map))
 	for variant in selected:
 		for step in resolve_variant_steps(variant.variant_name, cycle):
 			pair = (_id_of(step["from_doctype"]), _id_of(step["to_doctype"]))
@@ -103,11 +103,8 @@ def _add_proposals(cycle: str, selected: list[dict], edges: dict) -> list[dict]:
 
 
 def _wanted_pairs(cycle: str, selected: list[dict]) -> set:
-	return {
-		(_id_of(s["from_doctype"]), _id_of(s["to_doctype"]))
-		for variant in selected
-		for s in resolve_variant_steps(variant.variant_name, cycle)
-	}
+	steps = (s for v in selected for s in resolve_variant_steps(v.variant_name, cycle))
+	return {(_id_of(s["from_doctype"]), _id_of(s["to_doctype"])) for s in steps}
 
 
 def _managed_proposals(map: str, cycle: str, selected: list[dict], edges: dict) -> list[dict]:
@@ -115,8 +112,9 @@ def _managed_proposals(map: str, cycle: str, selected: list[dict], edges: dict) 
 	wanted = _wanted_pairs(cycle, selected)
 	gapped = _gapped_steps(map)
 	proposals = []
-	for pair, row in edges.items():
-		if row.intel_override or row.intel_state not in MANAGED_STATES or not row.intel_variant:
+	rows = [(pair, row) for pair, group in edges.items() for row in group]
+	for pair, row in rows:
+		if not _is_managed(row) or not row.intel_variant:
 			continue
 		if row.intel_variant not in selected_names:
 			if pair in wanted:
@@ -133,6 +131,24 @@ def _managed_proposals(map: str, cycle: str, selected: list[dict], edges: dict) 
 				_proposal("unavailable", *pair, row.intel_variant, row.intel_transition, "Transition is not available on this site version")
 			)
 	return proposals
+
+
+def _is_managed(row) -> bool:
+	return row.intel_state in MANAGED_STATES and not row.intel_override
+
+
+def _suppressed(map: str) -> set:
+	raw = frappe.db.get_value("Flowlane Process Map", map, "intel_suppressed") or "[]"
+	return {tuple(item[:2]) for item in json.loads(raw)}
+
+
+def suppress(map: str, from_doctype: str, to_doctype: str, variant: str) -> None:
+	"""Remember a rejected add so it is not proposed again."""
+	items = json.loads(frappe.db.get_value("Flowlane Process Map", map, "intel_suppressed") or "[]")
+	entry = [from_doctype, to_doctype, variant]
+	if entry not in items:
+		items.append(entry)
+		frappe.db.set_value("Flowlane Process Map", map, "intel_suppressed", json.dumps(items))
 
 
 def _is_inactive(row) -> bool:
@@ -186,5 +202,12 @@ def _find_connection(map: str, proposal: dict):
 	if not (source and target):
 		return None, None
 	doc = frappe.get_doc("Flowlane Map Step", source)
-	row = next((r for r in doc.connections if r.to_step == target and not r.intel_override), None)
+	row = next(
+		(
+			r
+			for r in doc.connections
+			if r.to_step == target and _is_managed(r) and r.intel_variant == proposal["variant"]
+		),
+		None,
+	)
 	return doc, row

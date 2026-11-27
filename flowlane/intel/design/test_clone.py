@@ -81,3 +81,8 @@ class TestClone(IntegrationTestCase):
 			clone_design(self.map, OTHER)
 		with self.assertRaises(frappe.ValidationError):
 			clone_design(self.map, COMPANY)
+
+	def test_clone_refuses_archived_source(self):
+		frappe.db.set_value("Flowlane Process Map", self.map, "intel_archived", 1)
+		with self.assertRaises(frappe.ValidationError):
+			clone_design(self.map, OTHER)

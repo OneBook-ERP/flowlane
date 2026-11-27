@@ -14,6 +14,8 @@ GAP_RESET = {"status": "Open", "owner_user": None, "verified_by": None, "verifie
 def clone_design(map: str, company: str) -> str:
 	source = frappe.get_doc("Flowlane Process Map", map)
 	cycle = source.intel_cycle
+	if source.intel_role != "To-Be Design" or source.intel_archived:
+		frappe.throw("Only an active To-Be Design map can be cloned")
 	with filelock(f"intel_tobe_{frappe.scrub(cycle)}_{frappe.scrub(company)}", timeout=30):
 		if _existing_map(cycle, company):
 			frappe.throw(f"A design for {cycle} / {company} already exists")
