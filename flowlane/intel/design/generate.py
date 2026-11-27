@@ -3,6 +3,7 @@
 import json
 
 import frappe
+from frappe.utils.synchronization import filelock
 
 from flowlane.intel.catalog.variants import resolve_variant_steps
 from flowlane.intel.design.guard import intel_write
@@ -20,16 +21,28 @@ START_LANE = "Start"
 
 
 def generate_tobe(cycle: str, company: str, variant_names: list[str] | None = None) -> str:
-	existing = frappe.db.get_value(
+	with filelock(f"intel_tobe_{frappe.scrub(cycle)}_{frappe.scrub(company)}", timeout=30):
+		existing = _existing_map(cycle, company)
+		if existing:
+			return existing
+		variant_names = variant_names or [_default_variant(cycle)]
+		map_name = _create_map(cycle, company, variant_names)
+		apply_variants(map_name, variant_names)
+		suggest_rules_and_roles(map_name)
+		return map_name
+
+
+def _existing_map(cycle: str, company: str) -> str | None:
+	return frappe.db.get_value(
 		"Flowlane Process Map",
 		{"intel_cycle": cycle, "intel_company": company, "intel_archived": 0, "intel_role": "To-Be Design"},
 	)
-	if existing:
-		return existing
-	variant_names = variant_names or [_default_variant(cycle)]
+
+
+def _create_map(cycle: str, company: str, variant_names: list[str]) -> str:
 	title = frappe.db.get_value("Intel Cycle", cycle, "title") or cycle
 	with intel_write():
-		map_name = frappe.get_doc(
+		return frappe.get_doc(
 			{
 				"doctype": "Flowlane Process Map",
 				"sub_process": ensure_design_parent(cycle),
@@ -42,9 +55,6 @@ def generate_tobe(cycle: str, company: str, variant_names: list[str] | None = No
 				"intel_variants": json.dumps(variant_names),
 			}
 		).insert(ignore_permissions=True).name
-	apply_variants(map_name, variant_names)
-	suggest_rules_and_roles(map_name)
-	return map_name
 
 
 def _default_variant(cycle: str) -> str:
@@ -59,8 +69,7 @@ def apply_variants(map: str, variant_names: list[str]) -> dict:
 	hints = _lane_hints(cycle)
 	counts = {"added_steps": 0, "added_connections": 0}
 	with intel_write():
-		for variant_name in variant_names:
-			is_default = bool(frappe.db.get_value("Intel Variant", {"cycle": cycle, "variant_name": variant_name}, "is_default"))
+		for variant_name, is_default in _default_first(cycle, variant_names):
 			for step in resolve_variant_steps(variant_name, cycle):
 				if step["from_doctype"] == step["to_doctype"]:
 					continue
@@ -68,9 +77,17 @@ def apply_variants(map: str, variant_names: list[str]) -> dict:
 				target, created_b = _ensure_step(map, step["to_doctype"], hints)
 				counts["added_steps"] += created_a + created_b
 				counts["added_connections"] += _ensure_connection(
-					source, target, step, f"{cycle}-{variant_name}", variant_name, is_default
+					source, target, step, frappe.db.get_value("Intel Variant", {"cycle": cycle, "variant_name": variant_name}), variant_name, is_default
 				)
 	return counts
+
+
+def _default_first(cycle: str, variant_names: list[str]) -> list[tuple[str, bool]]:
+	flagged = [
+		(name, bool(frappe.db.get_value("Intel Variant", {"cycle": cycle, "variant_name": name}, "is_default")))
+		for name in variant_names
+	]
+	return sorted(flagged, key=lambda pair: not pair[1])
 
 
 def _lane_hints(cycle: str) -> dict:

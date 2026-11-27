@@ -12,17 +12,21 @@ COMPANY = "Demo Trading Co"
 
 class TestGenerate(IntegrationTestCase):
 	def setUp(self):
+		self._committed = False
 		self.addCleanup(self._cleanup)
 		self.map = generate_tobe(CYCLE, COMPANY)
 
 	def _cleanup(self):
-		frappe.db.rollback()  # runs after _drop_field (LIFO), whose commit is already done
+		# LIFO: runs after any in-test cleanup that had to commit (DDL commits implicitly)
+		frappe.db.rollback()
 		with intel_write():
 			for doctype in ("Intel Rule", "Intel Role Matrix Row", "Flowlane Map Step"):
 				for name in frappe.get_all(doctype, filters={"process_map": ["in", self._maps()]}, pluck="name"):
 					frappe.delete_doc(doctype, name, force=True, ignore_missing=True)
 			for name in self._maps():
 				frappe.delete_doc("Flowlane Process Map", name, force=True, ignore_missing=True)
+		if self._committed:
+			frappe.db.commit()
 
 	def _drop_field(self, name):
 		frappe.delete_doc("Custom Field", name, force=True)
@@ -72,6 +76,7 @@ class TestGenerate(IntegrationTestCase):
 		]:
 			self.assertEqual(edges[pair].intel_state, "Standard")
 			self.assertTrue(edges[pair].intel_transition)
+			self.assertTrue(frappe.db.exists("Intel Variant", edges[pair].intel_variant))
 
 	def test_configured_only_for_user_customizations(self):
 		states = {
@@ -90,6 +95,7 @@ class TestGenerate(IntegrationTestCase):
 				"is_system_generated": 0,
 			}
 		).insert()
+		self._committed = True  # Custom Field DDL commits the setUp data; _cleanup removes it
 		self.addCleanup(self._drop_field, field.name)
 		self.assertTrue(_is_configured("Purchase Order"))
 
@@ -98,6 +104,12 @@ class TestGenerate(IntegrationTestCase):
 		row = self._edges()[("Purchase Order", "Purchase Invoice")]
 		self.assertEqual(row.intel_state, "Deviation")
 		self.assertEqual(row.label, "Skip receipt")
+
+	def test_default_variant_applied_first(self):
+		apply_variants(self.map, ["Make-to-order via MR", "Standard"])
+		edges = self._edges()
+		self.assertEqual(edges[("Material Request", "Purchase Order")].intel_state, "Standard")
+		self.assertEqual(edges[("Sales Order", "Material Request")].intel_state, "Deviation")
 
 	def test_generate_is_idempotent_per_scope(self):
 		self.assertEqual(generate_tobe(CYCLE, COMPANY, ["Skip receipt"]), self.map)
