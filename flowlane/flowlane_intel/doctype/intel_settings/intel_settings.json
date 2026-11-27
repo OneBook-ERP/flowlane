@@ -1,0 +1,49 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-27 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "enable_event_capture",
+  "mining_schedule",
+  "visibility_mode"
+ ],
+ "fields": [
+  {
+   "default": "0",
+   "fieldname": "enable_event_capture",
+   "fieldtype": "Check",
+   "label": "Enable Event Capture"
+  },
+  {
+   "default": "Nightly",
+   "fieldname": "mining_schedule",
+   "fieldtype": "Select",
+   "label": "Mining Schedule",
+   "options": "Nightly\nHourly\nManual"
+  },
+  {
+   "default": "Analyst-all",
+   "fieldname": "visibility_mode",
+   "fieldtype": "Select",
+   "label": "Visibility Mode",
+   "options": "Analyst-all\nLane-masked"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-11-27 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Flowlane Intel",
+ "name": "Intel Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {"create": 1, "email": 1, "print": 1, "read": 1, "role": "System Manager", "share": 1, "write": 1},
+  {"read": 1, "role": "Intel Consultant", "write": 1}
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

@@ -10,6 +10,7 @@ absent setup from after_install (fresh) + after_migrate (upgrades) covers both.
 
 import frappe
 
+from flowlane.intel.setup import ensure_intel_setup
 from flowlane.process_catalog import CATALOG
 
 CONSULTANT = "Flowlane Consultant"
@@ -55,6 +56,7 @@ def ensure_setup(*args, **kwargs) -> None:
 	_seed_masters()
 	_seed_process_templates()
 	_seed_step_templates()
+	ensure_intel_setup()
 	frappe.clear_cache()
 
 
