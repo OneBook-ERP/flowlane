@@ -19,15 +19,27 @@ describe('layoutCycle', () => {
     expect([...ys].sort((a, b) => a - b)).toEqual(ys)
   })
 
-  it('draws self loops above the node without sending them to ELK', async () => {
+  it('keeps self loops out of edges and returns them as node badges', async () => {
     const out = await layoutCycle(graph)
     const loops = graph.edges.filter((e) => e.from === e.to)
     expect(loops.length).toBeGreaterThan(0)
-    for (const e of loops) {
-      const node = out.nodes.find((n) => n.id === e.from)
-      const edge = out.edges.find((x) => x.id === e.id)
-      expect(edge.points.every((p) => p.y < node.y)).toBe(true)
+    expect(out.edges.some((e) => loops.some((l) => l.id === e.id))).toBe(false)
+    for (const l of loops) {
+      const node = out.nodes.find((n) => n.id === l.from)
+      const badge = node.badges.find((b) => b.loop === (l.loop || 'rework'))
+      expect(badge.edgeIds).toContain(l.id)
     }
+  })
+
+  it('emits bezier edges with a path and distinct parallel curves', async () => {
+    const out = await layoutCycle(graph)
+    for (const e of out.edges) {
+      expect(e.points).toHaveLength(4)
+      expect(e.path).toMatch(/^M .* C /)
+    }
+    const dup = graph.edges.filter((e) => e.from !== e.to).filter((e, i, a) => a.some((o, j) => j !== i && o.from === e.from && o.to === e.to))
+    const paths = dup.map((e) => out.edges.find((x) => x.id === e.id).path)
+    expect(new Set(paths).size).toBe(paths.length)
   })
 
   it('lets manual positions win', async () => {

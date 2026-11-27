@@ -1,11 +1,12 @@
 import ELK from 'elkjs/lib/elk.bundled.js'
 
-const NODE_W = 150
+const NODE_W = 160
 const NODE_H = 56
 const START_SIZE = 40
 const ROW_GAP = 24
 const LANE_PAD_TOP = 40
-const LANE_PAD_BOTTOM = 20
+const LANE_PAD_BOTTOM = 44
+const LANE_MIN_HEIGHT = 120
 const MARGIN = 30
 const LOOP_RISE = 20
 const START_LANE = 'Start'
@@ -32,7 +33,7 @@ async function layerX(graph, direction) {
       'elk.algorithm': 'layered',
       'elk.direction': direction,
       'elk.spacing.nodeNode': '30',
-      'elk.layered.spacing.nodeNodeBetweenLayers': '70',
+      'elk.layered.spacing.nodeNodeBetweenLayers': '120',
     },
     children: graph.nodes.map((n) => {
       const { w, h } = nodeSize(n)
@@ -62,7 +63,7 @@ function placeNodes(graph, xs, lanes) {
   let y = 0
   for (const name of lanes) {
     const rows = rowsByLane[name] || 1
-    const height = LANE_PAD_TOP + rows * NODE_H + (rows - 1) * ROW_GAP + LANE_PAD_BOTTOM
+    const height = Math.max(LANE_MIN_HEIGHT, LANE_PAD_TOP + rows * NODE_H + (rows - 1) * ROW_GAP + LANE_PAD_BOTTOM)
     bands.push({ name, y, height })
     y += height
   }
@@ -75,64 +76,103 @@ function placeNodes(graph, xs, lanes) {
   return { placed, bands, height: y }
 }
 
-function loopEdge(edge, node, index) {
-  const rise = LOOP_RISE + index * 10
-  const left = node.x + node.w * (0.3 - index * 0.08)
-  const right = node.x + node.w * (0.7 - index * 0.08)
-  const top = node.y - rise
+const PORT_SPREAD = 16
+const BACK_RISE = 16
+
+function spread(count, i) {
+  return count === 1 ? 0 : -PORT_SPREAD + (2 * PORT_SPREAD * i) / (count - 1)
+}
+
+function isForward(from, to) {
+  return to.x >= from.x + from.w + 10
+}
+
+// Assign each edge a port offset on its node side, ordered by the other end's y.
+function portOffsets(edges, byId) {
+  const groups = {}
+  for (const e of edges) {
+    if (!isForward(byId[e.from], byId[e.to])) continue
+    ;(groups[`out:${e.from}`] ||= []).push({ e, other: byId[e.to], key: 'out' })
+    ;(groups[`in:${e.to}`] ||= []).push({ e, other: byId[e.from], key: 'in' })
+  }
+  const offsets = {}
+  for (const list of Object.values(groups)) {
+    list.sort((p, q) => p.other.y - q.other.y || p.e.id.localeCompare(q.e.id))
+    list.forEach((p, i) => {
+      ;(offsets[p.e.id] ||= {})[p.key] = spread(list.length, i)
+    })
+  }
+  return offsets
+}
+
+function bezierMid(p) {
+  const [a, b, c, d] = p
+  const at = (k) => (a[k] + 3 * b[k] + 3 * c[k] + d[k]) / 8
+  return { x: at('x'), y: at('y') }
+}
+
+function curved(edge, pts, extra = {}) {
+  const [start, c1, c2, end] = pts
+  const mid = bezierMid(pts)
+  const f = (n) => Math.round(n * 10) / 10
   return {
     id: edge.id,
     loop: edge.loop || null,
-    points: [
-      { x: left, y: node.y - 1 },
-      { x: left, y: top },
-      { x: right, y: top },
-      { x: right, y: node.y - 1 },
-    ],
-    labelX: (left + right) / 2,
-    labelY: top - 4,
+    points: pts,
+    path: `M ${f(start.x)} ${f(start.y)} C ${f(c1.x)} ${f(c1.y)}, ${f(c2.x)} ${f(c2.y)}, ${f(end.x)} ${f(end.y)}`,
+    labelX: mid.x,
+    labelY: mid.y - 6,
+    ...extra,
   }
 }
 
-function routedEdge(edge, from, to, offset) {
-  const fy = from.y + from.h / 2 + offset
-  const ty = to.y + to.h / 2 + offset
-  let points
-  if (to.x >= from.x + from.w + 10) {
-    const mid = (from.x + from.w + to.x) / 2 + offset
-    points = [
-      { x: from.x + from.w, y: fy }, { x: mid, y: fy }, { x: mid, y: ty }, { x: to.x, y: ty },
-    ]
-  } else {
-    // backward or same-column link: leave from the bottom, arrive at the bottom
-    const drop = Math.max(from.y + from.h, to.y + to.h) + 14 + Math.abs(offset)
-    const fx = from.x + from.w / 2 + offset
-    const tx = to.x + to.w / 2 + offset
-    points = [
-      { x: fx, y: from.y + from.h }, { x: fx, y: drop }, { x: tx, y: drop }, { x: tx, y: to.y + to.h },
-    ]
+function forwardEdge(edge, from, to, port, k) {
+  const sy = from.y + from.h / 2 + (port.out || 0)
+  const ty = to.y + to.h / 2 + (port.in || 0)
+  const sx = from.x + from.w
+  const dx = Math.max(50, (to.x - sx) / 2) + k * 14
+  return curved(edge, [
+    { x: sx, y: sy }, { x: sx + dx, y: sy }, { x: to.x - dx, y: ty }, { x: to.x, y: ty },
+  ])
+}
+
+function backwardEdge(edge, from, to, k, n) {
+  const sx = from.x + from.w / 2 + (k - (n - 1) / 2) * 14
+  const tx = to.x + to.w / 2 + (k - (n - 1) / 2) * 14
+  const bottom = Math.max(from.y + from.h, to.y + to.h)
+  const depth = bottom + BACK_RISE + k * 8
+  return curved(edge, [
+    { x: sx, y: from.y + from.h }, { x: sx, y: depth + 10 }, { x: tx, y: depth + 10 }, { x: tx, y: to.y + to.h },
+  ])
+}
+
+function nodeBadges(graph) {
+  const byNode = {}
+  for (const e of graph.edges) {
+    if (e.from !== e.to) continue
+    const loop = e.loop || 'rework'
+    const list = (byNode[e.from] ||= {})
+    ;(list[loop] ||= []).push(e.id)
   }
-  const a = points[1]
-  const b = points[2]
-  return { id: edge.id, loop: edge.loop || null, points, labelX: (a.x + b.x) / 2, labelY: (a.y + b.y) / 2 - 4 }
+  return byNode
 }
 
 function buildEdges(graph, byId) {
-  const pairCount = {}
-  const loopCount = {}
-  return graph.edges
-    .filter((e) => byId[e.from] && byId[e.to])
-    .map((e) => {
-      if (e.from === e.to) {
-        const i = loopCount[e.from] || 0
-        loopCount[e.from] = i + 1
-        return loopEdge(e, byId[e.from], i)
-      }
-      const key = `${e.from}>${e.to}`
-      const i = pairCount[key] || 0
-      pairCount[key] = i + 1
-      return routedEdge(e, byId[e.from], byId[e.to], i * 6)
-    })
+  const edges = graph.edges.filter((e) => e.from !== e.to && byId[e.from] && byId[e.to])
+  const ports = portOffsets(edges, byId)
+  const total = {}
+  for (const e of edges) total[`${e.from}>${e.to}`] = (total[`${e.from}>${e.to}`] || 0) + 1
+  const seen = {}
+  return edges.map((e) => {
+    const key = `${e.from}>${e.to}`
+    const k = seen[key] || 0
+    seen[key] = k + 1
+    const from = byId[e.from]
+    const to = byId[e.to]
+    return isForward(from, to)
+      ? forwardEdge(e, from, to, ports[e.id] || {}, k)
+      : backwardEdge(e, from, to, k, total[key])
+  })
 }
 
 export async function layoutCycle(graph, { direction = 'RIGHT', manual = {} } = {}) {
@@ -141,6 +181,10 @@ export async function layoutCycle(graph, { direction = 'RIGHT', manual = {} } = 
   const { placed, bands, height } = placeNodes(graph, xs, lanes)
   for (const n of placed) {
     if (manual[n.id]) Object.assign(n, manual[n.id])
+  }
+  const loops = nodeBadges(graph)
+  for (const n of placed) {
+    n.badges = Object.entries(loops[n.id] || {}).map(([loop, edgeIds]) => ({ loop, edgeIds }))
   }
   const byId = Object.fromEntries(placed.map((n) => [n.id, n]))
   const width = Math.max(0, ...placed.map((n) => n.x + n.w)) + MARGIN
