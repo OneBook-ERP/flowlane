@@ -14,8 +14,25 @@ import RulesPanel from '@/intel/components/RulesPanel.vue'
 import RoleMatrix from '@/intel/components/RoleMatrix.vue'
 import ScopePanel from '@/intel/components/ScopePanel.vue'
 import ProposalsPanel from '@/intel/components/ProposalsPanel.vue'
+import SubmitForReviewDialog from '@/intel/components/SubmitForReviewDialog.vue'
+import { useRouter } from 'vue-router'
 
 const props = defineProps({ map: { type: String, required: true } })
+
+const router = useRouter()
+const submitting = ref(false)
+const canvas = ref(null)
+
+// The diagram as currently drawn, frozen into the pack and its PDF.
+function diagramSvg() {
+  const svg = canvas.value?.querySelector('svg')
+  if (!svg) return ''
+  const copy = svg.cloneNode(true)
+  copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+  copy.setAttribute('font-family', 'Helvetica, Arial, sans-serif')
+  copy.removeAttribute('class')
+  return new XMLSerializer().serializeToString(copy)
+}
 
 const resource = designResource(props.map)
 const design = computed(() => resource.data)
@@ -125,7 +142,7 @@ const LEGEND = [
           <input v-model="differencesOnly" type="checkbox" />
           Differences only
         </label>
-        <Button variant="subtle" disabled title="Coming with the review workflow">Submit for review</Button>
+        <Button v-if="canWrite" variant="subtle" :disabled="!graph?.nodes.length" @click="submitting = true">Submit for review</Button>
       </div>
     </header>
     <div class="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-gray-200 bg-gray-50 px-6 py-1.5 text-xs text-gray-600">
@@ -139,7 +156,7 @@ const LEGEND = [
     <div v-if="resource.loading && !design" class="p-8 text-sm text-gray-500">Loading…</div>
     <div v-else-if="resource.error" class="p-8 text-sm text-red-700">{{ errorText(resource.error) }}</div>
     <div v-else-if="design" class="flex min-h-0 flex-1">
-      <main class="min-w-0 flex-1">
+      <main ref="canvas" class="min-w-0 flex-1">
         <CycleDiagram
           :graph="graph"
           :filters="filters"
@@ -180,5 +197,12 @@ const LEGEND = [
         </div>
       </aside>
     </div>
+    <SubmitForReviewDialog
+      v-if="submitting"
+      :map="map"
+      :get-svg="diagramSvg"
+      @close="submitting = false"
+      @submitted="(pack) => router.push({ name: 'IntelPack', params: { pack } })"
+    />
   </div>
 </template>

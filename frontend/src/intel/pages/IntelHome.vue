@@ -6,6 +6,8 @@ import { useRouter } from 'vue-router'
 import { Button, toast } from 'frappe-ui'
 import { lastRunResource, rescanResource, cycleGraphResource } from '@/intel/data/explorer.js'
 import { designsListResource } from '@/intel/data/design.js'
+import { packsListResource } from '@/intel/data/pack.js'
+import { packStatusFor } from '@/intel/data/packStatus.js'
 import NewDesignDialog from '@/intel/components/NewDesignDialog.vue'
 
 const CYCLES = [
@@ -29,6 +31,9 @@ const router = useRouter()
 const designs = designsListResource()
 const canDesign = computed(() => !designs.error && !!designs.data)
 const canWrite = computed(() => !!designs.data?.can_write)
+const packs = packsListResource()
+const statusOf = (map) => packStatusFor(packs.data, map)
+const TONES = { gray: 'bg-gray-100 text-gray-600', amber: 'bg-amber-100 text-amber-800', green: 'bg-green-100 text-green-800' }
 const newFor = ref(null)
 const openDesign = (map) => router.push({ name: 'IntelDesign', params: { map } })
 
@@ -90,7 +95,15 @@ async function startRescan() {
                 <div class="font-medium">{{ d.cycle }} · {{ d.company }}</div>
                 <div class="text-xs text-gray-500">{{ d.variants.join(', ') || 'no paths selected' }}</div>
               </div>
-              <div class="text-xs text-gray-600">
+              <div class="flex items-center gap-3 text-xs text-gray-600">
+                <router-link
+                  v-if="statusOf(d.map).pack"
+                  :to="{ name: 'IntelPack', params: { pack: statusOf(d.map).pack } }"
+                  class="rounded-full px-2 py-0.5 font-semibold hover:underline"
+                  :class="TONES[statusOf(d.map).tone]"
+                  @click.stop
+                >{{ statusOf(d.map).label }}</router-link>
+                <span v-else class="rounded-full px-2 py-0.5 font-semibold" :class="TONES.gray">Draft</span>
                 {{ d.counts.deviations }} deviations · {{ d.counts.gaps_open }} gaps · {{ d.counts.rules }} rules · {{ d.counts.roles }} role rules
               </div>
             </router-link>

@@ -46,6 +46,12 @@ const routes = [
     component: () => import('@/intel/pages/DesignEditor.vue'),
     props: true,
   },
+  {
+    path: '/intel/pack/:pack',
+    name: 'IntelPack',
+    component: () => import('@/intel/pages/PackReview.vue'),
+    props: true,
+  },
 ]
 
 export const router = createRouter({
