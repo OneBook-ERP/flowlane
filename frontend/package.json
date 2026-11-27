@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "elkjs": "^0.12.2",
     "frappe-ui": "1.0.0-beta.19",
     "vue": "^3.4.0",
     "vue-router": "^4.3.0",
