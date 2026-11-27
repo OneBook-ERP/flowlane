@@ -3,6 +3,7 @@ from frappe.tests import IntegrationTestCase
 
 from flowlane.api.map import get_map, save_steps, set_thumbnail
 from flowlane.intel.design.guard import intel_write
+from flowlane.intel.design.testing import ensure_test_company
 
 
 class TestClassicEditorGuard(IntegrationTestCase):
@@ -25,9 +26,10 @@ class TestClassicEditorGuard(IntegrationTestCase):
 		sub = self._insert(
 			{"doctype": "Flowlane Sub Process", "parent_process": process.name, "title": "S"}
 		)
-		return self._insert(
-			{"doctype": "Flowlane Process Map", "sub_process": sub.name, "map_type": "To-Be", **extra}
-		)
+		with intel_write():
+			return self._insert(
+				{"doctype": "Flowlane Process Map", "sub_process": sub.name, "map_type": "To-Be", **extra}
+			)
 
 	def test_save_steps_rejects_intel_map(self):
 		m = self._map(intel_role="To-Be Design")
@@ -80,3 +82,36 @@ class TestClassicEditorGuard(IntegrationTestCase):
 		with intel_write():
 			step.save()
 		self.assertEqual(frappe.db.get_value("Flowlane Map Step", step.name, "step_name"), "Changed")
+
+	def test_intel_map_fields_locked_outside_intel_write(self):
+		m = self._map(intel_role="To-Be Design", intel_cycle="P2P", intel_company=ensure_test_company())
+		for field, value in (
+			("intel_role", None),
+			("intel_company", ensure_test_company("_Test Intel Co 2", "TIC2")),
+			("intel_cycle", "O2C"),
+			("intel_variants", "[]"),
+			("intel_suppressed", "[]"),
+			("intel_archived", 1),
+		):
+			doc = frappe.get_doc("Flowlane Process Map", m.name)
+			doc.set(field, value)
+			with self.assertRaises(frappe.ValidationError, msg=field):
+				doc.save()
+		doc = frappe.get_doc("Flowlane Process Map", m.name)
+		doc.map_title = "Renamed"
+		doc.save()  # non-Intel fields stay editable
+		doc.intel_variants = "[]"
+		with intel_write():
+			doc.save()
+		with self.assertRaises(frappe.ValidationError):
+			frappe.client.set_value("Flowlane Process Map", m.name, "intel_role", "")
+
+	def test_classic_map_cannot_become_intel(self):
+		m = self._map()
+		m.intel_role = "To-Be Design"
+		with self.assertRaises(frappe.ValidationError):
+			m.save()
+		with self.assertRaises(frappe.ValidationError):
+			frappe.get_doc(
+				{"doctype": "Flowlane Process Map", "sub_process": m.sub_process, "map_type": "As-Is", "intel_role": "To-Be Design"}
+			).insert()

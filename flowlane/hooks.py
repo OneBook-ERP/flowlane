@@ -152,8 +152,13 @@ doc_events = {
 		"on_trash": "flowlane.intel.design.guard.validate_map_step",
 	},
 	"Flowlane Process Map": {
+		"validate": "flowlane.intel.design.guard.validate_process_map",
 		"on_trash": "flowlane.intel.design.guard.validate_process_map",
 	},
+	"Intel Gap": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
+	"Intel Rule": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
+	"Intel Role Matrix Row": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
+	"Intel Scope Item": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
 }
 # doc_events = {
 # 	"*": {

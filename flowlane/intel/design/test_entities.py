@@ -23,7 +23,7 @@ class TestDesignEntities(IntegrationTestCase):
 		sub = self._insert({"doctype": "Flowlane Sub Process", "parent_process": process.name, "title": "S"})
 		with intel_write():
 			return self._insert(
-				{"doctype": "Flowlane Process Map", "sub_process": sub.name, "map_type": "To-Be"}
+				{"doctype": "Flowlane Process Map", "sub_process": sub.name, "map_type": "To-Be", "intel_role": "To-Be Design"}
 			).name
 
 	def _gap(self, **extra):
@@ -64,3 +64,33 @@ class TestDesignEntities(IntegrationTestCase):
 	def test_rule_and_scope_insert(self):
 		self._insert({"doctype": "Intel Rule", "process_map": self.map, "plain_text": "x", "machine_checkable": 1})
 		self._insert({"doctype": "Intel Scope Item", "process_map": self.map, "kind": "Assumption", "text": "y"})
+
+	def _step(self, map_name):
+		with intel_write():
+			return self._insert(
+				{"doctype": "Flowlane Map Step", "process_map": map_name, "step_id": "S1", "step_name": "One", "lane_role": "Sales Manager", "node_type": "Process/Task"}
+			).name
+
+	def test_entities_need_active_intel_map(self):
+		classic = frappe.get_doc({"doctype": "Flowlane Process Map", "sub_process": frappe.db.get_value("Flowlane Process Map", self.map, "sub_process"), "map_type": "As-Is"}).insert()
+		self.addCleanup(self._delete, "Flowlane Process Map", classic.name)
+		rows = (
+			{"doctype": "Intel Gap", "gap_type": "Other", "title": "G", "acceptance_test": "ok"},
+			{"doctype": "Intel Rule", "plain_text": "x"},
+			{"doctype": "Intel Role Matrix Row", "lane": "L", "doctype_name": "Sales Order", "action": "Create"},
+			{"doctype": "Intel Scope Item", "kind": "Assumption", "text": "y"},
+		)
+		frappe.db.set_value("Flowlane Process Map", self.map, "intel_archived", 1)
+		for row in rows:
+			with self.assertRaises(frappe.ValidationError, msg=row["doctype"]):
+				frappe.get_doc({**row, "process_map": classic.name}).insert()
+			with self.assertRaises(frappe.ValidationError, msg=row["doctype"]):
+				frappe.get_doc({**row, "process_map": self.map}).insert()
+
+	def test_entity_step_must_belong_to_map(self):
+		other = self._make_map()
+		foreign = self._step(other)
+		with self.assertRaises(frappe.ValidationError):
+			self._gap(map_step=foreign).insert()
+		own = self._step(self.map)
+		self.assertTrue(self._insert(self._gap(map_step=own).as_dict()))
