@@ -149,3 +149,20 @@ class TestDesignApi(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			design.create_design(CYCLE, COMPANY, None)
 		frappe.set_user("Administrator")
+
+	def test_manual_sequence_is_max_plus_one(self):
+		top = design._max_sequence(self.map)
+		frappe.db.set_value("Flowlane Map Step", self._step("Purchase Order"), "sequence", top + 5)
+		name = design.add_manual_step(self.map, "After gap", "Purchase", None)
+		self.assertEqual(frappe.db.get_value("Flowlane Map Step", name, "sequence"), top + 6)
+
+	def test_self_connection_rejected_and_manual_ids_unique(self):
+		edge = next(e for e in design.get_design(self.map)["graph"]["edges"] if e["from"] == "Purchase Order")
+		with self.assertRaises(frappe.ValidationError):
+			design.update_connection(self.map, edge["id"], to_step=self._step("Purchase Order"))
+		first = design.add_manual_step(self.map, "One", "Purchase", None)
+		second = design.add_manual_step(self.map, "Two", "Purchase", None)
+		frappe.db.set_value("Flowlane Map Step", first, "erpnext_doctype", "Purchase Order")
+		frappe.db.set_value("Flowlane Map Step", second, "erpnext_doctype", "Purchase Order")
+		ids = [n["id"] for n in design.get_design(self.map)["graph"]["nodes"]]
+		self.assertEqual(len(ids), len(set(ids)))

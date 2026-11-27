@@ -134,9 +134,9 @@ def _graph(m, gaps: list[dict]) -> dict:
 		fields=["name", "step_id", "step_name", "erpnext_doctype", "lane_role", "intel_state", "sequence"],
 		order_by="sequence asc",
 	)
-	node_ids = {s.name: _node_id(s) for s in steps}
+	node_ids = _unique_node_ids(steps)
 	open_gaps = _open_gap_counts(gaps)
-	nodes = [_node(s, open_gaps.get(s.name, 0)) for s in steps]
+	nodes = [_node(s, node_ids[s.name], open_gaps.get(s.name, 0)) for s in steps]
 	edges = _edges(m, steps, node_ids)
 	gates = site_config.gate_states(m.intel_cycle)
 	for edge in edges:
@@ -156,7 +156,20 @@ def _graph(m, gaps: list[dict]) -> dict:
 def _node_id(step) -> str:
 	if step.step_id == generate.START_ID:
 		return generate.NEW
-	return step.erpnext_doctype or f"manual:{step.step_id}"
+	if step.intel_state == "Manual" or not step.erpnext_doctype:
+		return f"manual:{step.step_id}"
+	return step.erpnext_doctype
+
+
+def _unique_node_ids(steps: list) -> dict:
+	ids, taken = {}, set()
+	for step in steps:
+		node_id = _node_id(step)
+		if node_id in taken:
+			node_id = f"{node_id}:{step.step_id}"
+		taken.add(node_id)
+		ids[step.name] = node_id
+	return ids
 
 
 def _open_gap_counts(gaps: list[dict]) -> dict:
@@ -167,11 +180,11 @@ def _open_gap_counts(gaps: list[dict]) -> dict:
 	return counts
 
 
-def _node(step, gap_count: int) -> dict:
+def _node(step, node_id: str, gap_count: int) -> dict:
 	doctype = step.erpnext_doctype
 	workflows = site_config.workflows_for(doctype) if doctype else []
 	return {
-		"id": _node_id(step),
+		"id": node_id,
 		"label": "New" if step.step_id == generate.START_ID else step.step_name,
 		"lane": step.lane_role,
 		"lane_source": "design",
@@ -284,7 +297,7 @@ def _variants(m, edges: list[dict]) -> list[dict]:
 
 
 def _summary(m, graph: dict, gaps: list[dict]) -> dict:
-	standard = sum(1 for n in graph["nodes"] if n["intel_state"] == "Standard")
+	standard = frappe.db.count("Flowlane Map Step", {"process_map": m.name, "intel_state": "Standard"})
 	deviations = sum(1 for e in graph["edges"] if e["intel_state"] == "Deviation")
 	gaps_open = sum(1 for g in gaps if g.status in OPEN_GAP)
 	rules = frappe.db.count("Intel Rule", {"process_map": m.name})
@@ -339,7 +352,8 @@ def _save(kind: str, doc) -> dict:
 		_intel_map(values.get("process_map"))
 		row = frappe.get_doc({**values, "doctype": doctype})
 	_check_step(row)
-	row.save(ignore_permissions=True)
+	with intel_write():
+		row.save(ignore_permissions=True)
 	return row.as_dict()
 
 
@@ -353,7 +367,8 @@ def _delete(kind: str, name: str) -> None:
 	_can_write()
 	doctype = ENTITIES[kind]
 	_intel_map(frappe.db.get_value(doctype, name, "process_map"))
-	frappe.delete_doc(doctype, name, ignore_permissions=True)
+	with intel_write():
+		frappe.delete_doc(doctype, name, ignore_permissions=True)
 
 
 @frappe.whitelist()
@@ -415,7 +430,7 @@ def add_manual_step(map: str, label: str, lane: str, after_doctype: str | None =
 				"step_name": label,
 				"node_type": "Process/Task",
 				"lane_role": generate._ensure_lane(lane),
-				"sequence": frappe.db.count("Flowlane Map Step", {"process_map": map}) + 1,
+				"sequence": _max_sequence(map) + 1,
 				"intel_managed": 0,
 				"intel_state": "Manual",
 			}
@@ -423,6 +438,11 @@ def add_manual_step(map: str, label: str, lane: str, after_doctype: str | None =
 		if source:
 			_append_manual_connection(source, step.name)
 	return step.name
+
+
+def _max_sequence(map: str) -> int:
+	rows = frappe.get_all("Flowlane Map Step", filters={"process_map": map}, pluck="sequence", order_by="sequence desc", limit=1)
+	return rows[0] or 0 if rows else 0
 
 
 def _step_for(map: str, doctype: str) -> str | None:
@@ -451,6 +471,8 @@ def update_connection(map: str, connection_name: str, to_step: str | None = None
 	doc, row = _connection_parent(map, connection_name)
 	managed = regen._is_managed(row)
 	retargeted = bool(to_step) and to_step != row.to_step
+	if retargeted and to_step == doc.name:
+		frappe.throw(frappe._("A connection cannot point back at its own step"))
 	if retargeted and frappe.db.get_value("Flowlane Map Step", to_step, "process_map") != map:
 		frappe.throw(frappe._("Step {0} does not belong to this design").format(to_step))
 	if retargeted:
@@ -475,4 +497,4 @@ def delete_connection(map: str, connection_name: str) -> None:
 		doc.save(ignore_permissions=True)
 		if managed and variant:
 			ids = {s.name: s.step_id for s in frappe.get_all("Flowlane Map Step", filters={"process_map": map}, fields=["name", "step_id"])}
-			regen.suppress(map, ids[doc.name], ids[target], variant)
+			regen.suppress(map, ids[doc.name], ids[target], frappe.db.get_value("Intel Variant", variant, "variant_name") or variant)
