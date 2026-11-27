@@ -1,0 +1,47 @@
+[
+ {
+  "settings_doctype": "Buying Settings",
+  "fieldname": "po_required",
+  "value": "No",
+  "effect": "Opens",
+  "from_doctype": "__new__",
+  "to_doctype": "Purchase Invoice",
+  "plain_label": "Purchase Order not required for Purchase Invoice"
+ },
+ {
+  "settings_doctype": "Buying Settings",
+  "fieldname": "pr_required",
+  "value": "No",
+  "effect": "Opens",
+  "from_doctype": "Purchase Order",
+  "to_doctype": "Purchase Invoice",
+  "plain_label": "Purchase Receipt not required for Purchase Invoice"
+ },
+ {
+  "settings_doctype": "Selling Settings",
+  "fieldname": "so_required",
+  "value": "No",
+  "effect": "Opens",
+  "from_doctype": "__new__",
+  "to_doctype": "Delivery Note",
+  "plain_label": "Sales Order not required for Delivery Note"
+ },
+ {
+  "settings_doctype": "Selling Settings",
+  "fieldname": "so_required",
+  "value": "No",
+  "effect": "Opens",
+  "from_doctype": "Quotation",
+  "to_doctype": "Sales Invoice",
+  "plain_label": "Sales Order not required for Sales Invoice"
+ },
+ {
+  "settings_doctype": "Selling Settings",
+  "fieldname": "dn_required",
+  "value": "No",
+  "effect": "Opens",
+  "from_doctype": "Sales Order",
+  "to_doctype": "Sales Invoice",
+  "plain_label": "Delivery Note not required for Sales Invoice"
+ }
+]

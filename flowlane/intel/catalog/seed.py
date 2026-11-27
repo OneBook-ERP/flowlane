@@ -1,0 +1,44 @@
+# Copyright (c) 2026, Onebook and contributors
+# For license information, please see license.txt
+"""Load the curated Process Intel catalogue (cycles, links, setting gates, phrases)."""
+
+import json
+from pathlib import Path
+
+import frappe
+
+SEED_DIR = Path(__file__).parent / "seed"
+
+# seed file -> (DocType, natural key fields)
+CATALOG = {
+	"cycles.json": ("Intel Cycle", ("cycle_name",)),
+	"link_specs.json": ("Intel Link Spec", ("child_doctype", "name_field", "kind", "cycle")),
+	"setting_gates.json": (
+		"Intel Setting Gate",
+		("settings_doctype", "fieldname", "from_doctype", "to_doctype"),
+	),
+	"phrases.json": ("Intel Phrase", ("pattern",)),
+}
+
+
+def ensure_catalog() -> dict:
+	"""Upsert seed rows by natural key; rows flagged custom are left alone."""
+	counts = {}
+	for filename, (doctype, key_fields) in CATALOG.items():
+		rows = json.loads((SEED_DIR / filename).read_text())
+		counts[doctype] = sum(_upsert(doctype, key_fields, row) for row in rows)
+	return counts
+
+
+def _upsert(doctype: str, key_fields: tuple, row: dict) -> int:
+	filters = {field: row.get(field) or "" for field in key_fields}
+	name = frappe.db.get_value(doctype, filters)
+	if not name:
+		frappe.get_doc({"doctype": doctype, **row}).insert(ignore_permissions=True)
+		return 1
+	doc = frappe.get_doc(doctype, name)
+	if doc.get("custom"):
+		return 0
+	doc.update(row)
+	doc.save(ignore_permissions=True)
+	return 1

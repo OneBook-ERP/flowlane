@@ -9,6 +9,9 @@ INTEL_ROLES = ("Intel Consultant", "Intel Approver", "Process Analyst", "Lane Ma
 
 def ensure_intel_setup() -> None:
 	_ensure_roles()
+	from flowlane.intel.catalog.seed import ensure_catalog
+
+	ensure_catalog()
 
 
 def _ensure_roles() -> None:

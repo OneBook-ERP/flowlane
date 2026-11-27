@@ -1,0 +1,106 @@
+[
+ {
+  "cycle_name": "P2P",
+  "title": "Procure to Pay",
+  "anchor_doctype": "Purchase Order",
+  "members": [
+   {
+    "member_doctype": "Material Request",
+    "default_lane_hint": "Stores",
+    "is_start": 1,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Request for Quotation",
+    "default_lane_hint": "Purchase",
+    "is_start": 0,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Supplier Quotation",
+    "default_lane_hint": "Purchase",
+    "is_start": 0,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Purchase Order",
+    "default_lane_hint": "Purchase",
+    "is_start": 1,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Purchase Receipt",
+    "default_lane_hint": "Stores",
+    "is_start": 0,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Purchase Invoice",
+    "default_lane_hint": "Accounts",
+    "is_start": 0,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Payment Entry",
+    "default_lane_hint": "Accounts",
+    "is_start": 0,
+    "is_end": 1
+   },
+   {
+    "member_doctype": "Sales Order",
+    "default_lane_hint": "Sales",
+    "is_start": 1,
+    "is_end": 0
+   }
+  ]
+ },
+ {
+  "cycle_name": "O2C",
+  "title": "Order to Cash",
+  "anchor_doctype": "Sales Order",
+  "members": [
+   {
+    "member_doctype": "Lead",
+    "default_lane_hint": "Sales",
+    "is_start": 0,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Opportunity",
+    "default_lane_hint": "Sales",
+    "is_start": 0,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Quotation",
+    "default_lane_hint": "Sales",
+    "is_start": 1,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Sales Order",
+    "default_lane_hint": "Sales",
+    "is_start": 1,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Delivery Note",
+    "default_lane_hint": "Warehouse",
+    "is_start": 0,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Sales Invoice",
+    "default_lane_hint": "Accounts",
+    "is_start": 0,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Payment Entry",
+    "default_lane_hint": "Accounts",
+    "is_start": 0,
+    "is_end": 1
+   }
+  ]
+ }
+]

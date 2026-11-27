@@ -1,0 +1,47 @@
+[
+ {
+  "pattern": "per_received < 100",
+  "is_regex": 0,
+  "plain_text": "not fully received"
+ },
+ {
+  "pattern": "per_received >= 100",
+  "is_regex": 0,
+  "plain_text": "fully received"
+ },
+ {
+  "pattern": "per_billed < 100",
+  "is_regex": 0,
+  "plain_text": "not fully billed"
+ },
+ {
+  "pattern": "per_billed == 100",
+  "is_regex": 0,
+  "plain_text": "fully billed"
+ },
+ {
+  "pattern": "per_delivered < 100",
+  "is_regex": 0,
+  "plain_text": "not fully delivered"
+ },
+ {
+  "pattern": "docstatus == 1",
+  "is_regex": 0,
+  "plain_text": "submitted"
+ },
+ {
+  "pattern": "docstatus == 2",
+  "is_regex": 0,
+  "plain_text": "cancelled"
+ },
+ {
+  "pattern": "status == 'Closed'",
+  "is_regex": 0,
+  "plain_text": "closed by hand"
+ },
+ {
+  "pattern": "status == 'On Hold'",
+  "is_regex": 0,
+  "plain_text": "on hold"
+ }
+]

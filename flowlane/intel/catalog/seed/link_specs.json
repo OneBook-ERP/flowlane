@@ -1,0 +1,114 @@
+[
+ {
+  "child_doctype": "Payment Entry Reference",
+  "doctype_field": "reference_doctype",
+  "name_field": "reference_name",
+  "kind": "Payment Reference",
+  "cycle": ""
+ },
+ {
+  "child_doctype": "Purchase Receipt",
+  "doctype_field": "",
+  "name_field": "return_against",
+  "kind": "Return",
+  "cycle": ""
+ },
+ {
+  "child_doctype": "Purchase Invoice",
+  "doctype_field": "",
+  "name_field": "return_against",
+  "kind": "Return",
+  "cycle": ""
+ },
+ {
+  "child_doctype": "Delivery Note",
+  "doctype_field": "",
+  "name_field": "return_against",
+  "kind": "Return",
+  "cycle": ""
+ },
+ {
+  "child_doctype": "Sales Invoice",
+  "doctype_field": "",
+  "name_field": "return_against",
+  "kind": "Return",
+  "cycle": ""
+ },
+ {
+  "child_doctype": "Material Request",
+  "doctype_field": "",
+  "name_field": "amended_from",
+  "kind": "Amend",
+  "cycle": ""
+ },
+ {
+  "child_doctype": "Request for Quotation",
+  "doctype_field": "",
+  "name_field": "amended_from",
+  "kind": "Amend",
+  "cycle": ""
+ },
+ {
+  "child_doctype": "Supplier Quotation",
+  "doctype_field": "",
+  "name_field": "amended_from",
+  "kind": "Amend",
+  "cycle": ""
+ },
+ {
+  "child_doctype": "Purchase Order",
+  "doctype_field": "",
+  "name_field": "amended_from",
+  "kind": "Amend",
+  "cycle": ""
+ },
+ {
+  "child_doctype": "Purchase Receipt",
+  "doctype_field": "",
+  "name_field": "amended_from",
+  "kind": "Amend",
+  "cycle": ""
+ },
+ {
+  "child_doctype": "Purchase Invoice",
+  "doctype_field": "",
+  "name_field": "amended_from",
+  "kind": "Amend",
+  "cycle": ""
+ },
+ {
+  "child_doctype": "Payment Entry",
+  "doctype_field": "",
+  "name_field": "amended_from",
+  "kind": "Amend",
+  "cycle": ""
+ },
+ {
+  "child_doctype": "Sales Order",
+  "doctype_field": "",
+  "name_field": "amended_from",
+  "kind": "Amend",
+  "cycle": ""
+ },
+ {
+  "child_doctype": "Quotation",
+  "doctype_field": "",
+  "name_field": "amended_from",
+  "kind": "Amend",
+  "cycle": ""
+ },
+ {
+  "child_doctype": "Delivery Note",
+  "doctype_field": "",
+  "name_field": "amended_from",
+  "kind": "Amend",
+  "cycle": ""
+ },
+ {
+  "child_doctype": "Sales Invoice",
+  "doctype_field": "",
+  "name_field": "amended_from",
+  "kind": "Amend",
+  "cycle": ""
+ }
+]

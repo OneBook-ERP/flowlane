@@ -1,0 +1,52 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-27 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "member_doctype",
+  "default_lane_hint",
+  "is_start",
+  "is_end"
+ ],
+ "fields": [
+  {
+   "fieldname": "member_doctype",
+   "fieldtype": "Link",
+   "label": "Member DocType",
+   "options": "DocType",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "default_lane_hint",
+   "fieldtype": "Data",
+   "label": "Default Lane Hint",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "is_start",
+   "fieldtype": "Check",
+   "label": "Is Start",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "is_end",
+   "fieldtype": "Check",
+   "label": "Is End",
+   "in_list_view": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-11-27 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Flowlane Intel",
+ "name": "Intel Cycle Member",
+ "owner": "Administrator",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}
