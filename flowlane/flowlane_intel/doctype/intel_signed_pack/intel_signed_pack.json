@@ -1,0 +1,179 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-27 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-11-27 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Flowlane Intel",
+ "owner": "Administrator",
+ "states": [],
+ "name": "Intel Signed Pack",
+ "istable": 0,
+ "field_order": [
+  "process_map",
+  "cycle",
+  "company",
+  "version",
+  "status",
+  "previous_pack",
+  "effective_from",
+  "submitted_by",
+  "submitted_on",
+  "sec",
+  "signatories",
+  "sec2",
+  "content_hash",
+  "lane_hashes",
+  "change_summary",
+  "snapshot",
+  "diagram_svg",
+  "pdf"
+ ],
+ "fields": [
+  {
+   "fieldname": "process_map",
+   "fieldtype": "Link",
+   "label": "Process Map",
+   "options": "Flowlane Process Map",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "cycle",
+   "fieldtype": "Data",
+   "label": "Cycle"
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Data",
+   "label": "Company",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "version",
+   "fieldtype": "Data",
+   "label": "Version",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Draft\nIn Review\nSigned\nSuperseded\nWithdrawn",
+   "default": "Draft",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "previous_pack",
+   "fieldtype": "Link",
+   "label": "Previous Pack",
+   "options": "Intel Signed Pack"
+  },
+  {
+   "fieldname": "effective_from",
+   "fieldtype": "Datetime",
+   "label": "Effective From"
+  },
+  {
+   "fieldname": "submitted_by",
+   "fieldtype": "Link",
+   "label": "Submitted By",
+   "options": "User"
+  },
+  {
+   "fieldname": "submitted_on",
+   "fieldtype": "Datetime",
+   "label": "Submitted On"
+  },
+  {
+   "fieldname": "sec",
+   "fieldtype": "Section Break",
+   "label": "Signatories"
+  },
+  {
+   "fieldname": "signatories",
+   "fieldtype": "Table",
+   "label": "Signatories",
+   "options": "Intel Signatory"
+  },
+  {
+   "fieldname": "sec2",
+   "fieldtype": "Section Break",
+   "label": "Content"
+  },
+  {
+   "fieldname": "content_hash",
+   "fieldtype": "Data",
+   "label": "Content Hash",
+   "read_only": 1
+  },
+  {
+   "fieldname": "lane_hashes",
+   "fieldtype": "Long Text",
+   "label": "Lane Hashes",
+   "read_only": 1
+  },
+  {
+   "fieldname": "change_summary",
+   "fieldtype": "Long Text",
+   "label": "Change Summary",
+   "read_only": 1
+  },
+  {
+   "fieldname": "snapshot",
+   "fieldtype": "Long Text",
+   "label": "Snapshot",
+   "read_only": 1
+  },
+  {
+   "fieldname": "diagram_svg",
+   "fieldtype": "Long Text",
+   "label": "Diagram Svg",
+   "read_only": 1
+  },
+  {
+   "fieldname": "pdf",
+   "fieldtype": "Attach",
+   "label": "Pdf"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "share": 1
+  },
+  {
+   "role": "Intel Consultant",
+   "read": 1,
+   "print": 1
+  },
+  {
+   "role": "Intel Approver",
+   "read": 1,
+   "print": 1
+  },
+  {
+   "role": "Process Analyst",
+   "read": 1,
+   "print": 1
+  },
+  {
+   "role": "Lane Manager",
+   "read": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}
