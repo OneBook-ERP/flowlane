@@ -1,14 +1,19 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from flowlane.api.map import save_steps
+from flowlane.api.map import get_map, save_steps, set_thumbnail
+from flowlane.intel.design.guard import intel_write
 
 
 class TestClassicEditorGuard(IntegrationTestCase):
 	def _insert(self, values):
 		doc = frappe.get_doc(values).insert()
-		self.addCleanup(lambda: frappe.delete_doc(doc.doctype, doc.name, force=True))
+		self.addCleanup(self._delete, doc.doctype, doc.name)
 		return doc
+
+	def _delete(self, doctype, name):
+		with intel_write():
+			frappe.delete_doc(doctype, name, force=True)
 
 	def _map(self, **extra):
 		client = self._insert(
@@ -40,3 +45,38 @@ class TestClassicEditorGuard(IntegrationTestCase):
 		result = save_steps(m.name, steps)
 		self.assertEqual(set(result["uid_map"]), {"a", "b"})
 		self.assertEqual(frappe.db.count("Flowlane Map Step", {"process_map": m.name}), 2)
+
+	def _intel_step(self):
+		m = self._map(intel_role="To-Be Design")
+		with intel_write():
+			step = self._insert(
+				{
+					"doctype": "Flowlane Map Step",
+					"process_map": m.name,
+					"step_id": "S1",
+					"step_name": "One",
+					"lane_role": "Sales Manager",
+					"node_type": "Process/Task",
+				}
+			)
+		return m, step
+
+	def test_get_map_reads_intel_map(self):
+		m = self._map(intel_role="To-Be Design")
+		self.assertEqual(get_map(m.name)["map"]["name"], m.name)
+
+	def test_set_thumbnail_rejects_intel_map(self):
+		m = self._map(intel_role="To-Be Design")
+		with self.assertRaises(frappe.ValidationError):
+			set_thumbnail(m.name, "data:image/png;base64,AAAA")
+
+	def test_direct_step_save_blocked_unless_intel_write(self):
+		_m, step = self._intel_step()
+		step.step_name = "Changed"
+		with self.assertRaises(frappe.ValidationError):
+			step.save()
+		step = frappe.get_doc("Flowlane Map Step", step.name)
+		step.step_name = "Changed"
+		with intel_write():
+			step.save()
+		self.assertEqual(frappe.db.get_value("Flowlane Map Step", step.name, "step_name"), "Changed")

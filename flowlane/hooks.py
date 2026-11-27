@@ -146,6 +146,15 @@ after_migrate = "flowlane.setup.ensure_setup"
 # ---------------
 # Hook on document methods and events
 
+doc_events = {
+	"Flowlane Map Step": {
+		"validate": "flowlane.intel.design.guard.validate_map_step",
+		"on_trash": "flowlane.intel.design.guard.validate_map_step",
+	},
+	"Flowlane Process Map": {
+		"on_trash": "flowlane.intel.design.guard.validate_process_map",
+	},
+}
 # doc_events = {
 # 	"*": {
 # 		"on_update": "method",

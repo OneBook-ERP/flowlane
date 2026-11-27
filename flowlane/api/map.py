@@ -43,7 +43,6 @@ STEP_FIELDS = (
 @frappe.whitelist()
 def get_map(map: str) -> dict:
 	"""Map header plus its steps, each with connections and pain points."""
-	assert_not_intel_map(map)
 	if not frappe.db.exists("Flowlane Process Map", map):
 		frappe.throw(frappe._("Process Map {0} not found.").format(map))
 
@@ -86,6 +85,7 @@ def save_steps(map: str, steps) -> dict:
 	server guard (duplicate ``step_id``, cross-map edge) rolls the whole save back.
 	Returns ``uid_map`` (client uid -> saved name) plus the fresh map state.
 	"""
+	assert_not_intel_map(map)
 	if not frappe.db.exists("Flowlane Process Map", map):
 		frappe.throw(frappe._("Process Map {0} not found.").format(map))
 	if isinstance(steps, str):
@@ -215,6 +215,7 @@ def set_thumbnail(map: str, png: str) -> str:
 	"""
 	if not frappe.db.exists("Flowlane Process Map", map):
 		frappe.throw(frappe._("Process Map {0} not found.").format(map))
+	assert_not_intel_map(map)
 
 	content = base64.b64decode(png.split(",", 1)[-1])
 	_clear_old_thumbnail(map)
