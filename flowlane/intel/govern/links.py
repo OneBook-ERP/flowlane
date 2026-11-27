@@ -1,7 +1,12 @@
 """Link miner: turns transition link fields into Intel Doc Link rows (document pair -> transition)."""
 
+import re
+
 import frappe
 
+from flowlane.intel.govern.keys import fingerprint
+
+_IDENT = re.compile(r"^[A-Za-z0-9_]+$")
 LINK_KINDS = ("Mapper", "Payment Reference", "Return", "Amend")
 _FIELDS = ["name", "from_doctype", "to_doctype", "kind", "link_child_doctype", "link_field", "condition_text"]
 
@@ -12,10 +17,13 @@ def mine_links(since: str | None = None) -> dict:
 	for (from_dt, to_dt, kind), group in _groups().items():
 		stored = group[0]  # first by name; governance matches by (from, to, kind), so which fingerprint is stored is immaterial
 		stats["transitions"] += len(group)
+		known = set(
+			frappe.get_all("Intel Doc Link", filters={"from_doctype": from_dt, "to_doctype": to_dt}, pluck="fingerprint", limit_page_length=0)
+		)
 		for tr in group:
 			for pair in _pairs(tr, since):
 				stats["scanned"] += 1
-				_write_link(stored.name, pair, stats)
+				_write_link(stored.name, pair, known, stats)
 	return stats
 
 
@@ -43,10 +51,16 @@ def _doctype_field(tr) -> str | None:
 	"""Payment References carry the source doctype in a sibling column, named in condition_text as `doctype_field=<col>`."""
 	text = tr.condition_text or ""
 	if text.startswith("doctype_field="):
-		return text.split("=", 1)[1].strip() or None
-	return frappe.db.get_value(
-		"Intel Link Spec", {"child_doctype": tr.link_child_doctype, "name_field": tr.link_field, "kind": tr.kind}, "doctype_field"
-	) or None
+		field = text.split("=", 1)[1].strip()
+	else:
+		field = frappe.db.get_value(
+			"Intel Link Spec", {"child_doctype": tr.link_child_doctype, "name_field": tr.link_field, "kind": tr.kind}, "doctype_field"
+		)
+	if field and _IDENT.match(field) and frappe.get_meta(tr.link_child_doctype).has_field(field):
+		return field
+	if field:
+		frappe.logger("flowlane_intel").warning(f"Skipping transition {tr.name}: invalid doctype_field {field!r}")
+	return None
 
 
 def _pairs(tr, since):
@@ -81,24 +95,24 @@ def _pairs(tr, since):
 	return rows
 
 
-def _write_link(transition: str, pair, stats: dict) -> None:
-	doc = frappe.get_doc(
-		{
-			"doctype": "Intel Doc Link",
-			"from_doctype": pair["from_dt"],
-			"from_name": pair["from_name"],
-			"to_doctype": pair["to_dt"],
-			"to_name": pair["to_name"],
-			"transition": transition,
-			"company": pair["company"],
-		}
-	)
-	doc.validate()
-	if frappe.db.exists("Intel Doc Link", {"fingerprint": doc.fingerprint}):
+def _write_link(transition: str, pair, known: set, stats: dict) -> None:
+	fp = fingerprint(pair["from_dt"], pair["from_name"], pair["to_dt"], pair["to_name"])
+	if fp in known:
 		stats["existing"] += 1
 		return
+	known.add(fp)
 	try:
-		doc.insert(ignore_permissions=True)
+		frappe.get_doc(
+			{
+				"doctype": "Intel Doc Link",
+				"from_doctype": pair["from_dt"],
+				"from_name": pair["from_name"],
+				"to_doctype": pair["to_dt"],
+				"to_name": pair["to_name"],
+				"transition": transition,
+				"company": pair["company"],
+			}
+		).insert(ignore_permissions=True)
 		stats["created"] += 1
 	except frappe.UniqueValidationError:
 		stats["existing"] += 1

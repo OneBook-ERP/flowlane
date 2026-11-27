@@ -29,7 +29,7 @@ def _backfill_doctype(doctype: str, since, stats: dict) -> None:
 	if not rows:
 		return
 	present = _present(doctype)
-	versions = _status_versions(doctype)
+	versions = _status_versions(doctype, [r.name for r in rows if r.docstatus in (1, 2)])
 	for row in rows:
 		for event, ts, user, quality in _events_for(row, versions):
 			if (row.name, event) in present:
@@ -47,7 +47,7 @@ def _events_for(row, versions: dict):
 	v = versions.get(row.name, {})
 	if (1,) in v:
 		yield "Submitted", v[(1,)][0], v[(1,)][1], "Exact"
-	elif row.docstatus == 1:
+	else:  # no Version row: Approx (also for cancelled documents, whose submit time is unknown)
 		yield "Submitted", row.modified, row.modified_by, "Approx"
 	if row.docstatus == 2:
 		if (2,) in v:
@@ -66,15 +66,17 @@ def _present(doctype: str) -> set:
 	return {(r.ref_name, r.event) for r in rows}
 
 
-def _status_versions(doctype: str) -> dict:
+def _status_versions(doctype: str, names: list) -> dict:
 	"""{docname: {(1,): (ts, user), (2,): (ts, user)}} from Version rows where docstatus went 0->1 / 1->2 (earliest wins)."""
 	out: dict = {}
-	rows = frappe.db.sql(
-		"""select docname, creation, owner, data from `tabVersion`
-		where ref_doctype = %s and data like %s order by creation asc""",
-		(doctype, '%"docstatus"%'),
-		as_dict=True,
-	)
+	rows = []
+	for i in range(0, len(names), 1000):
+		rows += frappe.db.sql(
+			"""select docname, creation, owner, data from `tabVersion`
+			where ref_doctype = %s and docname in %s and data like %s order by creation asc""",
+			(doctype, tuple(names[i : i + 1000]), '%"docstatus"%'),
+			as_dict=True,
+		)
 	for r in rows:
 		try:
 			changed = json.loads(r.data).get("changed") or []
