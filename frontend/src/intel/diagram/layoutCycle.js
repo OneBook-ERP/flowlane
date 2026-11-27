@@ -157,21 +157,34 @@ function nodeBadges(graph) {
   return byNode
 }
 
-function buildEdges(graph, byId) {
-  const edges = graph.edges.filter((e) => e.from !== e.to && byId[e.from] && byId[e.to])
-  const ports = portOffsets(edges, byId)
-  const total = {}
-  for (const e of edges) total[`${e.from}>${e.to}`] = (total[`${e.from}>${e.to}`] || 0) + 1
-  const seen = {}
-  return edges.map((e) => {
+// Edges sharing (from, to) collapse into one visual edge carrying all ids.
+function mergeParallel(graph, byId) {
+  const groups = new Map()
+  const sorted = [...graph.edges].sort((a, b) => a.id.localeCompare(b.id))
+  for (const e of sorted) {
+    if (e.from === e.to || !byId[e.from] || !byId[e.to]) continue
     const key = `${e.from}>${e.to}`
-    const k = seen[key] || 0
-    seen[key] = k + 1
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(e)
+  }
+  return [...groups.values()].map((list) => ({
+    ...list[0],
+    ids: list.map((e) => e.id),
+    count: list.length,
+    in_variant: list.some((e) => e.in_variant),
+  }))
+}
+
+function buildEdges(graph, byId) {
+  const merged = mergeParallel(graph, byId)
+  const ports = portOffsets(merged, byId)
+  return merged.map((e) => {
     const from = byId[e.from]
     const to = byId[e.to]
-    return isForward(from, to)
-      ? forwardEdge(e, from, to, ports[e.id] || {}, k)
-      : backwardEdge(e, from, to, k, total[key])
+    const geometry = isForward(from, to)
+      ? forwardEdge(e, from, to, ports[e.id] || {}, 0)
+      : backwardEdge(e, from, to, 0, 1)
+    return { ...geometry, ids: e.ids, count: e.count, kind: e.kind, in_variant: e.in_variant }
   })
 }
 

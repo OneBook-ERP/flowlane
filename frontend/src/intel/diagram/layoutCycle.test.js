@@ -37,9 +37,22 @@ describe('layoutCycle', () => {
       expect(e.points).toHaveLength(4)
       expect(e.path).toMatch(/^M .* C /)
     }
-    const dup = graph.edges.filter((e) => e.from !== e.to).filter((e, i, a) => a.some((o, j) => j !== i && o.from === e.from && o.to === e.to))
-    const paths = dup.map((e) => out.edges.find((x) => x.id === e.id).path)
-    expect(new Set(paths).size).toBe(paths.length)
+  })
+
+  it('merges edges with the same from/to into one visual edge', async () => {
+    const out = await layoutCycle(graph)
+    const pairs = graph.edges.filter((e) => e.from !== e.to).map((e) => `${e.from}>${e.to}`)
+    expect(out.edges).toHaveLength(new Set(pairs).size)
+    const two = {
+      ...graph,
+      edges: [
+        { id: 'b', from: 'Purchase Order', to: 'Purchase Receipt', kind: 'x', in_variant: false },
+        { id: 'a', from: 'Purchase Order', to: 'Purchase Receipt', kind: 'y', in_variant: true },
+      ],
+    }
+    const merged = (await layoutCycle(two)).edges
+    expect(merged).toHaveLength(1)
+    expect(merged[0]).toMatchObject({ id: 'a', ids: ['a', 'b'], count: 2, kind: 'y', in_variant: true })
   })
 
   it('lets manual positions win', async () => {
