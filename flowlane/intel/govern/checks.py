@@ -6,9 +6,10 @@ Decisions (see task-5 report):
   has an explicit start connection into it. Same-doctype Return/Amend links are rework loops, not path deviations.
 - Role: Created/Amended -> Create, Submitted -> Submit, Cancelled -> Cancel; lane = the event's recorded lane, else the
   user's Intel User Lane valid at the event time. Administrator/Guest events are ignored (not a business user).
-- Approval: the target state is not in the snapshot (source_ref is clone-unstable and excluded), so it is read from the
-  active Workflow's transition whose condition equals the rule.
-- Re-runs never touch status/justification/review fields; exceptions no longer produced are kept (no duplicate rows).
+- Approval: target state = the rule's frozen `approval_state` (snapshot); older packs lack it, so it falls back to the
+  active Workflow's transition with the same condition and the case gets a note. Unresolvable: rule skipped + note.
+- One exception per document + type + detail (not per case); the row keeps the last case that produced it. Re-runs never
+  touch status/justification/review fields; exceptions the latest run no longer produces are flagged `stale`.
 """
 
 import json
@@ -36,30 +37,59 @@ def run_checks(cycle: str, since: str | None = None, company: str | None = None)
 		filters["company"] = company
 	if since:
 		filters["modified"] = [">=", since]
-	stats = {"cases": 0, "conforming": 0, "exceptions_new": 0, "exceptions_existing": 0, "by_type": {}}
+	stats = {"cases": 0, "conforming": 0, "exceptions_new": 0, "exceptions_existing": 0, "stale": 0, "by_type": {}}
 	snapshots: dict = {}
-	for name in frappe.get_all(CASE, filters=filters, pluck="name", order_by="name asc", limit_page_length=0):
-		case = frappe.get_doc(CASE, name)
-		if case.pack not in snapshots:
-			snapshots[case.pack] = json.loads(frappe.db.get_value("Intel Signed Pack", case.pack, "snapshot") or "{}")
-		_check_case(case, case_ctx(graph, case), snapshots[case.pack], stats)
+	produced: set = set()
+	frappe.local.intel_checks_cache = {}  # workflows and user lanes are read once per run
+	try:
+		names = frappe.get_all(CASE, filters=filters, pluck="name", order_by="name asc", limit_page_length=0)
+		for name in names:
+			case = frappe.get_doc(CASE, name)
+			if case.pack not in snapshots:
+				snapshots[case.pack] = json.loads(frappe.db.get_value("Intel Signed Pack", case.pack, "snapshot") or "{}")
+			_check_case(case, case_ctx(graph, case), snapshots[case.pack], stats, produced)
+		stats["stale"] = _mark_stale(names, produced)
+	finally:
+		frappe.local.intel_checks_cache = None
 	return stats
 
 
-def _check_case(case, ctx, snapshot: dict, stats: dict) -> None:
+def _cached(key: str, load):
+	cache = getattr(frappe.local, "intel_checks_cache", None)
+	if cache is None:
+		return load()
+	if key not in cache:
+		cache[key] = load()
+	return cache[key]
+
+
+def _check_case(case, ctx, snapshot: dict, stats: dict, produced: set) -> None:
 	paths, roles, approvals = check_paths(ctx, snapshot), check_roles(ctx, snapshot), check_approvals(ctx, snapshot)
 	found = paths + roles + approvals
 	for exc in found:
-		created = _upsert_exception(case, exc)
+		fp, created = _upsert_exception(case, exc)
+		produced.add(fp)
 		stats["exceptions_new" if created else "exceptions_existing"] += 1
 		stats["by_type"][exc["exception_type"]] = stats["by_type"].get(exc["exception_type"], 0) + 1
 	case.path_ok, case.roles_ok, case.approvals_ok = (int(not paths), int(not roles), int(not approvals))
 	case.conforms = int(not found)
 	case.deviations = json.dumps([{k: e[k] for k in ("exception_type", "ref_doctype", "ref_name", "actual")} for e in found])
-	case.notes = "\n".join(approval_notes(snapshot)) or None
+	case.notes = "\n".join(dict.fromkeys(approval_notes(snapshot) + ctx.notes)) or None
 	case.save(ignore_permissions=True)
 	stats["cases"] += 1
 	stats["conforming"] += case.conforms
+
+
+def _mark_stale(case_names: list, produced: set) -> int:
+	"""Exceptions of the checked cases that this run did not produce are stale; produced ones are live again."""
+	stale = 0
+	for chunk in [case_names[i : i + 500] for i in range(0, len(case_names), 500)]:
+		for row in frappe.get_all(EXCEPTION, filters={"case": ["in", chunk]}, fields=["name", "fingerprint", "stale"], limit_page_length=0):
+			flag = int(row.fingerprint not in produced)
+			stale += flag
+			if flag != row.stale:
+				frappe.db.set_value(EXCEPTION, row.name, "stale", flag, update_modified=False)
+	return stale
 
 
 # ------------------------------------------------------------------ paths
@@ -111,21 +141,24 @@ def check_roles(case, snapshot: dict) -> list[dict]:
 		lane = ev.lane or _lane_at(lanes, ev.user, ev.company or case.company, ev.ts)
 		if lane in allowed[(ev.ref_doctype, action)]:
 			continue
-		grouped.setdefault((ev.ref_doctype, ev.ref_name, ev.user, lane), []).append((action, ev.ts, allowed[(ev.ref_doctype, action)]))
+		grouped.setdefault((ev.ref_doctype, ev.ref_name, ev.user, lane, action), []).append((ev.ts, allowed[(ev.ref_doctype, action)]))
 	return [_role_exc(case, key, rows) for key, rows in sorted(grouped.items(), key=lambda kv: str(kv[0]))]
 
 
 def _role_exc(case, key, rows) -> dict:
-	doctype, name, user, lane = key
-	acts = sorted({a for a, _, _ in rows})
-	expected = "; ".join(f"{a}: {', '.join(sorted(next(l for x, _, l in rows if x == a)))}" for a in acts)
+	doctype, name, user, lane, action = key
+	expected = f"{action}: {', '.join(sorted(rows[0][1]))}"
 	who = f"{user} ({lane})" if lane else f"{user} (no lane: unmapped user)"
-	exc = _exc(case, "Role", doctype, name, f"{', '.join(acts)} by {user}", expected, f"{who} did {', '.join(acts)} on {doctype} {name}", key=user)
-	exc.update(user=user, lane=lane, ts=min(ts for _, ts, _ in rows))
+	exc = _exc(case, "Role", doctype, name, f"{action} by {user}", expected, f"{who} did {action} on {doctype} {name}", key=user)
+	exc.update(user=user, lane=lane, ts=min(ts for ts, _ in rows))
 	return exc
 
 
 def _user_lanes() -> list:
+	return _cached("lanes", _load_user_lanes)
+
+
+def _load_user_lanes() -> list:
 	return frappe.get_all("Intel User Lane", fields=["user", "lane", "company", "valid_from"], limit_page_length=0)
 
 
@@ -147,16 +180,26 @@ def check_approvals(case, snapshot: dict) -> list[dict]:
 	out = []
 	for rule in _checkable_rules(snapshot):
 		doctype = steps.get(rule["step_id"])
-		state = _approval_state(doctype, rule)
 		names = [n for d, n in case.docs if d == doctype]
-		if not (doctype and state and names):
+		if not (doctype and names):
 			continue
+		state = _approval_state(doctype, rule)
+		if not state:
+			_note(case, f"approval not checked: no approval state found for '{rule.get('plain_text')}'")
+			continue
+		if not rule.get("approval_state"):
+			_note(case, "approval state read from current workflow")
 		for name, value in _values(doctype, names, rule["rule_field"]).items():
 			if _meets(value, rule):
 				exc = _approval_exc(case, doctype, name, state, rule, lanes)
 				if exc:
 					out.append(exc)
 	return out
+
+
+def _note(case, text: str) -> None:
+	if text not in case.notes:
+		case.notes.append(text)
 
 
 def approval_notes(snapshot: dict) -> list[str]:
@@ -175,10 +218,12 @@ def _checkable_rules(snapshot: dict) -> list:
 
 
 def _approval_state(doctype: str | None, rule: dict) -> str | None:
-	"""next_state of the Workflow transition carrying this rule's condition (document: not stored in the snapshot)."""
+	"""The frozen state of the signed rule; else (old packs) the current Workflow transition carrying the same condition."""
+	if rule.get("approval_state"):
+		return rule["approval_state"]
 	if not doctype:
 		return None
-	for workflow in site_config.workflows_for(doctype):
+	for workflow in _cached(f"wf:{doctype}", lambda: site_config.workflows_for(doctype)):
 		for t in workflow["transitions"]:
 			p = t["parsed"] or {}
 			if (p.get("field"), p.get("op"), str(p.get("value"))) == (rule["rule_field"], rule["rule_op"], str(rule["rule_value"])):
@@ -217,7 +262,8 @@ def _approval_exc(case, doctype: str, name: str, state: str, rule: dict, lanes: 
 	else:
 		actual = f"'{state}' set by lane {rule['approving_lane']} only after submit"
 	expected = f"{rule['rule_field']} {rule['rule_op']} {rule['rule_value']}: '{state}' by lane {rule['approving_lane']} before submit"
-	exc = _exc(case, "Approval", doctype, name, f"-> {state}", expected, actual, key=f"{rule['rule_field']}{rule['rule_op']}{rule['rule_value']}")
+	detail = f"{rule['rule_field']} {rule['rule_op']} {rule['rule_value']}"
+	exc = _exc(case, "Approval", doctype, name, f"-> {state} ({detail})", expected, actual, key=detail)
 	exc["ts"] = cutoff
 	sub = next((e for e in events if e.event == "Submitted"), None)
 	if sub:
@@ -259,20 +305,18 @@ def _exc(case, kind: str, ref_doctype: str, ref_name: str, transition: str, expe
 	}
 
 
-def _upsert_exception(case, exc: dict) -> bool:
-	"""Insert, or refresh the descriptive fields of, the exception with this fingerprint. True when inserted."""
-	fp = fingerprint(case.name, exc["exception_type"], exc["ref_doctype"], exc["ref_name"], exc["transition"] or exc["expected"])  # as the doctype's validate()
+def _upsert_exception(case, exc: dict) -> tuple[str, bool]:
+	"""Insert, or refresh the descriptive fields of, the exception with this fingerprint. Returns (fingerprint, inserted)."""
+	fp = fingerprint(exc["exception_type"], exc["ref_doctype"], exc["ref_name"], exc["transition"] or exc["expected"])  # as the doctype's validate()
 	fields = {k: exc[k] for k in ("transition", "expected", "actual", "user", "lane", "ts")}
+	fields.update(case=case.name, pack=case.pack, company=case.company, stale=0)  # the row follows the latest case that saw it
 	name = frappe.db.get_value(EXCEPTION, {"fingerprint": fp})
 	if name:
 		frappe.db.set_value(EXCEPTION, name, fields, update_modified=False)  # never status/justification/reviewed_*
-		return False
+		return fp, False
 	frappe.get_doc(
 		{
 			"doctype": EXCEPTION,
-			"pack": case.pack,
-			"company": case.company,
-			"case": case.name,
 			"exception_type": exc["exception_type"],
 			"ref_doctype": exc["ref_doctype"],
 			"ref_name": exc["ref_name"],
@@ -281,4 +325,4 @@ def _upsert_exception(case, exc: dict) -> bool:
 			**fields,
 		}
 	).insert(ignore_permissions=True)
-	return True
+	return fp, True

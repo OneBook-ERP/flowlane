@@ -408,6 +408,11 @@ def _design(company: str, variants: list[str], start, commit: bool) -> dict:
 		pack_module.act(pack, scope, "Approve", "Demo data: approved by Administrator")
 	# Demo-only: back-date the signature to the start of the generated window so governance can be run over the history.
 	frappe.db.set_value(pack_doctype, pack, "effective_from", datetime.combine(getdate(start), datetime.min.time()), update_modified=False)
+	# Keep the packs ordered: any earlier version of this scope must predate the back-dated one (it was signed "before" it).
+	before = datetime.combine(add_days(getdate(start), -1), datetime.min.time())
+	for other in frappe.get_all(pack_doctype, filters={"cycle": CYCLE, "company": company, "status": ["in", ["Signed", "Superseded"]], "name": ["!=", pack]}, fields=["name", "effective_from"]):
+		if other.effective_from and other.effective_from >= datetime.combine(getdate(start), datetime.min.time()):
+			frappe.db.set_value(pack_doctype, other.name, "effective_from", before, update_modified=False)
 	_commit(commit)
 	version = frappe.db.get_value(pack_doctype, pack, "version")
 	return {"map": m, "pack": pack, "version": version, "variants": variants, "scopes": scopes}

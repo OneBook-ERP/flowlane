@@ -146,3 +146,60 @@ class TestCases(CaseTestCase):
 		cases.build_cases("P2P", company=TEST_COMPANY)
 		again = cases.build_cases("P2P", company=TEST_COMPANY)
 		self.assertEqual((again["created"], again["updated"]), (0, 1))
+
+
+class TestCaseWalk(CaseTestCase):
+	def test_shared_payment_does_not_pull_other_chain_into_case(self):
+		one = self.chain()
+		two = self.chain()
+		frappe.get_doc({"doctype": "Intel Doc Link", "from_doctype": PI, "from_name": two["pi"], "to_doctype": PE, "to_name": one["pe"], "company": TEST_COMPANY}).insert(ignore_permissions=True)
+		graph = cases.Graph("P2P")
+		docs = graph.component((PO, one["po"]))
+		self.assertIn((PE, one["pe"]), docs)
+		self.assertNotIn((PI, two["pi"]), docs)
+		self.assertNotIn((PR, two["pr"]), docs)
+		self.assertIn((PE, one["pe"]), graph.component((PO, two["po"])))
+
+	def test_cancelled_and_amended_direct_po_amendment_is_still_new(self):
+		first = self.chain(stages=("po",))
+		second = self.chain(stages=("po",))
+		frappe.db.set_value("Purchase Order", first["po"], "docstatus", 2, update_modified=False)
+		frappe.db.set_value("Purchase Order", second["po"], "amended_from", first["po"])
+		mine_links(self.since)
+		graph = cases.Graph("P2P")
+		used = graph.used(graph.component((PO, second["po"])))
+		self.assertIn((cases.NEW, PO, "Manual", "", second["po"]), used)
+		self.assertFalse([u for u in used if u[0] == cases.NEW and u[4] == first["po"]])  # cancelled: no verdict
+
+	def test_since_does_not_make_orphans_of_anchor_chains(self):
+		chain = self.chain(stages=("mr", "po"))
+		frappe.db.set_value("Purchase Order", chain["po"], "modified", "2020-01-01 00:00:00", update_modified=False)
+		self.make_pack()
+		stats = cases.build_cases("P2P", since=self.since, company=TEST_COMPANY)
+		self.assertEqual(stats["orphans"], 0)
+		self.assertFalse(frappe.db.exists("Intel Case", {"anchor_doctype": MR, "anchor_name": chain["mr"]}))
+
+	def test_pack_in_force_respects_successor_order(self):
+		v1 = self.make_pack(effective=add_to_date(now_datetime(), hours=-3), status="Superseded")
+		v2 = self.make_pack(effective=add_to_date(now_datetime(), hours=-1))
+		frappe.db.set_value("Intel Signed Pack", v2, "previous_pack", v1)
+		now = now_datetime()
+		self.assertEqual(cases.pack_in_force("P2P", TEST_COMPANY, add_to_date(now, hours=-4)), None)
+		self.assertEqual(cases.pack_in_force("P2P", TEST_COMPANY, add_to_date(now, hours=-2)), v1)
+		self.assertEqual(cases.pack_in_force("P2P", TEST_COMPANY, now), v2)
+		frappe.db.set_value("Intel Signed Pack", v1, "effective_from", add_to_date(now, minutes=-30))  # mis-ordered v1
+		self.assertEqual(cases.pack_in_force("P2P", TEST_COMPANY, now), v2)
+
+
+class TestDirectOnlyLinks(CaseTestCase):
+	def test_po_pi_link_only_for_rows_not_billed_through_receipt(self):
+		chain = self.chain(stages=("mr", "po", "pr", "pi"))
+		pairs = lambda: frappe.db.exists("Intel Doc Link", {"from_name": chain["po"], "to_name": chain["pi"]})  # noqa: E731
+		self.assertFalse(pairs())
+		frappe.db.set_value("Purchase Invoice Item", {"parent": chain["pi"]}, "purchase_receipt", None)
+		mine_links(self.since)
+		self.assertTrue(pairs())
+		frappe.db.set_value("Purchase Invoice Item", {"parent": chain["pi"]}, "purchase_receipt", chain["pr"])
+		stats = mine_links(self.since)
+		self.assertFalse(pairs())
+		self.assertGreaterEqual(stats["stale"], 1)

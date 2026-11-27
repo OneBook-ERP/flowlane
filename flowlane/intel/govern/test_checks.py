@@ -1,9 +1,11 @@
+import json
 from unittest.mock import patch
 
 import frappe
 from frappe.utils import add_to_date, now_datetime
 
 from flowlane.intel.govern import checks
+from flowlane.intel.design.testing import TEST_COMPANY
 from flowlane.intel.govern.test_cases import (
 	MR, OTHER, PI, PO, USER, CaseTestCase, approval_rule, conn, snapshot,
 )
@@ -53,7 +55,7 @@ class TestChecks(CaseTestCase):
 		self.make_pack()
 		self.build()
 		roles = self.exceptions("Role")
-		self.assertEqual([e.ref_name for e in roles], [chain["po"]])
+		self.assertEqual({e.ref_name for e in roles}, {chain["po"]})
 		self.assertIn("Stock", roles[0].actual)
 
 	def test_user_lane_row_resolves_event_without_lane(self):
@@ -131,3 +133,52 @@ class TestChecks(CaseTestCase):
 		self.assertEqual(len(rows), 1)
 		self.assertEqual((rows[0].status, rows[0].justification), ("Justified", "Vendor emergency"))
 		self.assertEqual(frappe.db.get_value("Intel Exception", name, "reviewed_by"), "Administrator")
+
+	def test_frozen_approval_state_used_without_workflow(self):
+		self._approval_case(approve=[("Purchase", -10)])
+		rule = {**approval_rule(), "approval_state": "Approved"}
+		self.make_pack(snapshot(rules=[rule]))
+		with patch.object(checks.site_config, "workflows_for", side_effect=AssertionError("workflow must not be read")):
+			self.build()
+		self.assertFalse(self.exceptions("Approval"))
+
+	def test_fallback_to_current_workflow_adds_note(self):
+		chain = self._approval_case(approve=[("Purchase", -10)])
+		self._run([approval_rule()])
+		self.assertIn("approval state read from current workflow", self.case_of(chain).notes)
+
+	def test_unresolvable_approval_state_notes_not_checked(self):
+		chain = self._approval_case(approve=[])
+		self.make_pack(snapshot(rules=[approval_rule()]))
+		with patch.object(checks, "_approval_state", return_value=None):
+			self.build()
+		case = self.case_of(chain)
+		self.assertIn("approval not checked", case.notes)
+		self.assertTrue(case.approvals_ok)
+		self.assertFalse(self.exceptions("Approval"))
+
+	def test_exception_not_produced_any_more_is_stale_then_live_again(self):
+		chain = self.chain(stages=("mr", "po", "pi"))
+		pack = self.make_pack()
+		self.build()
+		name = self.exceptions("Path")[0].name
+		frappe.flags.intel_pack_write = True
+		frappe.db.set_value("Intel Signed Pack", pack, "snapshot", json.dumps(snapshot([conn(PO, PI)])))
+		self.build()
+		self.assertEqual(frappe.db.get_value("Intel Exception", name, "stale"), 1)
+		frappe.db.set_value("Intel Signed Pack", pack, "snapshot", json.dumps(snapshot()))
+		self.build()
+		self.assertEqual(frappe.db.get_value("Intel Exception", name, "stale"), 0)
+		self.assertEqual(len(self.exceptions("Path")), 1)
+		self.assertEqual(self.case_of(chain).conforms, 0)
+
+	def test_same_document_exception_not_duplicated_across_cases(self):
+		one = self.chain(stages=("mr", "po"))
+		two = self.chain(stages=("mr", "po"))
+		frappe.get_doc({"doctype": "Intel Doc Link", "from_doctype": PO, "from_name": two["po"], "to_doctype": PO, "to_name": one["po"], "company": TEST_COMPANY}).insert(ignore_permissions=True)
+		self.event(MR, one["mr"], "Created", USER, "Stock")
+		self.event(PO, one["po"], "Created", USER, "Stock")  # violation on one["po"]
+		self.make_pack()
+		self.build()
+		self.build()
+		self.assertEqual(len(self.exceptions("Role")), 1)

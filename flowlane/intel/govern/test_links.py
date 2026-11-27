@@ -33,7 +33,7 @@ class TestLinks(IntegrationTestCase):
 		mine_links(self.since)
 		pairs = self._link_pairs()
 		c = self.chain
-		for a, b in (("mr", "po"), ("po", "pr"), ("po", "pi"), ("pr", "pi"), ("pi", "pe")):
+		for a, b in (("mr", "po"), ("po", "pr"), ("pr", "pi"), ("pi", "pe")):
 			link = pairs.get((c[a], c[b]))
 			self.assertIsNotNone(link, f"{a}->{b} not mined")
 			self.assertEqual((link.from_doctype, link.to_doctype), (DOCTYPES[a], DOCTYPES[b]))
@@ -43,7 +43,7 @@ class TestLinks(IntegrationTestCase):
 
 	def test_mining_idempotent(self):
 		first = mine_links(self.since)
-		self.assertGreaterEqual(first["created"], 5)
+		self.assertGreaterEqual(first["created"], 4)
 		before = frappe.db.count("Intel Doc Link")
 		second = mine_links(self.since)
 		self.assertEqual(second["created"], 0)

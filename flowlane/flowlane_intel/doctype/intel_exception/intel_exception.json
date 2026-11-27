@@ -31,6 +31,7 @@
   "justification",
   "reviewed_by",
   "reviewed_on",
+  "stale",
   "fingerprint"
  ],
  "fields": [
@@ -131,6 +132,14 @@
    "fieldname": "reviewed_on",
    "fieldtype": "Datetime",
    "label": "Reviewed On"
+  },
+  {
+   "fieldname": "stale",
+   "fieldtype": "Check",
+   "label": "Stale",
+   "default": "0",
+   "read_only": 1,
+   "description": "Not produced by the latest conformance run"
   },
   {
    "fieldname": "fingerprint",

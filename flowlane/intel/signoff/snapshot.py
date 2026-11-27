@@ -91,15 +91,27 @@ def _transition_kinds(names: set) -> dict:
 
 
 def _rules(map: str, step_ids: dict) -> list[dict]:
-	fields = ["map_step", "rule_type", "plain_text", "source", "machine_checkable", "rule_field", "rule_op", "rule_value", "approving_lane"]
+	fields = ["map_step", "rule_type", "plain_text", "source", "machine_checkable", "rule_field", "rule_op", "rule_value", "approving_lane", "source_ref"]
 	rows = frappe.get_all("Intel Rule", filters={"process_map": map}, fields=fields)
 	return [_rule(r, step_ids) for r in rows]
 
 
 def _rule(row, step_ids: dict) -> dict:
-	out = dict(row)  # source_ref is a DB name that differs per clone: deliberately excluded
+	out = dict(row)
+	ref = out.pop("source_ref", None)  # a DB name that differs per clone: never hashed itself
 	out["step_id"] = step_ids.get(out.pop("map_step"))
+	state = _approval_state(out, ref)
+	if state:  # freeze the approving transition's target state so later workflow edits cannot move the goalposts
+		out["approval_state"] = state
 	return out
+
+
+def _approval_state(rule: dict, ref: str | None) -> str | None:
+	"""source_ref of a Workflow rule reads `<workflow>: <state> -> <action> -> <next_state>`."""
+	if rule.get("rule_type") != "Approval" or rule.get("source") != "Workflow" or not ref:
+		return None
+	parts = [p.strip() for p in ref.split(" -> ")]
+	return parts[-1] if len(parts) == 3 and parts[-1] else None
 
 
 def _roles(map: str) -> list[dict]:

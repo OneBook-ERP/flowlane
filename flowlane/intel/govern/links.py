@@ -8,6 +8,12 @@ from flowlane.intel.govern.keys import fingerprint
 
 _IDENT = re.compile(r"^[A-Za-z0-9_]+$")
 LINK_KINDS = ("Mapper", "Payment Reference", "Return", "Amend")
+# Direct-link filters: ERPNext copies the PO/SO reference onto the invoice rows of a receipt/delivery, so a PO->PI (SO->SI)
+# link only counts for rows that were NOT billed through the intermediate document.
+DIRECT_ONLY = {
+	("Purchase Order", "Purchase Invoice"): "purchase_receipt",
+	("Sales Order", "Sales Invoice"): "delivery_note",
+}
 _FIELDS = ["name", "from_doctype", "to_doctype", "kind", "link_child_doctype", "link_field", "condition_text"]
 
 
@@ -24,7 +30,21 @@ def mine_links(since: str | None = None) -> dict:
 			for pair in _pairs(tr, since):
 				stats["scanned"] += 1
 				_write_link(stored.name, pair, known, stats)
+		if (from_dt, to_dt) in DIRECT_ONLY:
+			stats["stale"] = stats.get("stale", 0) + _drop_stale(from_dt, to_dt, group)
 	return stats
+
+
+def _drop_stale(from_dt: str, to_dt: str, group: list) -> int:
+	"""Delete links of a direct-only pair that no longer qualify (full scan: staleness is not limited by `since`)."""
+	keep = {(p["from_name"], p["to_name"]) for tr in group for p in _pairs(tr, None)}
+	rows = frappe.get_all(
+		"Intel Doc Link", filters={"from_doctype": from_dt, "to_doctype": to_dt}, fields=["name", "from_name", "to_name"], limit_page_length=0
+	)
+	stale = [r.name for r in rows if (r.from_name, r.to_name) not in keep]
+	if stale:  # plain delete: mined rows have no dependants, and per-row delete_doc would queue a job each
+		frappe.db.delete("Intel Doc Link", {"name": ["in", stale]})
+	return len(stale)
 
 
 def _groups() -> dict:
@@ -77,6 +97,9 @@ def _pairs(tr, since):
 			return []
 		conds.append(f"c.`{dt_field}` = %(from_dt)s")
 		values["from_dt"] = tr.from_doctype
+	direct = DIRECT_ONLY.get((tr.from_doctype, to_dt))
+	if direct and is_child and frappe.get_meta(child).has_field(direct):
+		conds.append(f"ifnull(c.`{direct}`, '') = ''")
 	if since:
 		conds.append("p.modified >= %(since)s")
 		values["since"] = since

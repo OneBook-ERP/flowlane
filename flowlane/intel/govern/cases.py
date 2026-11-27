@@ -1,8 +1,6 @@
 """Case builder: one Intel Case per anchor document (plus orphan member documents), measured against the pack in force.
 
-A case is the set of cycle-member documents reachable from its anchor over Intel Doc Links (both directions). The walk
-does not continue *through* another anchor-type document, so one MR feeding two POs gives two cases that share the MR
-instead of merging into one. Cases are keyed by (cycle, anchor_doctype, anchor_name); re-runs update in place.
+A case is the set of cycle-member documents reachable from its anchor over Intel Doc Links (both directions). See Graph.component for the walk boundaries. Cases are keyed by (cycle, anchor_doctype, anchor_name); re-runs update in place.
 """
 
 from dataclasses import dataclass, field
@@ -15,6 +13,7 @@ NEW = "__new__"
 CASE = "Intel Case"
 PACK = "Intel Signed Pack"
 IN_FORCE = ("Signed", "Superseded")
+REWORK_KINDS = ("Return", "Amend")
 
 
 @dataclass
@@ -54,13 +53,16 @@ class Graph:
 			limit_page_length=0,
 		)
 		self.adj: dict = {}
+		self.back: dict = {}
 		for r in rows:
 			a, b = (r.from_doctype, r.from_name), (r.to_doctype, r.to_name)
 			kind = self.kinds.get(r.transition)
 			self.out.setdefault(a, []).append((b, kind))
+			self.back.setdefault(b, []).append(a)
 			self.adj.setdefault(a, set()).add(b)
 			self.adj.setdefault(b, set()).add(a)
-			self.inbound.add(b)
+			if kind not in REWORK_KINDS:  # a document amended from / returning another one was still born somewhere else
+				self.inbound.add(b)
 
 	def _cancelled(self) -> set:
 		"""Cancelled documents: the miner skips their links, so a missing inbound link proves nothing about them."""
@@ -69,34 +71,45 @@ class Graph:
 			out.update((doctype, n) for n in frappe.get_all(doctype, filters={"docstatus": 2}, pluck="name", limit_page_length=0))
 		return out
 
+	def _enterable(self, node: tuple, start: tuple) -> bool:
+		return node[0] != self.anchor_doctype or node == start
+
 	def component(self, start: tuple) -> list:
-		"""Docs reachable from `start`; other anchor-type documents are not entered (see module docstring)."""
+		"""The start document, its ancestors (sources, transitively) and its descendants (targets, transitively).
+
+		Ancestors are never expanded downstream and descendants never upstream, so a shared document (one payment
+		for two invoices, one MR feeding two POs) does not pull another chain into the case; other anchor-type
+		documents are never entered.
+		"""
+		seen = {start}
+		for step in (lambda n: self.back.get(n, ()), lambda n: (t for t, _ in self.out.get(n, ()))):
+			queue = [start]
+			while queue:
+				node = queue.pop()
+				for nxt in step(node):
+					if nxt not in seen and self._enterable(nxt, start):
+						seen.add(nxt)
+						queue.append(nxt)
+		return sorted(seen)
+
+	def touches_anchor(self, start: tuple) -> bool:
+		"""Undirected: is any anchor-type document connected to `start`?"""
 		seen, queue = {start}, [start]
 		while queue:
 			node = queue.pop()
+			if node[0] == self.anchor_doctype:
+				return True
 			for nxt in self.adj.get(node, ()):
-				if nxt in seen or (nxt[0] == self.anchor_doctype and start[0] == self.anchor_doctype):
-					continue
-				seen.add(nxt)
-				queue.append(nxt)
-		return sorted(seen)
+				if nxt not in seen:
+					seen.add(nxt)
+					queue.append(nxt)
+		return False
 
 	def used(self, docs: list) -> list:
 		inside = set(docs)
-		used = [
-			(a[0], b[0], kind, a[1], b[1])
-			for a in docs
-			for (b, kind) in self.out.get(a, ())
-			if b in inside and not self._shadowed(a, b, kind)
-		]
+		used = [(a[0], b[0], kind, a[1], b[1]) for a in docs for (b, kind) in self.out.get(a, ()) if b in inside]
 		used += [(NEW, d[0], "Manual", "", d[1]) for d in docs if d not in self.inbound and d not in self.cancelled]
 		return sorted(used)
-
-	def _shadowed(self, a: tuple, c: tuple, kind: str) -> bool:
-		"""A Mapper link a->c that is implied by a->b->c (ERPNext copies the PO reference onto the PI of a receipt)."""
-		if kind != "Mapper":
-			return False
-		return any(b != c and k == "Mapper" and any(t == c and k2 == "Mapper" for t, k2 in self.out.get(b, ())) for b, k in self.out.get(a, ()))
 
 
 def build_cases(cycle: str, since: str | None = None, company: str | None = None) -> dict:
@@ -135,7 +148,7 @@ def _orphan_cases(graph: Graph, since, covered: set, company=None):
 	for doctype in sorted(graph.members - {graph.anchor_doctype}):
 		for row in _doc_rows(doctype, since, company):
 			start = (doctype, row.name)
-			if start in covered:
+			if start in covered or graph.touches_anchor(start):  # (with `since`, anchors outside the window are not covered)
 				continue
 			docs = graph.component(start)
 			covered.update(docs)
@@ -146,17 +159,19 @@ def _orphan_cases(graph: Graph, since, covered: set, company=None):
 
 
 def pack_in_force(cycle: str, company: str | None, at) -> str | None:
-	"""Latest Signed/Superseded pack for (cycle, company) with effective_from <= `at`."""
+	"""Pack with the greatest effective_from <= `at` among Signed/Superseded, unless its successor was already effective."""
 	if not company:
 		return None
-	rows = frappe.get_all(
+	packs = frappe.get_all(
 		PACK,
 		filters={"cycle": cycle, "company": company, "status": ["in", IN_FORCE], "effective_from": ["<=", at]},
-		pluck="name",
+		fields=["name", "previous_pack", "effective_from"],
 		order_by="effective_from desc, creation desc",
-		limit=1,
+		limit_page_length=0,
 	)
-	return rows[0] if rows else None
+	replaced = {p.previous_pack for p in packs if p.previous_pack}
+	live = [p for p in packs if p.name not in replaced]
+	return live[0].name if live else None
 
 
 def _upsert(cycle: str, ctx: CaseCtx, stats: dict) -> None:
