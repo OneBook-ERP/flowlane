@@ -1,0 +1,77 @@
+<script setup>
+// Side panel for a clicked document node: lane + roles, customisation markers,
+// and workflow transitions.
+import { computed } from 'vue'
+
+const props = defineProps({ node: { type: Object, required: true } })
+defineEmits(['close'])
+
+const MARKER_LABELS = {
+  custom_fields: 'Custom fields',
+  property_setters: 'Property setters',
+  server_scripts: 'Server scripts',
+  client_scripts: 'Client scripts',
+  print_formats: 'Print formats',
+}
+
+const markerRows = computed(() => {
+  const m = props.node.markers || {}
+  const rows = Object.entries(MARKER_LABELS)
+    .filter(([key]) => m[key] > 0)
+    .map(([key, label]) => ({ label, value: m[key] }))
+  if (m.doc_events?.length) rows.push({ label: 'Doc events', value: m.doc_events.join(', ') })
+  return rows
+})
+const isReal = computed(() => props.node.id !== '__new__')
+</script>
+
+<template>
+  <aside class="flex h-full flex-col gap-4 overflow-y-auto border-l border-gray-200 bg-white p-4 text-sm">
+    <div class="flex items-start justify-between gap-2">
+      <h2 class="text-base font-semibold text-gray-900">{{ node.label }}</h2>
+      <button class="text-gray-400 hover:text-gray-700" aria-label="Close" @click="$emit('close')">✕</button>
+    </div>
+
+    <section>
+      <div class="text-xs font-semibold uppercase tracking-wide text-gray-500">Lane</div>
+      <div class="mt-1 text-gray-800">{{ node.lane }}</div>
+      <div v-if="node.roles?.length" class="mt-2 flex flex-wrap gap-1">
+        <span v-for="r in node.roles" :key="r" class="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-700">{{ r }}</span>
+      </div>
+      <div v-else class="mt-1 text-xs text-gray-500">Lane from {{ node.lane_source }}</div>
+    </section>
+
+    <section>
+      <div class="text-xs font-semibold uppercase tracking-wide text-gray-500">Customisations</div>
+      <dl v-if="markerRows.length" class="mt-1 space-y-1">
+        <div v-for="row in markerRows" :key="row.label" class="flex justify-between gap-3">
+          <dt class="text-gray-600">{{ row.label }}</dt>
+          <dd class="text-right font-medium text-gray-900">{{ row.value }}</dd>
+        </div>
+      </dl>
+      <div v-else class="mt-1 text-gray-500">Standard, nothing customised.</div>
+    </section>
+
+    <section v-if="node.workflow">
+      <div class="text-xs font-semibold uppercase tracking-wide text-gray-500">Workflow: {{ node.workflow.name }}</div>
+      <ul class="mt-2 space-y-2">
+        <li v-for="(t, i) in node.workflow.transitions" :key="i" class="rounded-lg border border-gray-200 p-2">
+          <div class="text-gray-900">{{ t.state }} → {{ t.next_state }}</div>
+          <div class="text-xs text-gray-500">{{ t.action }} · {{ t.allowed }}</div>
+          <div v-if="t.condition" class="mt-1 text-xs">
+            <span class="text-gray-700">{{ t.plain || t.condition }}</span>
+            <span v-if="!t.machine_checkable" class="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">not machine-checkable</span>
+          </div>
+        </li>
+      </ul>
+    </section>
+
+    <router-link
+      v-if="isReal"
+      :to="{ name: 'IntelDoctype', params: { doctype: node.id } }"
+      class="mt-auto rounded-lg border border-gray-300 px-3 py-2 text-center font-medium text-gray-800 hover:bg-gray-50"
+    >
+      View lifecycle →
+    </router-link>
+  </aside>
+</template>

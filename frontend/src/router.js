@@ -23,6 +23,23 @@ const routes = [
     component: () => import('@/pages/MapEditor.vue'),
     props: true,
   },
+  {
+    path: '/intel',
+    name: 'IntelHome',
+    component: () => import('@/intel/pages/IntelHome.vue'),
+  },
+  {
+    path: '/intel/cycle/:cycle',
+    name: 'IntelCycle',
+    component: () => import('@/intel/pages/CycleExplorer.vue'),
+    props: true,
+  },
+  {
+    path: '/intel/doctype/:doctype',
+    name: 'IntelDoctype',
+    component: () => import('@/intel/pages/DoctypeLifecycle.vue'),
+    props: true,
+  },
 ]
 
 export const router = createRouter({
