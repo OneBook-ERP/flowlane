@@ -54,6 +54,7 @@ class Graph:
 		)
 		self.adj: dict = {}
 		self.back: dict = {}
+		self.back_rework: dict = {}
 		for r in rows:
 			a, b = (r.from_doctype, r.from_name), (r.to_doctype, r.to_name)
 			kind = self.kinds.get(r.transition)
@@ -61,6 +62,8 @@ class Graph:
 			self.back.setdefault(b, []).append(a)
 			self.adj.setdefault(a, set()).add(b)
 			self.adj.setdefault(b, set()).add(a)
+			if kind in REWORK_KINDS:
+				self.back_rework.setdefault(b, []).append(a)
 			if kind not in REWORK_KINDS:  # a document amended from / returning another one was still born somewhere else
 				self.inbound.add(b)
 
@@ -77,12 +80,14 @@ class Graph:
 	def component(self, start: tuple) -> list:
 		"""The start document, its ancestors (sources, transitively) and its descendants (targets, transitively).
 
+		Amend/Return links are followed back to the original (a cancelled original still belongs to its case).
 		Ancestors are never expanded downstream and descendants never upstream, so a shared document (one payment
 		for two invoices, one MR feeding two POs) does not pull another chain into the case; other anchor-type
 		documents are never entered.
 		"""
 		seen = {start}
-		for step in (lambda n: self.back.get(n, ()), lambda n: (t for t, _ in self.out.get(n, ()))):
+		forward = lambda n: [t for t, _ in self.out.get(n, ())] + self.back_rework.get(n, [])  # noqa: E731  (+ the original of an amendment/return)
+		for step in (lambda n: self.back.get(n, ()), forward):
 			queue = [start]
 			while queue:
 				node = queue.pop()

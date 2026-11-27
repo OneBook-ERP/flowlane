@@ -156,19 +156,20 @@ def lane_slices(snap: dict) -> dict[str, dict]:
 	Rules/gaps with no step and all scope items form the pseudo-lane "Overall" (always present, always re-signs).
 	"""
 	lane_of = {s["step_id"]: s["lane"] for s in snap["steps"]}
+	rules = [{k: v for k, v in r.items() if k != "approval_state"} for r in snap["rules"]]  # frozen state is in content_hash, not lane hashes
 	lanes = {s["lane"] for s in snap["steps"]} | {r["lane"] for r in snap["roles"] if r["lane"]}
 	out = {
 		lane: {
 			"steps": [s for s in snap["steps"] if s["lane"] == lane],
 			"connections": [c for c in snap["connections"] if lane_of.get(c["from"]) == lane],
-			"rules": [r for r in snap["rules"] if lane_of.get(r["step_id"]) == lane],
+			"rules": [r for r in rules if lane_of.get(r["step_id"]) == lane],
 			"gaps": [g for g in snap["gaps"] if lane_of.get(g["step_id"]) == lane],
 			"roles": [r for r in snap["roles"] if r["lane"] == lane],
 		}
 		for lane in sorted(lanes - {OVERALL}, key=str)
 	}
 	out[OVERALL] = {
-		"rules": [r for r in snap["rules"] if r["step_id"] is None],
+		"rules": [r for r in rules if r["step_id"] is None],
 		"gaps": [g for g in snap["gaps"] if g["step_id"] is None],
 		"scope": snap["scope"],
 	}

@@ -203,3 +203,31 @@ class TestDirectOnlyLinks(CaseTestCase):
 		stats = mine_links(self.since)
 		self.assertFalse(pairs())
 		self.assertGreaterEqual(stats["stale"], 1)
+
+
+class TestAmendedOriginal(CaseTestCase):
+	def test_wrong_lane_cancel_on_cancelled_original_is_role_exception(self):
+		from flowlane.intel.govern import checks
+
+		current = self.chain(stages=("mr", "po", "pr", "pi"))
+		old = self.chain(stages=("mr", "po", "pi"))
+		frappe.db.delete("Intel Doc Link", {"to_name": old["pi"]})  # the original hangs on the case only through its amendment
+		transition = frappe.db.get_value("Intel Transition", {"from_doctype": PI, "to_doctype": PI, "kind": "Amend"})
+		frappe.get_doc({"doctype": "Intel Doc Link", "from_doctype": PI, "from_name": old["pi"], "to_doctype": PI, "to_name": current["pi"], "transition": transition, "company": TEST_COMPANY}).insert(ignore_permissions=True)
+		frappe.db.delete("Intel Doc Link", {"from_name": old["po"]})
+		self.event(PI, old["pi"], "Cancelled", USER, "Stock")  # Accounts-only action
+		self.make_pack()
+		self.build()
+		roles = [e for e in self.exceptions("Role") if e.ref_name == old["pi"]]
+		self.assertEqual(len(roles), 1)
+		self.assertIn(old["pi"], [d[1] for d in cases.Graph("P2P").component((PO, current["po"]))])
+
+
+class TestLaneHashIgnoresApprovalState(CaseTestCase):
+	def test_approval_state_not_in_lane_hashes(self):
+		from flowlane.intel.signoff.snapshot import content_hash, lane_hashes
+
+		a = {**snapshot(rules=[approval_rule()]), "gaps": [], "scope": []}
+		b = {**snapshot(rules=[{**approval_rule(), "approval_state": "Approved"}]), "gaps": [], "scope": []}
+		self.assertEqual(lane_hashes(a), lane_hashes(b))
+		self.assertNotEqual(content_hash(a), content_hash(b))
