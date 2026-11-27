@@ -1,0 +1,126 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-27 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "process_map",
+  "map_step",
+  "rule_type",
+  "plain_text",
+  "source",
+  "source_ref",
+  "machine_checkable",
+  "rule_field",
+  "rule_op",
+  "rule_value",
+  "approving_lane"
+ ],
+ "fields": [
+  {
+   "fieldname": "process_map",
+   "fieldtype": "Link",
+   "label": "Process Map",
+   "options": "Flowlane Process Map",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "map_step",
+   "fieldtype": "Link",
+   "label": "Map Step",
+   "options": "Flowlane Map Step"
+  },
+  {
+   "fieldname": "rule_type",
+   "fieldtype": "Select",
+   "label": "Rule Type",
+   "options": "Approval\nSetting\nValidation\nOther"
+  },
+  {
+   "fieldname": "plain_text",
+   "fieldtype": "Small Text",
+   "label": "Plain Text",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "label": "Source",
+   "options": "Workflow\nSetting\nCustom\nConsultant"
+  },
+  {
+   "fieldname": "source_ref",
+   "fieldtype": "Data",
+   "label": "Source Ref"
+  },
+  {
+   "fieldname": "machine_checkable",
+   "fieldtype": "Check",
+   "label": "Machine Checkable"
+  },
+  {
+   "fieldname": "rule_field",
+   "fieldtype": "Data",
+   "label": "Rule Field"
+  },
+  {
+   "fieldname": "rule_op",
+   "fieldtype": "Data",
+   "label": "Rule Op"
+  },
+  {
+   "fieldname": "rule_value",
+   "fieldtype": "Data",
+   "label": "Rule Value"
+  },
+  {
+   "fieldname": "approving_lane",
+   "fieldtype": "Data",
+   "label": "Approving Lane"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-11-27 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Flowlane Intel",
+ "name": "Intel Rule",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "Intel Consultant",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Intel Approver"
+  },
+  {
+   "read": 1,
+   "role": "Process Analyst"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

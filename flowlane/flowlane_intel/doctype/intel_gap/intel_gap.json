@@ -1,0 +1,127 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-27 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "process_map",
+  "map_step",
+  "gap_type",
+  "title",
+  "acceptance_test",
+  "status",
+  "owner_user",
+  "verified_by",
+  "verified_on",
+  "evidence"
+ ],
+ "fields": [
+  {
+   "fieldname": "process_map",
+   "fieldtype": "Link",
+   "label": "Process Map",
+   "options": "Flowlane Process Map",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "map_step",
+   "fieldtype": "Link",
+   "label": "Map Step",
+   "options": "Flowlane Map Step"
+  },
+  {
+   "fieldname": "gap_type",
+   "fieldtype": "Select",
+   "label": "Gap Type",
+   "options": "Custom Field\nPrint Format\nCustom DocType\nWorkflow\nReport\nNotification\nIntegration\nOther",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "acceptance_test",
+   "fieldtype": "Small Text",
+   "label": "Acceptance Test",
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Open\nBuilt\nVerified",
+   "default": "Open",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "owner_user",
+   "fieldtype": "Link",
+   "label": "Owner User",
+   "options": "User"
+  },
+  {
+   "fieldname": "verified_by",
+   "fieldtype": "Link",
+   "label": "Verified By",
+   "options": "User"
+  },
+  {
+   "fieldname": "verified_on",
+   "fieldtype": "Datetime",
+   "label": "Verified On"
+  },
+  {
+   "fieldname": "evidence",
+   "fieldtype": "Data",
+   "label": "Evidence"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-11-27 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Flowlane Intel",
+ "name": "Intel Gap",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "Intel Consultant",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Intel Approver"
+  },
+  {
+   "read": 1,
+   "role": "Process Analyst"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}
