@@ -65,6 +65,7 @@ def _extract(run) -> None:
 	_add_new_transitions(seen, members)
 	_add_link_specs(seen, members)
 	_add_dashboards(seen, [m["name"] for m in members])
+	_fill_missing_links(seen)
 	diff = _upsert(seen, run.name)
 	run.db_set(
 		{
@@ -75,6 +76,37 @@ def _extract(run) -> None:
 			"diff_summary": json.dumps(diff),
 		}
 	)
+
+
+def _fill_missing_links(seen: dict) -> None:
+	"""Mapper transitions whose link field the scanner could not read: look for a Link field on the
+	child (or the target's item table) that points back at the source doctype."""
+	for row in seen.values():
+		if row["kind"] != "Mapper" or row.get("is_dynamic") or row.get("link_field"):
+			continue
+		found = _find_back_link(row["from_doctype"], row["to_doctype"], row.get("link_child_doctype"))
+		if found:
+			row["link_child_doctype"], row["link_field"] = found
+
+
+def _find_back_link(from_doctype: str, to_doctype: str, child: str | None) -> tuple[str, str] | None:
+	candidates = [child] if child else _child_tables(to_doctype)
+	for dt in candidates:
+		if not dt or not frappe.db.exists("DocType", dt):
+			continue
+		for field in frappe.get_meta(dt).get_link_fields():
+			if field.options == from_doctype:
+				return dt, field.fieldname
+	return None
+
+
+def _child_tables(doctype: str) -> list[str]:
+	if not frappe.db.exists("DocType", doctype):
+		return []
+	meta = frappe.get_meta(doctype)
+	tables = [f for f in meta.get_table_fields()]
+	items = [f for f in tables if f.fieldname == "items"]
+	return [f.options for f in items or tables]
 
 
 def _put(seen: dict, **row) -> None:

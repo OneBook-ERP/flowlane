@@ -98,6 +98,17 @@ def make_delivery_note(source_name):
 	return get_mapped_doc("Sales Order", source_name, mapper)
 '''
 
+LIST_FIELD_MAP = '''
+def make_purchase_order(source_name, target_doc=None):
+	return get_mapped_doc("Material Request", source_name, {
+		"Material Request": {"doctype": "Purchase Order", "validation": {"docstatus": ["=", 1]}},
+		"Material Request Item": {
+			"doctype": "Purchase Order Item",
+			"field_map": [["name", "material_request_item"], ["parent", "material_request"]],
+		},
+	})
+'''
+
 
 class TestMappers(unittest.TestCase):
 	def test_literal_mapping(self):
@@ -155,3 +166,8 @@ class TestMappers(unittest.TestCase):
 		self.assertEqual(hit.link_field, "against_sales_order")
 		self.assertEqual(hit.link_child_doctype, "Delivery Note Item")
 		self.assertFalse(hit.is_dynamic)
+
+	def test_list_form_field_map_gives_link_field(self):
+		(hit,) = scan_source(LIST_FIELD_MAP, MOD, "x.py")
+		self.assertEqual(hit.link_child_doctype, "Purchase Order Item")
+		self.assertEqual(hit.link_field, "material_request")

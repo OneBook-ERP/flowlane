@@ -94,3 +94,18 @@ class TestRunner(IntegrationTestCase):
 		self.assertFalse(_get("Material Request", "Payment Entry", "Payment Reference"))
 		self.assertTrue(_get("Purchase Order", "Payment Entry", "Payment Reference"))
 		self.assertTrue(_get("Purchase Invoice", "Payment Entry", "Payment Reference"))
+
+	def test_list_form_mappers_get_link_fields(self):
+		for frm, to in (
+			("Material Request", "Purchase Order"),
+			("Supplier Quotation", "Purchase Order"),
+			("Sales Order", "Purchase Order"),
+		):
+			rows = frappe.get_all(
+				"Intel Transition",
+				filters={"from_doctype": frm, "to_doctype": to, "kind": "Mapper", "active": 1, "is_dynamic": 0},
+				fields=["link_child_doctype", "link_field", "method"],
+			)
+			self.assertTrue(rows, (frm, to))
+			for row in rows:
+				self.assertTrue(row.link_field and row.link_child_doctype, f"{frm}->{to} {row.method}")

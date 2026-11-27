@@ -96,12 +96,22 @@ def _str_opt(opts, name):
 	return value if isinstance(value, str) else None
 
 
+def _field_map_pairs(field_map):
+	"""(key node, value node) pairs of a dict or list/tuple-of-pairs `field_map`."""
+	if isinstance(field_map, ast.Dict):
+		return [(k, v) for k, v in zip(field_map.keys, field_map.values) if k is not None]
+	if isinstance(field_map, ast.List | ast.Tuple):
+		return [
+			(pair.elts[0], pair.elts[1])
+			for pair in field_map.elts
+			if isinstance(pair, ast.List | ast.Tuple) and len(pair.elts) == 2
+		]
+	return []
+
+
 def _parent_link_field(opts):
-	field_map = opts.get("field_map")
-	if not isinstance(field_map, ast.Dict):
-		return None
-	for k, v in zip(field_map.keys, field_map.values):
-		if k is not None and _literal(k) == "parent":
+	for k, v in _field_map_pairs(opts.get("field_map")):
+		if _literal(k) == "parent":
 			value = _literal(v)
 			return value if isinstance(value, str) else None
 	return None

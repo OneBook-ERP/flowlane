@@ -4,7 +4,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from flowlane.intel.catalog.seed import ensure_catalog
-from flowlane.intel.catalog.variants import resolve_variant_steps, variant_available
+from flowlane.intel.catalog.variants import find_transition, resolve_variant_steps, variant_available
 
 AVAILABLE = (
 	"Standard",
@@ -56,3 +56,17 @@ class TestVariants(IntegrationTestCase):
 
 	def test_cycle_filter(self):
 		self.assertTrue(variant_available("Skip receipt", cycle="P2P"))
+
+	def test_ambiguous_steps_pin_the_right_method(self):
+		std = {(s["from_doctype"], s["to_doctype"]): s for s in resolve_variant_steps("Standard")}
+		po_pr = frappe.db.get_value("Intel Transition", std[("Purchase Order", "Purchase Receipt")]["transition"], "method")
+		self.assertTrue(po_pr.endswith("purchase_order.make_purchase_receipt"), po_pr)
+		rfq = resolve_variant_steps("RFQ-led")[0]
+		method = frappe.db.get_value("Intel Transition", rfq["transition"], "method")
+		self.assertTrue(method.endswith("material_request.make_request_for_quotation"), method)
+
+	def test_find_transition_prefers_own_module_without_hint(self):
+		name, active = find_transition("Purchase Order", "Purchase Receipt", "Mapper")
+		self.assertTrue(active)
+		self.assertTrue(frappe.db.get_value("Intel Transition", name, "method").endswith("purchase_order.make_purchase_receipt"))
+		self.assertEqual(name, find_transition("Purchase Order", "Purchase Receipt", "Mapper")[0])

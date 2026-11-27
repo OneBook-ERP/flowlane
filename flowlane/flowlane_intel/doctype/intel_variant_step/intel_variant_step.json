@@ -20,6 +20,7 @@
   "from_doctype",
   "to_doctype",
   "kind",
+  "method",
   "transition"
  ],
  "fields": [
@@ -52,6 +53,12 @@
    "in_list_view": 1,
    "reqd": 1,
    "default": "Mapper"
+  },
+  {
+   "fieldname": "method",
+   "fieldtype": "Data",
+   "label": "Method Hint",
+   "description": "Optional substring of the mapper method to pin when several transitions share from/to/kind"
   },
   {
    "fieldname": "transition",
