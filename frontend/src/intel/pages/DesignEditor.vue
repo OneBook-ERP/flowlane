@@ -98,7 +98,7 @@ const changeVariants = (variants) =>
   })
 const applyProposals = (ids) =>
   run('apply_proposals', { map: props.map, ids }, (c) => {
-    toast.success(`Applied: ${c.added} added, ${c.marked_unavailable} marked unavailable, ${c.removed} removed`)
+    toast.success(`Applied: ${c.added} added, ${c.marked_unavailable} marked unavailable, ${c.relinked || 0} relinked, ${c.removed} removed`)
     tab.value = 'variants'
   })
 

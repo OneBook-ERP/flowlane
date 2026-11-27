@@ -476,6 +476,13 @@ def _connection_parent(map: str, connection_name: str):
 	return doc, next(r for r in doc.connections if r.name == connection_name)
 
 
+def _suppress_connection(map: str, source: str, target: str, variant: str | None) -> None:
+	"""Remember the (source, target) pair so regen does not re-propose a path the consultant moved or removed."""
+	ids = {s.name: s.step_id for s in frappe.get_all("Flowlane Map Step", filters={"process_map": map}, fields=["name", "step_id"])}
+	name = frappe.db.get_value("Intel Variant", variant, "variant_name") if variant else None
+	regen.suppress(map, ids[source], ids[target], name or variant)
+
+
 @frappe.whitelist()
 def update_connection(map: str, connection_name: str, to_step: str | None = None, label: str | None = None) -> dict:
 	_can_write()
@@ -483,6 +490,7 @@ def update_connection(map: str, connection_name: str, to_step: str | None = None
 	doc, row = _connection_parent(map, connection_name)
 	managed = regen._is_managed(row)
 	retargeted = bool(to_step) and to_step != row.to_step
+	old_target = row.to_step
 	if retargeted and to_step == doc.name:
 		frappe.throw(frappe._("A connection cannot point back at its own step"))
 	if retargeted and frappe.db.get_value("Flowlane Map Step", to_step, "process_map") != map:
@@ -494,6 +502,7 @@ def update_connection(map: str, connection_name: str, to_step: str | None = None
 	with intel_write():
 		doc.save(ignore_permissions=True)
 		if retargeted and managed:
+			_suppress_connection(map, doc.name, old_target, row.intel_variant)
 			regen.mark_override(connection_name)
 	return frappe.db.get_value(CONNECTION, connection_name, CONNECTION_FIELDS, as_dict=True)
 
@@ -508,5 +517,4 @@ def delete_connection(map: str, connection_name: str) -> None:
 		doc.remove(row)
 		doc.save(ignore_permissions=True)
 		if managed and variant:
-			ids = {s.name: s.step_id for s in frappe.get_all("Flowlane Map Step", filters={"process_map": map}, fields=["name", "step_id"])}
-			regen.suppress(map, ids[doc.name], ids[target], frappe.db.get_value("Intel Variant", variant, "variant_name") or variant)
+			_suppress_connection(map, doc.name, target, variant)

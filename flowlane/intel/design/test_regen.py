@@ -1,37 +1,18 @@
 import json
 
 import frappe
-from frappe.tests import IntegrationTestCase
 
-from flowlane.intel.design.generate import generate_tobe
 from flowlane.intel.design.guard import intel_write
 from flowlane.intel.design.regen import apply_proposals, compute_proposals, mark_override, suppress
+from flowlane.intel.design.testing import CYCLE, IntelDesignTestCase
 
-CYCLE = "P2P"
-COMPANY = "Demo Trading Co"
 SKIP = ("Purchase Order", "Purchase Invoice")
 FIRST = ("Material Request", "Purchase Order")
 
 
-class TestRegen(IntegrationTestCase):
+class TestRegen(IntelDesignTestCase):
 	def setUp(self):
-		self.addCleanup(self._cleanup)
-		self.map = generate_tobe(CYCLE, COMPANY)
-
-	def _cleanup(self):
-		frappe.db.rollback()
-		maps = self._maps()
-		with intel_write():
-			for doctype in ("Intel Gap", "Intel Rule", "Intel Role Matrix Row", "Flowlane Map Step"):
-				for name in frappe.get_all(doctype, filters={"process_map": ["in", maps]}, pluck="name"):
-					frappe.delete_doc(doctype, name, force=True, ignore_missing=True)
-			for name in maps:
-				frappe.delete_doc("Flowlane Process Map", name, force=True, ignore_missing=True)
-
-	def _maps(self):
-		return frappe.get_all(
-			"Flowlane Process Map", filters={"intel_cycle": CYCLE, "intel_company": COMPANY}, pluck="name"
-		)
+		self.map = self.make_design()
 
 	def _select(self, names):
 		frappe.db.set_value("Flowlane Process Map", self.map, "intel_variants", json.dumps(names))
@@ -80,7 +61,7 @@ class TestRegen(IntegrationTestCase):
 
 	def test_inactive_transition_proposed_not_deleted(self):
 		row = self._edge(FIRST)
-		frappe.db.set_value("Intel Transition", row.intel_transition, "active", 0)
+		self._deactivate(row)
 		(proposal,) = [p for p in self._actions("unavailable") if (p["from"], p["to"]) == FIRST]
 		self.assertTrue(self._edge(FIRST))
 		apply_proposals(self.map, [proposal["id"]])
@@ -89,7 +70,7 @@ class TestRegen(IntegrationTestCase):
 
 	def test_overridden_connection_untouched(self):
 		row = self._edge(FIRST)
-		frappe.db.set_value("Intel Transition", row.intel_transition, "active", 0)
+		self._deactivate(row)
 		mark_override(row.name)
 		self.assertEqual([p for p in compute_proposals(self.map) if (p["from"], p["to"]) == FIRST], [])
 		self._select([])
@@ -147,7 +128,7 @@ class TestRegen(IntegrationTestCase):
 		source.set("connections", [manual] + [r.as_dict() for r in source.connections])
 		with intel_write():
 			source.save(ignore_permissions=True)
-		frappe.db.set_value("Intel Transition", managed.intel_transition, "active", 0)
+		self._deactivate(managed)
 		(proposal,) = [p for p in self._actions("unavailable") if (p["from"], p["to"]) == FIRST]
 		apply_proposals(self.map, [proposal["id"]])
 		self._select([])
@@ -161,3 +142,45 @@ class TestRegen(IntegrationTestCase):
 		(proposal,) = [p for p in self._actions("add_connection") if p["from"] == "START"]
 		suppress(self.map, "__new__", proposal["to"], proposal["variant"])
 		self.assertEqual([p for p in self._actions("add_connection") if p["from"] == "START"], [])
+
+	def _deactivate(self, row):
+		"""Deactivate every transition on the row's (from, to, kind): several (Mapper + Link) can serve one path."""
+		old = frappe.db.get_value("Intel Transition", row.intel_transition, ["from_doctype", "to_doctype", "kind"], as_dict=True)
+		for name in frappe.get_all("Intel Transition", filters=old, pluck="name"):
+			frappe.db.set_value("Intel Transition", name, "active", 0)
+
+	def _replace_transition(self, row):
+		"""Deactivate the row's transition and add an active twin for the same (from, to, kind); returns the twin's name."""
+		old = frappe.get_doc("Intel Transition", row.intel_transition)
+		frappe.db.set_value("Intel Transition", old.name, "active", 0)
+		twin = frappe.copy_doc(old)
+		twin.fingerprint = f"{old.fingerprint}-v2"
+		twin.method = f"{old.method}_v2"
+		twin.active = 1
+		twin.insert(ignore_permissions=True)
+		return twin.name
+
+	def test_relink_when_active_replacement_exists(self):
+		row = self._edge(FIRST)
+		twin = self._replace_transition(row)
+		self.assertEqual([p for p in self._actions("unavailable") if (p["from"], p["to"]) == FIRST], [])
+		(proposal,) = [p for p in self._actions("relink") if (p["from"], p["to"]) == FIRST]
+		self.assertEqual(proposal["transition"], twin)
+		apply_proposals(self.map, [proposal["id"]])
+		fresh = self._edge(FIRST)
+		self.assertEqual(fresh.intel_transition, twin)
+		self.assertFalse((fresh.label or "").endswith("(not available on this version)"))
+		self.assertEqual(compute_proposals(self.map), [])
+
+	def test_relink_clears_unavailable_label(self):
+		row = self._edge(FIRST)
+		self._deactivate(row)
+		(unavailable,) = [p for p in self._actions("unavailable") if (p["from"], p["to"]) == FIRST]
+		apply_proposals(self.map, [unavailable["id"]])
+		self.assertTrue(self._edge(FIRST).label.endswith("(not available on this version)"))
+		twin = self._replace_transition(row)
+		(proposal,) = [p for p in self._actions("relink") if (p["from"], p["to"]) == FIRST]
+		apply_proposals(self.map, [proposal["id"]])
+		fresh = self._edge(FIRST)
+		self.assertEqual(fresh.intel_transition, twin)
+		self.assertFalse(fresh.label)

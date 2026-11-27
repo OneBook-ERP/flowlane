@@ -6,7 +6,7 @@ import { Button } from 'frappe-ui'
 const props = defineProps({ proposals: { type: Array, required: true }, busy: Boolean, canWrite: Boolean })
 const emit = defineEmits(['apply'])
 
-const ACTIONS = { add_connection: 'Add path', unavailable: 'No longer available', remove_variant_connection: 'Remove path' }
+const ACTIONS = { add_connection: 'Add path', unavailable: 'No longer available', relink: 'Update link', remove_variant_connection: 'Remove path' }
 const ticked = ref([])
 watch(() => props.proposals, (list) => (ticked.value = list.map((p) => p.id)), { immediate: true })
 const toggle = (id) => (ticked.value = ticked.value.includes(id) ? ticked.value.filter((i) => i !== id) : [...ticked.value, id])

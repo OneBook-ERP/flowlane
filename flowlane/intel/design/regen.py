@@ -25,7 +25,7 @@ def compute_proposals(map: str) -> list[dict]:
 
 def apply_proposals(map: str, ids: list[str]) -> dict:
 	wanted = set(ids)
-	counts = {"added": 0, "marked_unavailable": 0, "removed": 0, "skipped": 0}
+	counts = {"added": 0, "marked_unavailable": 0, "relinked": 0, "removed": 0, "skipped": 0}
 	hints = _lane_hints(frappe.db.get_value("Flowlane Process Map", map, "intel_cycle"))
 	with intel_write():
 		for proposal in compute_proposals(map):
@@ -34,6 +34,7 @@ def apply_proposals(map: str, ids: list[str]) -> dict:
 			handler = {
 				"add_connection": lambda p: _apply_add(map, p, hints),
 				"unavailable": lambda p: _apply_unavailable(map, p),
+				"relink": lambda p: _apply_relink(map, p),
 				"remove_variant_connection": lambda p: _apply_remove(map, p),
 			}[proposal["action"]]
 			counts[handler(proposal)] += 1
@@ -111,6 +112,7 @@ def _managed_proposals(map: str, cycle: str, selected: list[dict], edges: dict) 
 	selected_names = {v.name for v in selected}
 	wanted = _wanted_pairs(cycle, selected)
 	gapped = _gapped_steps(map)
+	resolved = {v.name: _resolved_pairs(v, cycle) for v in selected}
 	proposals = []
 	rows = [(pair, row) for pair, group in edges.items() for row in group]
 	for pair, row in rows:
@@ -119,18 +121,38 @@ def _managed_proposals(map: str, cycle: str, selected: list[dict], edges: dict) 
 		if row.intel_variant not in selected_names:
 			if pair in wanted:
 				continue
-			kept = row.source in gapped or frappe.db.get_value("Flowlane Map Step", row.to_step, "name") in gapped
+			kept = row.source in gapped or row.to_step in gapped
 			proposals.append(
 				_proposal(
 					"remove_variant_connection", *pair, row.intel_variant, row.intel_transition,
 					GAPS_KEPT if kept else "Variant no longer selected",
 				)
 			)
-		elif _is_inactive(row) and not (row.label or "").endswith(UNAVAILABLE_SUFFIX):
-			proposals.append(
-				_proposal("unavailable", *pair, row.intel_variant, row.intel_transition, "Transition is not available on this site version")
-			)
+		elif _is_inactive(row):
+			replacement = _replacement(row, pair, resolved[row.intel_variant])
+			if replacement:
+				proposals.append(
+					_proposal("relink", *pair, row.intel_variant, replacement, "Transition was replaced by an active one for the same path")
+				)
+			elif not (row.label or "").endswith(UNAVAILABLE_SUFFIX):
+				proposals.append(
+					_proposal("unavailable", *pair, row.intel_variant, row.intel_transition, "Transition is not available on this site version")
+				)
 	return proposals
+
+
+def _resolved_pairs(variant, cycle: str) -> dict:
+	steps = resolve_variant_steps(variant.variant_name, cycle)
+	return {(_id_of(s["from_doctype"]), _id_of(s["to_doctype"])): s for s in steps}
+
+
+def _replacement(row, pair: tuple, resolved: dict) -> str | None:
+	"""Active transition now resolved for the same (from, to, kind), if it differs from the row's dead one."""
+	step = resolved.get(pair)
+	if not (step and step["available"] and step["transition"] != row.intel_transition):
+		return None
+	old_kind = frappe.db.get_value("Intel Transition", row.intel_transition, "kind")
+	return step["transition"] if old_kind == step["kind"] else None
 
 
 def _is_managed(row) -> bool:
@@ -181,9 +203,23 @@ def _apply_unavailable(map: str, proposal: dict) -> str:
 	doc, row = _find_connection(map, proposal)
 	if not row:
 		return "skipped"
-	row.label = (row.label or proposal["variant"]) + UNAVAILABLE_SUFFIX
+	variant_name = frappe.db.get_value("Intel Variant", proposal["variant"], "variant_name")
+	row.label = (row.label or variant_name) + UNAVAILABLE_SUFFIX
 	doc.save(ignore_permissions=True)
 	return "marked_unavailable"
+
+
+def _apply_relink(map: str, proposal: dict) -> str:
+	doc, row = _find_connection(map, proposal)
+	if not row:
+		return "skipped"
+	row.intel_transition = proposal["transition"]
+	label = (row.label or "").removesuffix(UNAVAILABLE_SUFFIX)
+	variant = frappe.db.get_value("Intel Variant", proposal["variant"], ["variant_name", "is_default"], as_dict=True)
+	# the default variant's edge has no label of its own; the name was only added by "unavailable"
+	row.label = None if not label or (variant.is_default and label == variant.variant_name) else label
+	doc.save(ignore_permissions=True)
+	return "relinked"
 
 
 def _apply_remove(map: str, proposal: dict) -> str:

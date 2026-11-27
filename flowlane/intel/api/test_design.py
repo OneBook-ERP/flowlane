@@ -1,41 +1,29 @@
 import json
 
 import frappe
-from frappe.tests import IntegrationTestCase
 
 from flowlane.intel.api import design
-from flowlane.intel.design.generate import generate_tobe
-from flowlane.intel.design.guard import intel_write
 from flowlane.intel.design.regen import compute_proposals
+from flowlane.intel.design.testing import CYCLE, TEST_COMPANY, IntelDesignTestCase
 
-CYCLE = "P2P"
-COMPANY = "Demo Trading Co"
+COMPANY = TEST_COMPANY
 SKIP = "Skip receipt"
 APPROVER = "intel-approver-test@example.com"
 PAIR = ("Purchase Order", "Purchase Invoice")
 
 
-class TestDesignApi(IntegrationTestCase):
+class TestDesignApi(IntelDesignTestCase):
 	def setUp(self):
-		self.addCleanup(self._cleanup)
-		self.map = generate_tobe(CYCLE, COMPANY)
+		self.map = self.make_design()
+		self.addCleanup(self._cleanup_user)
 
 	def _has(self, name):
 		return bool(frappe.db.exists("Intel Variant", {"cycle": CYCLE, "variant_name": name}))
 
-	def _cleanup(self):
+	def _cleanup_user(self):
 		frappe.set_user("Administrator")
-		frappe.db.rollback()
-		maps = frappe.get_all("Flowlane Process Map", filters={"intel_cycle": CYCLE, "intel_company": COMPANY}, pluck="name")
-		with intel_write():
-			for doctype in ("Intel Gap", "Intel Rule", "Intel Role Matrix Row", "Intel Scope Item", "Flowlane Map Step"):
-				for name in frappe.get_all(doctype, filters={"process_map": ["in", maps]}, pluck="name"):
-					frappe.delete_doc(doctype, name, force=True, ignore_missing=True)
-			for name in maps:
-				frappe.delete_doc("Flowlane Process Map", name, force=True, ignore_missing=True)
 		if frappe.db.exists("User", APPROVER):
 			frappe.delete_doc("User", APPROVER, force=True)
-		frappe.db.commit()
 
 	def _step(self, doctype):
 		return frappe.db.get_value("Flowlane Map Step", {"process_map": self.map, "step_id": doctype})
@@ -121,8 +109,11 @@ class TestDesignApi(IntegrationTestCase):
 		self.assertTrue(frappe.db.get_value("Flowlane Step Connection", edge["id"], "intel_override"))
 		design.delete_connection(self.map, edge["id"])
 		self.assertFalse(frappe.db.exists("Flowlane Step Connection", edge["id"]))
-		# an overridden connection is not managed, so it is not suppressed
-		self.assertEqual(json.loads(frappe.db.get_value("Flowlane Process Map", self.map, "intel_suppressed") or "[]"), [])
+		# the retarget suppressed the old pair; deleting the now-overridden row adds nothing
+		self.assertEqual(
+			json.loads(frappe.db.get_value("Flowlane Process Map", self.map, "intel_suppressed") or "[]"),
+			[["Purchase Order", "Purchase Invoice", "Skip receipt"]],
+		)
 
 	def test_delete_managed_connection_is_suppressed(self):
 		self._skip_variant()
@@ -169,3 +160,9 @@ class TestDesignApi(IntegrationTestCase):
 		frappe.db.set_value("Flowlane Map Step", second, "erpnext_doctype", "Purchase Order")
 		ids = [n["id"] for n in design.get_design(self.map)["graph"]["nodes"]]
 		self.assertEqual(len(ids), len(set(ids)))
+
+	def test_retargeted_managed_connection_does_not_reappear_as_proposal(self):
+		edge = self._edge(("Material Request", "Purchase Order"))
+		design.update_connection(self.map, edge["id"], to_step=self._step("Purchase Receipt"))
+		proposals = design.get_design(self.map)["proposals"]
+		self.assertEqual([p for p in proposals if (p["from"], p["to"]) == ("Material Request", "Purchase Order")], [])
