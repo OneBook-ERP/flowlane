@@ -7,6 +7,8 @@ from pathlib import Path
 
 import frappe
 
+from flowlane.intel.catalog.variants import find_transition
+
 SEED_DIR = Path(__file__).parent / "seed"
 
 # seed file -> (DocType, natural key fields)
@@ -27,7 +29,21 @@ def ensure_catalog() -> dict:
 	for filename, (doctype, key_fields) in CATALOG.items():
 		rows = json.loads((SEED_DIR / filename).read_text())
 		counts[doctype] = sum(_upsert(doctype, key_fields, row) for row in rows)
+	counts["Intel Variant"] = _load_variants()
 	return counts
+
+
+def _load_variants() -> int:
+	"""Variants resolve against extracted transitions, so an extraction must exist first."""
+	if not frappe.db.exists("Intel Extractor Run", {"status": "Done"}):
+		from flowlane.intel.extract.runner import run_extraction
+
+		run_extraction()
+	rows = json.loads((SEED_DIR / "variants_p2p.json").read_text())
+	for row in rows:
+		for step in row["steps"]:
+			step["transition"] = find_transition(step["from_doctype"], step["to_doctype"], step["kind"])[0]
+	return sum(_upsert("Intel Variant", ("cycle", "variant_name"), row) for row in rows)
 
 
 def _upsert(doctype: str, key_fields: tuple, row: dict) -> int:

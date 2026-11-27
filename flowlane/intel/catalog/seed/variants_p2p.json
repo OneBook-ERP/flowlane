@@ -1,0 +1,232 @@
+[
+ {
+  "cycle": "P2P",
+  "variant_name": "Standard",
+  "plain_description": "Material Request to Purchase Order, receipt, invoice and payment.",
+  "is_default": 1,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Material Request",
+    "to_doctype": "Purchase Order",
+    "kind": "Mapper"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Purchase Order",
+    "to_doctype": "Purchase Receipt",
+    "kind": "Mapper"
+   },
+   {
+    "sequence": 3,
+    "from_doctype": "Purchase Receipt",
+    "to_doctype": "Purchase Invoice",
+    "kind": "Mapper"
+   },
+   {
+    "sequence": 4,
+    "from_doctype": "Purchase Invoice",
+    "to_doctype": "Payment Entry",
+    "kind": "Payment Reference"
+   }
+  ]
+ },
+ {
+  "cycle": "P2P",
+  "variant_name": "Quotation-led",
+  "plain_description": "Request goes to a supplier quotation, which becomes the PO.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Material Request",
+    "to_doctype": "Supplier Quotation",
+    "kind": "Mapper"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Supplier Quotation",
+    "to_doctype": "Purchase Order",
+    "kind": "Mapper"
+   }
+  ]
+ },
+ {
+  "cycle": "P2P",
+  "variant_name": "RFQ-led",
+  "plain_description": "Request for quotation is sent, quote received, then PO.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Material Request",
+    "to_doctype": "Request for Quotation",
+    "kind": "Mapper"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Request for Quotation",
+    "to_doctype": "Supplier Quotation",
+    "kind": "Mapper"
+   },
+   {
+    "sequence": 3,
+    "from_doctype": "Supplier Quotation",
+    "to_doctype": "Purchase Order",
+    "kind": "Mapper"
+   }
+  ]
+ },
+ {
+  "cycle": "P2P",
+  "variant_name": "Make-to-order via MR",
+  "plain_description": "Sales order raises a material request, which becomes a PO.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Sales Order",
+    "to_doctype": "Material Request",
+    "kind": "Mapper"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Material Request",
+    "to_doctype": "Purchase Order",
+    "kind": "Mapper"
+   }
+  ]
+ },
+ {
+  "cycle": "P2P",
+  "variant_name": "Make-to-order direct",
+  "plain_description": "Sales order creates the PO directly.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Sales Order",
+    "to_doctype": "Purchase Order",
+    "kind": "Mapper"
+   }
+  ]
+ },
+ {
+  "cycle": "P2P",
+  "variant_name": "Direct PO",
+  "plain_description": "PO created from scratch without a request.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "__new__",
+    "to_doctype": "Purchase Order",
+    "kind": "Manual"
+   }
+  ]
+ },
+ {
+  "cycle": "P2P",
+  "variant_name": "Skip receipt",
+  "plain_description": "PO billed directly: PO to PI, no goods receipt.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Purchase Order",
+    "to_doctype": "Purchase Invoice",
+    "kind": "Mapper"
+   }
+  ]
+ },
+ {
+  "cycle": "P2P",
+  "variant_name": "Direct invoice",
+  "plain_description": "Purchase invoice entered without any PO.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "__new__",
+    "to_doctype": "Purchase Invoice",
+    "kind": "Manual"
+   }
+  ]
+ },
+ {
+  "cycle": "P2P",
+  "variant_name": "Advance payment against PO",
+  "plain_description": "Supplier paid in advance against the PO.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Purchase Order",
+    "to_doctype": "Payment Entry",
+    "kind": "Payment Reference"
+   }
+  ]
+ },
+ {
+  "cycle": "P2P",
+  "variant_name": "Receipt without PO",
+  "plain_description": "Goods received with no PO.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "__new__",
+    "to_doctype": "Purchase Receipt",
+    "kind": "Manual"
+   }
+  ]
+ },
+ {
+  "cycle": "P2P",
+  "variant_name": "Purchase return",
+  "plain_description": "Goods returned to the supplier.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Purchase Receipt",
+    "to_doctype": "Purchase Receipt",
+    "kind": "Return"
+   }
+  ]
+ },
+ {
+  "cycle": "P2P",
+  "variant_name": "Debit note",
+  "plain_description": "Invoice reversed via a debit note.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Purchase Invoice",
+    "to_doctype": "Purchase Invoice",
+    "kind": "Return"
+   }
+  ]
+ },
+ {
+  "cycle": "P2P",
+  "variant_name": "Cancel & amend",
+  "plain_description": "PO and invoice cancelled and amended.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Purchase Order",
+    "to_doctype": "Purchase Order",
+    "kind": "Amend"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Purchase Invoice",
+    "to_doctype": "Purchase Invoice",
+    "kind": "Amend"
+   }
+  ]
+ }
+]

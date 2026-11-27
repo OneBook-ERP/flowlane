@@ -1,0 +1,64 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-27 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-11-27 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Flowlane Intel",
+ "owner": "Administrator",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "name": "Intel Variant Step",
+ "istable": 1,
+ "field_order": [
+  "sequence",
+  "from_doctype",
+  "to_doctype",
+  "kind",
+  "transition"
+ ],
+ "fields": [
+  {
+   "fieldname": "sequence",
+   "fieldtype": "Int",
+   "label": "Sequence",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "from_doctype",
+   "fieldtype": "Data",
+   "label": "From DocType",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "to_doctype",
+   "fieldtype": "Data",
+   "label": "To DocType",
+   "in_list_view": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "options": "Mapper\nDashboard\nLink Field\nPayment Reference\nReturn\nAmend\nManual",
+   "in_list_view": 1,
+   "reqd": 1,
+   "default": "Mapper"
+  },
+  {
+   "fieldname": "transition",
+   "fieldtype": "Link",
+   "label": "Transition",
+   "options": "Intel Transition",
+   "in_list_view": 1
+  }
+ ]
+}
