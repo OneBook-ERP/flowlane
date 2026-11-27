@@ -1,0 +1,145 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-27 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-27 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Flowlane Intel",
+ "owner": "Administrator",
+ "states": [],
+ "name": "Intel Event",
+ "istable": 0,
+ "track_changes": 0,
+ "field_order": [
+  "ref_doctype",
+  "ref_name",
+  "company",
+  "event",
+  "ts",
+  "user",
+  "lane",
+  "ts_quality",
+  "source",
+  "workflow_state",
+  "note",
+  "fingerprint"
+ ],
+ "fields": [
+  {
+   "fieldname": "ref_doctype",
+   "fieldtype": "Link",
+   "label": "Ref Doctype",
+   "options": "DocType",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "ref_name",
+   "fieldtype": "Dynamic Link",
+   "label": "Ref Name",
+   "options": "ref_doctype",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "search_index": 1
+  },
+  {
+   "fieldname": "event",
+   "fieldtype": "Select",
+   "label": "Event",
+   "options": "Created\nSubmitted\nCancelled\nAmended\nState Changed\nManual\nImported",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "ts",
+   "fieldtype": "Datetime",
+   "label": "Ts",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "User",
+   "options": "User"
+  },
+  {
+   "fieldname": "lane",
+   "fieldtype": "Data",
+   "label": "Lane"
+  },
+  {
+   "fieldname": "ts_quality",
+   "fieldtype": "Select",
+   "label": "Ts Quality",
+   "options": "Exact\nApprox",
+   "default": "Exact"
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "label": "Source",
+   "options": "System\nManual\nImport",
+   "default": "System",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "workflow_state",
+   "fieldtype": "Data",
+   "label": "Workflow State"
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "label": "Note"
+  },
+  {
+   "fieldname": "fingerprint",
+   "fieldtype": "Data",
+   "label": "Fingerprint",
+   "unique": 1,
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "share": 1,
+   "export": 1
+  },
+  {
+   "role": "Intel Consultant",
+   "read": 1,
+   "print": 1,
+   "export": 1
+  },
+  {
+   "role": "Process Analyst",
+   "read": 1,
+   "print": 1,
+   "export": 1
+  },
+  {
+   "role": "Lane Manager",
+   "read": 1,
+   "print": 1,
+   "export": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

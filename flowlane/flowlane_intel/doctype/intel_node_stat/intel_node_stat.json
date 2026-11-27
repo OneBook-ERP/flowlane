@@ -1,0 +1,105 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-27 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-27 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Flowlane Intel",
+ "owner": "Administrator",
+ "states": [],
+ "name": "Intel Node Stat",
+ "istable": 0,
+ "track_changes": 0,
+ "field_order": [
+  "pack",
+  "company",
+  "period",
+  "doctype",
+  "count",
+  "waiting",
+  "rework_count"
+ ],
+ "fields": [
+  {
+   "fieldname": "pack",
+   "fieldtype": "Link",
+   "label": "Pack",
+   "options": "Intel Signed Pack",
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "search_index": 1
+  },
+  {
+   "fieldname": "period",
+   "fieldtype": "Data",
+   "label": "Period",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "doctype",
+   "fieldtype": "Link",
+   "label": "Doctype",
+   "options": "DocType",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "count",
+   "fieldtype": "Int",
+   "label": "Count",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "waiting",
+   "fieldtype": "Int",
+   "label": "Waiting"
+  },
+  {
+   "fieldname": "rework_count",
+   "fieldtype": "Int",
+   "label": "Rework Count"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "share": 1,
+   "export": 1
+  },
+  {
+   "role": "Intel Consultant",
+   "read": 1,
+   "print": 1,
+   "export": 1
+  },
+  {
+   "role": "Process Analyst",
+   "read": 1,
+   "print": 1,
+   "export": 1
+  },
+  {
+   "role": "Lane Manager",
+   "read": 1,
+   "print": 1,
+   "export": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

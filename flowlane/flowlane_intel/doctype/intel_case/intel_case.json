@@ -1,0 +1,167 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-27 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-27 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Flowlane Intel",
+ "owner": "Administrator",
+ "states": [],
+ "name": "Intel Case",
+ "istable": 0,
+ "track_changes": 0,
+ "field_order": [
+  "pack",
+  "company",
+  "cycle",
+  "anchor_doctype",
+  "anchor_name",
+  "status",
+  "path_signature",
+  "path_ok",
+  "roles_ok",
+  "approvals_ok",
+  "conforms",
+  "deviations",
+  "notes",
+  "first_ts",
+  "last_ts",
+  "fingerprint"
+ ],
+ "fields": [
+  {
+   "fieldname": "pack",
+   "fieldtype": "Link",
+   "label": "Pack",
+   "options": "Intel Signed Pack",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "search_index": 1
+  },
+  {
+   "fieldname": "cycle",
+   "fieldtype": "Data",
+   "label": "Cycle",
+   "search_index": 1
+  },
+  {
+   "fieldname": "anchor_doctype",
+   "fieldtype": "Link",
+   "label": "Anchor Doctype",
+   "options": "DocType",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "anchor_name",
+   "fieldtype": "Data",
+   "label": "Anchor Name",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Measured\nUnmeasured",
+   "default": "Measured",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "path_signature",
+   "fieldtype": "Small Text",
+   "label": "Path Signature"
+  },
+  {
+   "fieldname": "path_ok",
+   "fieldtype": "Check",
+   "label": "Path Ok"
+  },
+  {
+   "fieldname": "roles_ok",
+   "fieldtype": "Check",
+   "label": "Roles Ok"
+  },
+  {
+   "fieldname": "approvals_ok",
+   "fieldtype": "Check",
+   "label": "Approvals Ok"
+  },
+  {
+   "fieldname": "conforms",
+   "fieldtype": "Check",
+   "label": "Conforms",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "deviations",
+   "fieldtype": "JSON",
+   "label": "Deviations"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "first_ts",
+   "fieldtype": "Datetime",
+   "label": "First Ts"
+  },
+  {
+   "fieldname": "last_ts",
+   "fieldtype": "Datetime",
+   "label": "Last Ts"
+  },
+  {
+   "fieldname": "fingerprint",
+   "fieldtype": "Data",
+   "label": "Fingerprint",
+   "unique": 1,
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "share": 1,
+   "export": 1
+  },
+  {
+   "role": "Intel Consultant",
+   "read": 1,
+   "print": 1,
+   "export": 1
+  },
+  {
+   "role": "Process Analyst",
+   "read": 1,
+   "print": 1,
+   "export": 1
+  },
+  {
+   "role": "Lane Manager",
+   "read": 1,
+   "print": 1,
+   "export": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}
