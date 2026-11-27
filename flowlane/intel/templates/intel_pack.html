@@ -1,0 +1,87 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+ body { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 10.5pt; color: #1f2937; }
+ h1 { font-size: 24pt; margin: 0 0 4px; }
+ h2 { font-size: 13pt; margin: 18px 0 6px; padding-bottom: 3px; border-bottom: 1px solid #d1d5db; }
+ table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+ th { text-align: left; font-size: 8.5pt; color: #6b7280; text-transform: uppercase; border-bottom: 1px solid #9ca3af; padding: 3px 6px 3px 0; }
+ td { padding: 4px 6px 4px 0; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+ tr { page-break-inside: avoid; }
+ .meta td { border: 0; padding: 2px 0; } .meta td:first-child { width: 120px; color: #6b7280; }
+ .page-break { page-break-before: always; }
+ .badge { font-weight: 600; } .ok { color: #166534; } .pending { color: #92400e; } .rejected { color: #b91c1c; }
+ .muted { color: #6b7280; }
+ .svgbox { border: 1px solid #e5e7eb; padding: 6px; text-align: center; }
+ .svgbox svg { display: block; margin: 0 auto; }
+ .added { color: #166534; } .removed { color: #b91c1c; text-decoration: line-through; } .changed { color: #92400e; }
+</style></head><body>
+
+<h1>Signed Process Pack</h1>
+<p class="muted" style="margin-top:0">{{ snap.cycle }} process design for {{ snap.company }}</p>
+<table class="meta">
+ <tr><td>Client / company</td><td>{{ snap.company }}</td></tr>
+ <tr><td>Cycle</td><td>{{ snap.cycle }}</td></tr>
+ <tr><td>Version</td><td>{{ pack.version }}</td></tr>
+ <tr><td>Status</td><td><b>{{ pack.status }}</b>{% if pack.effective_from %} &middot; effective {{ effective }}{% endif %}</td></tr>
+ <tr><td>Content hash</td><td>{{ short_hash }} <span class="muted">(sha256, first 12 characters)</span></td></tr>
+ <tr><td>Paths covered</td><td>{{ snap.variants | join(", ") or "Standard" }}</td></tr>
+</table>
+
+<h2>Signatories</h2>
+<table>
+ <tr><th>Scope</th><th>Signatory</th><th>Designation</th><th>Status</th><th>Date</th></tr>
+ {% for s in signatories %}
+ <tr><td>{{ s.scope }}</td><td>{{ s.name }}</td><td>{{ s.designation }}</td>
+  <td class="badge {{ 'ok' if s.status in ('Approved','Carried') else ('rejected' if s.status == 'Rejected' else 'pending') }}">{{ s.label }}</td><td>{{ s.date }}</td></tr>
+ {% endfor %}
+</table>
+
+<div class="page-break"></div>
+<h2 style="margin-top:0">Process map</h2>
+<p><b>{{ summary }}</b></p>
+{% if diagram_svg %}<div class="svgbox">{{ diagram_svg | safe }}</div>{% else %}<p class="muted">No diagram was attached to this pack.</p>{% endif %}
+
+{% if snap.rules %}
+<h2>Rules</h2>
+<table><tr><th>Step</th><th>Rule</th><th>Type</th></tr>
+ {% for r in snap.rules %}<tr><td>{{ step_name.get(r.step_id) or "Whole process" }}</td><td>{{ r.plain_text }}</td><td>{{ r.rule_type }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+
+{% if snap.roles %}
+<h2>Role matrix</h2>
+<table><tr><th>Lane</th><th>Document</th><th>Action</th><th>Roles</th></tr>
+ {% for r in snap.roles %}<tr><td>{{ r.lane }}</td><td>{{ r.doctype_name }}</td><td>{{ r.action }}</td><td>{{ r.frappe_roles or r.users or "" }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+
+<div class="page-break"></div>
+<h2 style="margin-top:0">Gap register</h2>
+{% if snap.gaps %}
+<table><tr><th>Step</th><th>Type</th><th>Gap</th><th>Acceptance test</th></tr>
+ {% for g in snap.gaps %}<tr><td>{{ step_name.get(g.step_id) or "Whole process" }}</td><td>{{ g.gap_type }}</td><td>{{ g.title }}</td><td>{{ g.acceptance_test or "" }}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No gaps recorded.</p>{% endif %}
+
+<h2>Integrations and off-system steps</h2>
+{% if integrations %}
+<table><tr><th>Step</th><th>Lane</th></tr>
+ {% for s in integrations %}<tr><td>{{ s.name }}</td><td>{{ s.lane }}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">None: every step happens in the system.</p>{% endif %}
+
+<h2>Out of scope and assumptions</h2>
+{% if scope_items %}
+ {% for kind, items in scope_items.items() %}<p><b>{{ kind }}</b></p><ul>{% for t in items %}<li>{{ t }}</li>{% endfor %}</ul>{% endfor %}
+{% else %}<p class="muted">Nothing recorded.</p>{% endif %}
+
+{% if has_change %}
+<h2>Changes since the previous version</h2>
+<table><tr><th>Change</th><th>Section</th><th>Detail</th></tr>
+ {% for c in change_rows %}<tr><td class="{{ c.kind }}">{{ c.kind | capitalize }}</td><td>{{ c.section }}</td><td class="{{ c.kind }}">{{ c.text }}</td></tr>{% endfor %}
+</table>
+<p class="muted">Lanes re-signed: {{ change.changed_lanes | join(", ") or "none" }}.</p>
+{% endif %}
+
+</body></html>

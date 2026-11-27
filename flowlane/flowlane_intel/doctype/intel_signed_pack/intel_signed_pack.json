@@ -134,7 +134,8 @@
    "fieldname": "diagram_svg",
    "fieldtype": "Long Text",
    "label": "Diagram Svg",
-   "read_only": 1
+   "read_only": 1,
+   "ignore_xss_filter": 1
   },
   {
    "fieldname": "pdf",
