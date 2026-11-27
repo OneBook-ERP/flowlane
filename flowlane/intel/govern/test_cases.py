@@ -54,6 +54,7 @@ class CaseTestCase(IntelDesignTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
 		self.map = self.make_design()
+		frappe.db.delete("Intel Signed Pack", {"company": TEST_COMPANY})  # no leaked pack may be in force
 		for email in (USER, OTHER):
 			if not frappe.db.exists("User", email):
 				frappe.get_doc({"doctype": "User", "email": email, "first_name": email.split("@")[0], "send_welcome_email": 0}).insert(ignore_permissions=True)
