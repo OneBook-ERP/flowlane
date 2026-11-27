@@ -24,7 +24,7 @@ def ensure_supplier(name: str = DEFAULT_SUPPLIER) -> str:
 	return name
 
 
-def ensure_item(code: str = DEFAULT_ITEM) -> str:
+def ensure_item(code: str = DEFAULT_ITEM, is_stock_item: int = 1) -> str:
 	if not frappe.db.exists("Item", code):
 		frappe.get_doc(
 			{
@@ -33,7 +33,7 @@ def ensure_item(code: str = DEFAULT_ITEM) -> str:
 				"item_name": code,
 				"item_group": "All Item Groups",
 				"stock_uom": "Nos",
-				"is_stock_item": 1,
+				"is_stock_item": is_stock_item,
 			}
 		).insert(ignore_permissions=True)
 	return code
@@ -151,3 +151,125 @@ def _fresh_po(company, item, qty, warehouse, day):
 
 def total_of(doctype: str, name: str) -> float:
 	return flt(frappe.db.get_value(doctype, name, "grand_total"))
+
+
+# ---------------------------------------------------------------- single-document builders (demo generator)
+# Each returns a submitted document name (or an inserted draft where the caller controls the submit), never commits.
+
+
+def ensure_customer(name: str = "Demo Customer") -> str:
+	if not frappe.db.exists("Customer", name):
+		frappe.get_doc(
+			{
+				"doctype": "Customer",
+				"customer_name": name,
+				"customer_type": "Company",
+				"customer_group": frappe.db.get_value("Customer Group", {"is_group": 0}, "name"),
+				"territory": frappe.db.get_value("Territory", {"is_group": 0}, "name"),
+			}
+		).insert(ignore_permissions=True)
+	return name
+
+
+def _row(item, qty, warehouse, day, rate=None):
+	row = {"item_code": item, "qty": qty, "warehouse": warehouse, "schedule_date": add_days(day, 7)}
+	if rate is not None:
+		row["rate"] = rate
+	return row
+
+
+def make_material_request(company: str, item: str, qty: float, day) -> str:
+	day = getdate(day)
+	doc = frappe.get_doc(
+		{
+			"doctype": "Material Request",
+			"material_request_type": "Purchase",
+			"company": company,
+			"transaction_date": day,
+			"schedule_date": add_days(day, 7),
+			"items": [_row(item, qty, warehouse_for(company), day)],
+		}
+	)
+	return _save_submit(doc, day, ()).name
+
+
+def make_sales_order(company: str, customer: str, item: str, qty: float, rate: float, day) -> str:
+	day = getdate(day)
+	# The SO -> PO mapper inserts the PO dated today, so the SO's delivery date must not be before today.
+	delivery = add_days(getdate(), 30)
+	doc = frappe.get_doc(
+		{
+			"doctype": "Sales Order",
+			"company": company,
+			"customer": customer,
+			"transaction_date": day,
+			"delivery_date": delivery,
+			"items": [{**_row(item, qty, warehouse_for(company), day, rate), "delivery_date": delivery}],
+		}
+	)
+	return _save_submit(doc, day, ()).name
+
+
+def insert_purchase_order(company, supplier, item, qty, rate, day, mr: str | None = None, so: str | None = None):
+	"""Insert (not submit) a PO: mapped from `mr` or `so` when given, otherwise a direct PO. Returns the draft doc."""
+	day = getdate(day)
+	if mr:
+		po = make_purchase_order(mr)
+	elif so:
+		from erpnext.selling.doctype.sales_order.sales_order import make_purchase_order as po_from_so
+
+		po = po_from_so(so, selected_items=[{"item_code": item, "supplier": supplier}])[0]
+	else:
+		po = _fresh_po(company, item, qty, warehouse_for(company), day)
+	po.supplier, po.company, po.transaction_date, po.schedule_date = supplier, company, day, add_days(day, 7)
+	for row in po.items:
+		row.rate, row.schedule_date = rate, add_days(day, 7)
+	po.flags.ignore_permissions = True
+	po.insert() if po.is_new() else po.save()  # the SO mapper returns an already inserted draft
+	return po
+
+
+def make_receipt(po: str, day) -> str:
+	return _save_submit(make_purchase_receipt(po), getdate(day), ("posting_date",)).name
+
+
+def make_invoice(source_doctype: str, source: str, day) -> str:
+	"""A Purchase Invoice from a Purchase Receipt or a Purchase Order (the skip-receipt path)."""
+	day = getdate(day)
+	if source_doctype == "Purchase Receipt":
+		from erpnext.stock.doctype.purchase_receipt.purchase_receipt import make_purchase_invoice as pi_from_pr
+
+		pi = pi_from_pr(source)
+	else:
+		pi = make_purchase_invoice(source)
+	pi.bill_no, pi.bill_date, pi.due_date = f"BILL-{source}", day, add_days(day, 30)
+	return _save_submit(pi, day, ("posting_date",)).name
+
+
+def make_payment(ref_doctype: str, ref_name: str, day) -> str:
+	"""A Payment Entry against a Purchase Invoice, or an advance against a Purchase Order."""
+	day = getdate(day)
+	pe = get_payment_entry(ref_doctype, ref_name)
+	pe.reference_no, pe.reference_date = f"REF-{ref_name}", day
+	return _save_submit(pe, day, ("posting_date",)).name
+
+
+def make_return(receipt: str, day) -> str:
+	from erpnext.controllers.sales_and_purchase_return import make_return_doc
+
+	return _save_submit(make_return_doc("Purchase Receipt", receipt), getdate(day), ("posting_date",)).name
+
+
+def cancel_and_amend(invoice: str, day) -> str:
+	"""Cancel a submitted Purchase Invoice and submit its amendment dated `day`; returns the new name."""
+	old = frappe.get_doc("Purchase Invoice", invoice)
+	old.flags.ignore_permissions = True
+	old.cancel()
+	new = frappe.copy_doc(old)
+	new.amended_from, new.docstatus = old.name, 0
+	for fresh, was in zip(new.items, old.items, strict=True):
+		for link in ("purchase_order", "po_detail", "purchase_receipt", "pr_detail"):
+			fresh.set(link, was.get(link))
+	day = getdate(day)
+	new.bill_no, new.bill_date, new.due_date = old.bill_no, day, add_days(day, 30)
+	return _save_submit(new, day, ("posting_date",)).name

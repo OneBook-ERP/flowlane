@@ -62,12 +62,13 @@ class TestGenerate(IntelDesignTestCase):
 			r.step_id: r.intel_state
 			for r in frappe.get_all("Flowlane Map Step", filters={"process_map": self.map}, fields=["step_id", "intel_state"])
 		}
+		# Purchase Invoice: the demo PO Approval workflow (a legitimate 'Configured' signal) may exist on Purchase Order
 		self.assertEqual(states["Purchase Receipt"], "Standard")
-		self.assertFalse(_is_configured("Purchase Order"))
+		self.assertFalse(_is_configured("Purchase Invoice"))
 		field = frappe.get_doc(
 			{
 				"doctype": "Custom Field",
-				"dt": "Purchase Order",
+				"dt": "Purchase Invoice",
 				"fieldname": "intel_test_field",
 				"fieldtype": "Data",
 				"label": "Intel Test",
@@ -75,7 +76,7 @@ class TestGenerate(IntelDesignTestCase):
 			}
 		).insert()
 		self.addCleanup(self._drop_field, field.name)
-		self.assertTrue(_is_configured("Purchase Order"))
+		self.assertTrue(_is_configured("Purchase Invoice"))
 
 	def test_deviation_variant_marked(self):
 		apply_variants(self.map, ["Skip receipt"])

@@ -1,0 +1,91 @@
+"""Ground truth for the demo data: what was planted, computed from what was actually created."""
+
+import json
+from statistics import median
+
+import frappe
+from frappe.utils import date_diff, getdate
+
+FILE = ("private", "files", "intel_ground_truth.json")
+
+
+def path() -> str:
+	return frappe.get_site_path(*FILE)
+
+
+def load() -> dict:
+	try:
+		with open(path()) as f:
+			return json.load(f)
+	except FileNotFoundError:
+		return {}
+
+
+def save(truth: dict) -> str:
+	with open(path(), "w") as f:
+		json.dump(truth, f, indent=2, sort_keys=True, default=str)
+	return path()
+
+
+def _pct(count: int, total: int) -> float:
+	return round(100.0 * count / total, 1) if total else 0.0
+
+
+def _median_days(records: list[dict], a: str, b: str):
+	gaps = [date_diff(getdate(r["dates"][b]), getdate(r["dates"][a])) for r in records if a in r["dates"] and b in r["dates"]]
+	return median(gaps) if gaps else None
+
+
+def summarize(records: list[dict], events: int) -> dict:
+	n = len(records)
+	count = lambda pred: sum(1 for r in records if pred(r))  # noqa: E731
+	starts = {k: count(lambda r, k=k: r["start"] == k) for k in ("mr", "so", "direct")}
+	transitions = {
+		"Material Request -> Purchase Order": starts["mr"],
+		"Sales Order -> Purchase Order": starts["so"],
+		"(new) -> Purchase Order": starts["direct"],
+		"Purchase Order -> Purchase Receipt": count(lambda r: r.get("pr")),
+		"Purchase Order -> Purchase Invoice": count(lambda r: not r.get("pr")),
+		"Purchase Receipt -> Purchase Invoice": count(lambda r: r.get("pr")),
+		"Purchase Invoice -> Payment Entry": count(lambda r: r.get("pe")),
+		"Purchase Order -> Payment Entry": count(lambda r: r.get("adv_pe")),
+		"Purchase Receipt -> Purchase Receipt (return)": count(lambda r: r.get("ret")),
+		"Purchase Invoice -> Purchase Invoice (cancel & amend)": count(lambda r: r.get("rework")),
+	}
+	return {
+		"chains": n,
+		"events": events,
+		"start_mix_pct": {
+			"MR->PO": _pct(starts["mr"], n),
+			"SO->PO": _pct(starts["so"], n),
+			"direct PO": _pct(starts["direct"], n),
+		},
+		"starts": starts,
+		"transitions": transitions,
+		"skip_pr_pct": _pct(count(lambda r: not r.get("pr")), n),
+		"rework_pct": _pct(count(lambda r: r.get("rework")), n),
+		"return_pct": _pct(count(lambda r: r.get("ret")), n),
+		"paid_pi_pct": _pct(count(lambda r: r.get("pe")), n),
+		"advance_pct": _pct(count(lambda r: r.get("adv_pe")), n),
+		"po_over_50k_pct": _pct(count(lambda r: r["po_total"] > 50000), n),
+		"role_violation_pos": sorted(r["po"] for r in records if r.get("violation") == "role"),
+		"approval_bypass_pos": sorted(r["po"] for r in records if r.get("violation") == "bypass"),
+		"median_delay_days": {
+			"mr_to_po": _median_days(records, "mr", "po"),
+			"so_to_po": _median_days(records, "so", "po"),
+			"po_to_pr": _median_days(records, "po", "pr"),
+			"pr_to_pi": _median_days(records, "pr", "pi"),
+			"pi_to_pe": _median_days(records, "pi", "pe"),
+		},
+		"documents": {
+			doctype: sum(1 for r in records if r.get(key))
+			for doctype, key in (
+				("Material Request", "mr"),
+				("Sales Order", "so"),
+				("Purchase Order", "po"),
+				("Purchase Receipt", "pr"),
+				("Purchase Invoice", "pi_final"),
+				("Payment Entry", "pe"),
+			)
+		},
+	}

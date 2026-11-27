@@ -1,0 +1,66 @@
+"""Small-N run of the demo generator on the dedicated TEST companies (never the Demo companies); fully rolled back."""
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from flowlane.intel.demo import generate, masters
+from flowlane.intel.design.testing import TEST_COMPANIES, ensure_test_company
+
+N = 6
+
+
+class TestGenerateSmall(IntegrationTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		for name, abbr in zip(TEST_COMPANIES, ("TIC", "TIC2"), strict=True):
+			ensure_test_company(name, abbr)
+		frappe.db.set_default(generate.MARKER.format(frappe.scrub(TEST_COMPANIES[0])), "")
+		cls.truth = generate.run(TEST_COMPANIES, months=1, p2p_per_company=N, seed=7, commit=False, design=False, write_file=False)
+
+	@classmethod
+	def tearDownClass(cls):
+		frappe.set_user("Administrator")
+		frappe.db.rollback()
+		frappe.clear_cache()
+		super().tearDownClass()
+
+	def test_test_companies_only(self):
+		self.assertEqual(set(self.truth["companies"]), set(TEST_COMPANIES))
+
+	def test_chains_and_counts(self):
+		t = self.truth["companies"][TEST_COMPANIES[0]]
+		self.assertEqual(t["chains"], N)
+		self.assertEqual(sum(t["starts"].values()), N)
+		self.assertEqual(t["documents"]["Purchase Order"], N)
+		self.assertEqual(frappe.db.count("Purchase Order", {"company": TEST_COMPANIES[0], "docstatus": 1}), N)
+		self.assertGreater(t["events"], N * 4)
+		retail = self.truth["companies"][TEST_COMPANIES[1]]
+		self.assertEqual(retail["skip_pr_pct"], 0)
+		self.assertFalse(retail["role_violation_pos"] or retail["approval_bypass_pos"])
+
+	def test_planted_violations_are_real(self):
+		t = self.truth["companies"][TEST_COMPANIES[0]]
+		self.assertTrue(t["role_violation_pos"] and t["approval_bypass_pos"])
+		arjun = masters.user_email("Arjun")
+		for po in t["role_violation_pos"]:
+			self.assertEqual(frappe.db.get_value("Purchase Order", po, "owner"), arjun)
+			self.assertEqual(frappe.db.get_value("Intel Event", {"ref_name": po, "event": "Submitted"}, "user"), arjun)
+		for po in t["approval_bypass_pos"]:
+			self.assertGreater(frappe.db.get_value("Purchase Order", po, "grand_total"), masters.APPROVAL_LIMIT)
+			self.assertFalse(frappe.db.exists("Intel Event", {"ref_name": po, "event": "State Changed"}))
+		approved = frappe.get_all("Intel Event", filters={"ref_doctype": "Purchase Order", "workflow_state": "Approved", "event": "State Changed"}, pluck="ref_name")
+		self.assertTrue(approved)
+		self.assertFalse(set(approved) & set(t["approval_bypass_pos"]))
+
+	def test_events_are_backdated_and_exact(self):
+		rows = frappe.get_all("Intel Event", filters={"company": TEST_COMPANIES[0]}, fields=["ts", "ts_quality", "lane"])
+		self.assertTrue(rows)
+		self.assertTrue(all(r.ts_quality == "Exact" for r in rows))
+		self.assertTrue(all(str(r.ts)[:10] >= self.truth["window"]["start"] for r in rows))
+
+	def test_z_reset_removes_demo_documents(self):
+		generate.reset(TEST_COMPANIES, commit=False)
+		self.assertEqual(frappe.db.count("Purchase Order", {"company": ["in", TEST_COMPANIES], "supplier": ["in", masters.SUPPLIERS]}), 0)
+		self.assertEqual(frappe.db.count("Intel Event", {"company": ["in", TEST_COMPANIES], "user": ["like", f"%@{masters.DOMAIN}"]}), 0)
