@@ -50,3 +50,13 @@ class TestCycleGraph(IntegrationTestCase):
 		graph = build_cycle_graph("ZTEST")
 		self.assertTrue(any("Nonexistent DocType" in note for note in graph["notes"]))
 		self.assertNotIn("Nonexistent DocType", {n["id"] for n in graph["nodes"]})
+
+	def test_edge_flags_and_related(self):
+		graph = build_cycle_graph("P2P")
+		self.assertTrue(self._edge(graph, "Purchase Order", "Purchase Invoice", "Mapper")["in_variant"])
+		self.assertFalse(self._edge(graph, "Purchase Invoice", "Purchase Receipt", "Mapper")["in_variant"])
+		self.assertTrue(self._edge(graph, "Purchase Invoice", "Purchase Invoice", "Amend")["in_variant"])
+		self.assertNotIn("Dashboard", {e["kind"] for e in graph["edges"]})
+		self.assertTrue(graph["related"])
+		self.assertTrue(all(r["kind"] == "Dashboard" for r in graph["related"]))
+		self.assertTrue(all(e["source"] for e in graph["edges"]))

@@ -25,7 +25,7 @@ def build_cycle_graph(cycle: str) -> dict:
 	nodes = [_node(m) for m in members] + [_start_node()]
 	node_ids = {n["id"] for n in nodes}
 	gates = site_config.gate_states(cycle)
-	edges, stubs = _edges(node_ids, gates)
+	edges, stubs, related = _edges(node_ids, gates)
 	variants = _variants(cycle, edges)
 	_tag_edges(edges, variants)
 	return {
@@ -34,6 +34,7 @@ def build_cycle_graph(cycle: str) -> dict:
 		"nodes": nodes,
 		"edges": edges,
 		"stubs": stubs,
+		"related": related,
 		"variants": variants,
 		"notes": notes,
 	}
@@ -90,18 +91,21 @@ def _lanes(nodes: list) -> list[str]:
 	return lanes
 
 
-def _edges(node_ids: set, gates: list) -> tuple[list, list]:
+def _edges(node_ids: set, gates: list) -> tuple[list, list, list]:
 	rows = frappe.get_all("Intel Transition", filters={"active": 1}, fields=EDGE_FIELDS, order_by="name asc")
-	edges, stubs, seen = [], [], set()
+	edges, stubs, related, seen = [], [], [], set()
 	for row in rows:
 		if row.from_doctype not in node_ids:
 			continue
-		if row.to_doctype in node_ids:
+		if row.kind == "Dashboard":
+			if row.to_doctype in node_ids:
+				related.append({"from": row.from_doctype, "to": row.to_doctype, "kind": row.kind})
+		elif row.to_doctype in node_ids:
 			edges.append(_edge(row, gates))
 		elif (row.from_doctype, row.to_doctype) not in seen:
 			seen.add((row.from_doctype, row.to_doctype))
 			stubs.append({"from": row.from_doctype, "to": row.to_doctype})
-	return edges, stubs
+	return edges, stubs, related
 
 
 def _edge(row, gates: list) -> dict:
@@ -113,14 +117,22 @@ def _edge(row, gates: list) -> dict:
 		"to": row.to_doctype,
 		"kind": row.kind,
 		"variants": [],
+		"in_variant": False,
 		"requires_submitted": bool(row.requires_submitted),
 		"partial_allowed": bool(row.partial_allowed),
 		"gate": gate,
 		"blocked": bool(gate) and not gate["open"],
 		"loop": LOOPS.get(row.kind) if is_self else None,
 		"method": row.method,
-		"source": f"{row.source_file}:{row.source_line}" if row.source_file else "",
+		"source": _source(row),
 	}
+
+
+def _source(row) -> str:
+	if row.source_file:
+		return f"{row.source_file}:{row.source_line}"
+	method = row.method or ""
+	return "manual" if method.startswith("manual") else method
 
 
 def _variants(cycle: str, edges: list) -> list[dict]:
@@ -153,3 +165,4 @@ def _tag_edges(edges: list, variants: list) -> None:
 	for variant in variants:
 		for edge_id in variant["edge_ids"]:
 			by_id[edge_id]["variants"].append(variant["name"])
+			by_id[edge_id]["in_variant"] = True

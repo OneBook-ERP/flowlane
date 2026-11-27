@@ -12,6 +12,10 @@ class TestSiteConfig(IntegrationTestCase):
 		self.assertEqual(po["source"], "submit")
 		self.assertTrue(po["roles"])
 		self.assertNotIn("System Manager", po["roles"])
+		self.assertEqual(po["lane"], "Purchase")
+		self.assertEqual(site_config.lane_for("Purchase Receipt", "Stores")["lane"], "Stock")
+		self.assertEqual(site_config.role_family("Stock Master Manager"), "Stock")
+		self.assertEqual(site_config.role_family("Accounts User"), "Accounts")
 
 		def roles(doctype, perm):
 			return ["Clerk", "Store Keeper"] if perm == "create" else []

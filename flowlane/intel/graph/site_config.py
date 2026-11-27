@@ -7,6 +7,7 @@ import frappe
 
 IGNORED_ROLES = {"System Manager", "Administrator", "All", "Guest"}
 UNASSIGNED = "Unassigned"
+FAMILY_SUFFIX = re.compile(r"\s+(Master Manager|Manager|User|Master)$")
 CONDITION_RE = re.compile(r"^doc\.(\w+)\s*(==|!=|>=|<=|>|<)\s*(.+)$")
 
 
@@ -14,7 +15,7 @@ def lane_for(doctype: str, hint: str | None) -> dict:
 	for perm, source in (("submit", "submit"), ("create", "create")):
 		roles = _roles_with_perm(doctype, perm)
 		if roles:
-			return {"lane": _pick_role(roles, hint), "roles": roles, "source": source}
+			return {"lane": role_family(_pick_role(roles, hint)), "roles": roles, "source": source}
 	return {"lane": hint or UNASSIGNED, "roles": [], "source": "hint"}
 
 
@@ -31,13 +32,23 @@ def _roles_with_perm(doctype: str, perm: str) -> list[str]:
 	return sorted(roles - IGNORED_ROLES)
 
 
+def role_family(role: str) -> str:
+	"""'Purchase Manager' -> 'Purchase'; 'Stock Master Manager' -> 'Stock'."""
+	return FAMILY_SUFFIX.sub("", role).strip() or role
+
+
 def _pick_role(roles: list[str], hint: str | None) -> str:
 	if hint:
-		word = hint.lower()
 		for role in roles:
-			if word in role.lower() or role.lower() in word:
+			if _family_matches(role_family(role), hint):
 				return role
 	return roles[0]
+
+
+def _family_matches(family: str, hint: str) -> bool:
+	"""Same word, or sharing a 3-letter stem ('Stores' ~ 'Stock')."""
+	family, hint = family.lower(), hint.lower()
+	return family in hint or hint in family or family[:3] == hint[:3]
 
 
 def workflows_for(doctype: str) -> list[dict]:

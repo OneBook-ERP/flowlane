@@ -1,17 +1,17 @@
 {
  "cycle": "P2P",
  "lanes": [
-  "Purchase Manager",
-  "Purchase User",
-  "Accounts Manager",
-  "Sales Manager",
+  "Stock",
+  "Purchase",
+  "Accounts",
+  "Sales",
   "Start"
  ],
  "nodes": [
   {
    "id": "Material Request",
    "label": "Material Request",
-   "lane": "Purchase Manager",
+   "lane": "Stock",
    "lane_source": "submit",
    "markers": {
     "custom_fields": 0,
@@ -27,7 +27,7 @@
   {
    "id": "Request for Quotation",
    "label": "Request for Quotation",
-   "lane": "Purchase Manager",
+   "lane": "Purchase",
    "lane_source": "submit",
    "markers": {
     "custom_fields": 0,
@@ -43,7 +43,7 @@
   {
    "id": "Supplier Quotation",
    "label": "Supplier Quotation",
-   "lane": "Purchase Manager",
+   "lane": "Purchase",
    "lane_source": "submit",
    "markers": {
     "custom_fields": 0,
@@ -59,7 +59,7 @@
   {
    "id": "Purchase Order",
    "label": "Purchase Order",
-   "lane": "Purchase Manager",
+   "lane": "Purchase",
    "lane_source": "submit",
    "markers": {
     "custom_fields": 0,
@@ -75,7 +75,7 @@
   {
    "id": "Purchase Receipt",
    "label": "Purchase Receipt",
-   "lane": "Purchase User",
+   "lane": "Stock",
    "lane_source": "submit",
    "markers": {
     "custom_fields": 0,
@@ -91,7 +91,7 @@
   {
    "id": "Purchase Invoice",
    "label": "Purchase Invoice",
-   "lane": "Accounts Manager",
+   "lane": "Accounts",
    "lane_source": "submit",
    "markers": {
     "custom_fields": 0,
@@ -109,7 +109,7 @@
   {
    "id": "Payment Entry",
    "label": "Payment Entry",
-   "lane": "Accounts Manager",
+   "lane": "Accounts",
    "lane_source": "submit",
    "markers": {
     "custom_fields": 0,
@@ -127,7 +127,7 @@
   {
    "id": "Sales Order",
    "label": "Sales Order",
-   "lane": "Sales Manager",
+   "lane": "Sales",
    "lane_source": "submit",
    "markers": {
     "custom_fields": 0,
@@ -159,6 +159,7 @@
    "variants": [
     "Standard"
    ],
+   "in_variant": true,
    "requires_submitted": true,
    "partial_allowed": false,
    "gate": null,
@@ -176,6 +177,7 @@
     "Standard",
     "Make-to-order via MR"
    ],
+   "in_variant": true,
    "requires_submitted": true,
    "partial_allowed": false,
    "gate": null,
@@ -190,13 +192,14 @@
    "to": "Material Request",
    "kind": "Manual",
    "variants": [],
+   "in_variant": false,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": null,
    "method": "manual:new",
-   "source": ""
+   "source": "manual"
   },
   {
    "id": "200ccd57a850ee3ce3c86055e2e3ca6087127a7a",
@@ -206,13 +209,14 @@
    "variants": [
     "Cancel & amend"
    ],
+   "in_variant": true,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": "rework",
    "method": "linkspec:Amend:Purchase Order.amended_from",
-   "source": ""
+   "source": "linkspec:Amend:Purchase Order.amended_from"
   },
   {
    "id": "275fa87baf546a750ccf88e6adf3baafac050023",
@@ -222,6 +226,7 @@
    "variants": [
     "RFQ-led"
    ],
+   "in_variant": true,
    "requires_submitted": true,
    "partial_allowed": false,
    "gate": null,
@@ -238,13 +243,14 @@
    "variants": [
     "Cancel & amend"
    ],
+   "in_variant": true,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": "rework",
    "method": "linkspec:Amend:Purchase Invoice.amended_from",
-   "source": ""
+   "source": "linkspec:Amend:Purchase Invoice.amended_from"
   },
   {
    "id": "388c8d04d3fddb532d367acf4dd25b14c819925c",
@@ -252,13 +258,14 @@
    "to": "Supplier Quotation",
    "kind": "Amend",
    "variants": [],
+   "in_variant": false,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": "rework",
    "method": "linkspec:Amend:Supplier Quotation.amended_from",
-   "source": ""
+   "source": "linkspec:Amend:Supplier Quotation.amended_from"
   },
   {
    "id": "421f315a922e2a713a6f6b960747d7624f24623b",
@@ -266,13 +273,14 @@
    "to": "Request for Quotation",
    "kind": "Manual",
    "variants": [],
+   "in_variant": false,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": null,
    "method": "manual:new",
-   "source": ""
+   "source": "manual"
   },
   {
    "id": "4e39b7f067aa7cf6379ccb2ad62af15864e4dcf1",
@@ -280,13 +288,14 @@
    "to": "Purchase Receipt",
    "kind": "Amend",
    "variants": [],
+   "in_variant": false,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": "rework",
    "method": "linkspec:Amend:Purchase Receipt.amended_from",
-   "source": ""
+   "source": "linkspec:Amend:Purchase Receipt.amended_from"
   },
   {
    "id": "6535feff92a34062c7d778ff11fe980d564f4797",
@@ -296,13 +305,14 @@
    "variants": [
     "Debit note"
    ],
+   "in_variant": true,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": "return",
    "method": "linkspec:Return:Purchase Invoice.return_against",
-   "source": ""
+   "source": "linkspec:Return:Purchase Invoice.return_against"
   },
   {
    "id": "656e7a362f44961332edf7f059ee30b90569ed33",
@@ -312,27 +322,14 @@
    "variants": [
     "Direct PO"
    ],
+   "in_variant": true,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": null,
    "method": "manual:new",
-   "source": ""
-  },
-  {
-   "id": "6c36ca727b0d427084b1acc926698258fdb32a8f",
-   "from": "Purchase Receipt",
-   "to": "Material Request",
-   "kind": "Dashboard",
-   "variants": [],
-   "requires_submitted": false,
-   "partial_allowed": false,
-   "gate": null,
-   "blocked": false,
-   "loop": null,
-   "method": "dashboard:purchase_receipt_no",
-   "source": ""
+   "source": "manual"
   },
   {
    "id": "6cd819b95df95f5d1659a3a6f3e2d2373b4115b3",
@@ -343,6 +340,7 @@
     "Standard",
     "Make-to-order via MR"
    ],
+   "in_variant": true,
    "requires_submitted": false,
    "partial_allowed": true,
    "gate": null,
@@ -352,32 +350,19 @@
    "source": "/workspace/development/onebook-bench/apps/erpnext/erpnext/stock/doctype/material_request/material_request.py:1031"
   },
   {
-   "id": "81a5139e618c4ca614c497e2cdca816b89f47efc",
-   "from": "Material Request",
-   "to": "Purchase Receipt",
-   "kind": "Dashboard",
-   "variants": [],
-   "requires_submitted": false,
-   "partial_allowed": false,
-   "gate": null,
-   "blocked": false,
-   "loop": null,
-   "method": "dashboard:material_request",
-   "source": ""
-  },
-  {
    "id": "82cf1ff1b988322461a684231e9cda7aa2a793c2",
    "from": "Sales Order",
    "to": "Payment Entry",
    "kind": "Payment Reference",
    "variants": [],
+   "in_variant": false,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": null,
    "method": "linkspec:Payment Reference:Payment Entry Reference.reference_name",
-   "source": ""
+   "source": "linkspec:Payment Reference:Payment Entry Reference.reference_name"
   },
   {
    "id": "8439878a22bb32b5e2068229e34199608098d775",
@@ -385,13 +370,14 @@
    "to": "Material Request",
    "kind": "Amend",
    "variants": [],
+   "in_variant": false,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": "rework",
    "method": "linkspec:Amend:Material Request.amended_from",
-   "source": ""
+   "source": "linkspec:Amend:Material Request.amended_from"
   },
   {
    "id": "8530a4acd199f274e8cfd10416089f0a8a47ec11",
@@ -401,6 +387,7 @@
    "variants": [
     "Standard"
    ],
+   "in_variant": true,
    "requires_submitted": true,
    "partial_allowed": true,
    "gate": null,
@@ -415,13 +402,14 @@
    "to": "Payment Entry",
    "kind": "Manual",
    "variants": [],
+   "in_variant": false,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": null,
    "method": "manual:new",
-   "source": ""
+   "source": "manual"
   },
   {
    "id": "8a5e8a03992c1419add13a63182b367f593b87d1",
@@ -429,13 +417,14 @@
    "to": "Payment Entry",
    "kind": "Amend",
    "variants": [],
+   "in_variant": false,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": "rework",
    "method": "linkspec:Amend:Payment Entry.amended_from",
-   "source": ""
+   "source": "linkspec:Amend:Payment Entry.amended_from"
   },
   {
    "id": "91de2ac6a18082c7e5691fd79593d4ca8547ba00",
@@ -445,6 +434,7 @@
    "variants": [
     "RFQ-led"
    ],
+   "in_variant": true,
    "requires_submitted": true,
    "partial_allowed": false,
    "gate": null,
@@ -461,13 +451,14 @@
    "variants": [
     "Purchase return"
    ],
+   "in_variant": true,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": "return",
    "method": "linkspec:Return:Purchase Receipt.return_against",
-   "source": ""
+   "source": "linkspec:Return:Purchase Receipt.return_against"
   },
   {
    "id": "9c21ef19a06100ac46294c59d5d8901a36ebe573",
@@ -477,6 +468,7 @@
    "variants": [
     "Standard"
    ],
+   "in_variant": true,
    "requires_submitted": true,
    "partial_allowed": false,
    "gate": null,
@@ -493,13 +485,14 @@
    "variants": [
     "Standard"
    ],
+   "in_variant": true,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": null,
    "method": "linkspec:Payment Reference:Payment Entry Reference.reference_name",
-   "source": ""
+   "source": "linkspec:Payment Reference:Payment Entry Reference.reference_name"
   },
   {
    "id": "a40b8bb1e0b6aee8e7f579d76e6be0de0095dce6",
@@ -509,6 +502,7 @@
    "variants": [
     "Make-to-order direct"
    ],
+   "in_variant": true,
    "requires_submitted": true,
    "partial_allowed": false,
    "gate": null,
@@ -525,6 +519,7 @@
    "variants": [
     "Skip receipt"
    ],
+   "in_variant": true,
    "requires_submitted": true,
    "partial_allowed": true,
    "gate": {
@@ -549,13 +544,14 @@
    "variants": [
     "Receipt without PO"
    ],
+   "in_variant": true,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": null,
    "method": "manual:new",
-   "source": ""
+   "source": "manual"
   },
   {
    "id": "b525b72cb4aba9b14515889759e2d193b23d4d90",
@@ -563,6 +559,7 @@
    "to": "Purchase Invoice",
    "kind": "Mapper",
    "variants": [],
+   "in_variant": false,
    "requires_submitted": true,
    "partial_allowed": false,
    "gate": null,
@@ -570,20 +567,6 @@
    "loop": null,
    "method": "erpnext.buying.doctype.supplier_quotation.supplier_quotation.make_purchase_invoice",
    "source": "/workspace/development/onebook-bench/apps/erpnext/erpnext/buying/doctype/supplier_quotation/supplier_quotation.py:342"
-  },
-  {
-   "id": "b5d7183a56c62cc2f5d0949690ee14157be00aa8",
-   "from": "Material Request",
-   "to": "Purchase Receipt",
-   "kind": "Dashboard",
-   "variants": [],
-   "requires_submitted": false,
-   "partial_allowed": false,
-   "gate": null,
-   "blocked": false,
-   "loop": null,
-   "method": "dashboard:items.material_request",
-   "source": ""
   },
   {
    "id": "d54566dde4f6bcce2012278fa5da234ebeea585b",
@@ -594,6 +577,7 @@
     "Quotation-led",
     "RFQ-led"
    ],
+   "in_variant": true,
    "requires_submitted": true,
    "partial_allowed": true,
    "gate": null,
@@ -608,13 +592,14 @@
    "to": "Sales Order",
    "kind": "Amend",
    "variants": [],
+   "in_variant": false,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": "rework",
    "method": "linkspec:Amend:Sales Order.amended_from",
-   "source": ""
+   "source": "linkspec:Amend:Sales Order.amended_from"
   },
   {
    "id": "dc0c00201c6998669f4fcbc59d37b77645102598",
@@ -622,13 +607,14 @@
    "to": "Supplier Quotation",
    "kind": "Manual",
    "variants": [],
+   "in_variant": false,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": null,
    "method": "manual:new",
-   "source": ""
+   "source": "manual"
   },
   {
    "id": "deef645042cd16beacd1104bd29bd15004638bfc",
@@ -636,13 +622,14 @@
    "to": "Sales Order",
    "kind": "Manual",
    "variants": [],
+   "in_variant": false,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": null,
    "method": "manual:new",
-   "source": ""
+   "source": "manual"
   },
   {
    "id": "e8a6f6589c0491c2d75aa86ed3a19ea929fc3935",
@@ -652,6 +639,7 @@
    "variants": [
     "Direct invoice"
    ],
+   "in_variant": true,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": {
@@ -666,7 +654,7 @@
    "blocked": false,
    "loop": null,
    "method": "manual:new",
-   "source": ""
+   "source": "manual"
   },
   {
    "id": "e9783205c3a206b3c5fe6a7d8a95043edd2fb9df",
@@ -676,13 +664,14 @@
    "variants": [
     "Advance payment against PO"
    ],
+   "in_variant": true,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": null,
    "method": "linkspec:Payment Reference:Payment Entry Reference.reference_name",
-   "source": ""
+   "source": "linkspec:Payment Reference:Payment Entry Reference.reference_name"
   },
   {
    "id": "eb995b7ec283e2a8c803794808cd58c6a7e5edf4",
@@ -692,6 +681,7 @@
    "variants": [
     "Quotation-led"
    ],
+   "in_variant": true,
    "requires_submitted": true,
    "partial_allowed": true,
    "gate": null,
@@ -708,6 +698,7 @@
    "variants": [
     "Make-to-order via MR"
    ],
+   "in_variant": true,
    "requires_submitted": true,
    "partial_allowed": true,
    "gate": null,
@@ -722,13 +713,14 @@
    "to": "Request for Quotation",
    "kind": "Amend",
    "variants": [],
+   "in_variant": false,
    "requires_submitted": false,
    "partial_allowed": false,
    "gate": null,
    "blocked": false,
    "loop": "rework",
    "method": "linkspec:Amend:Request for Quotation.amended_from",
-   "source": ""
+   "source": "linkspec:Amend:Request for Quotation.amended_from"
   },
   {
    "id": "f27e4d8e1c3e40d15a31735b6472e5f37a74652e",
@@ -738,6 +730,7 @@
    "variants": [
     "RFQ-led"
    ],
+   "in_variant": true,
    "requires_submitted": true,
    "partial_allowed": false,
    "gate": null,
@@ -752,6 +745,7 @@
    "to": "Purchase Receipt",
    "kind": "Mapper",
    "variants": [],
+   "in_variant": false,
    "requires_submitted": true,
    "partial_allowed": true,
    "gate": null,
@@ -799,16 +793,8 @@
    "to": "Sales Invoice"
   },
   {
-   "from": "Purchase Order",
-   "to": "Delivery Note"
-  },
-  {
    "from": "Material Request",
    "to": "Pick List"
-  },
-  {
-   "from": "Material Request",
-   "to": "Delivery Note"
   },
   {
    "from": "Supplier Quotation",
@@ -845,6 +831,23 @@
   {
    "from": "Sales Order",
    "to": "Project"
+  }
+ ],
+ "related": [
+  {
+   "from": "Purchase Receipt",
+   "to": "Material Request",
+   "kind": "Dashboard"
+  },
+  {
+   "from": "Material Request",
+   "to": "Purchase Receipt",
+   "kind": "Dashboard"
+  },
+  {
+   "from": "Material Request",
+   "to": "Purchase Receipt",
+   "kind": "Dashboard"
   }
  ],
  "variants": [
