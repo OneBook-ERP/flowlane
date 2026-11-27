@@ -1,29 +1,15 @@
 import frappe
-from frappe.tests import IntegrationTestCase
 
 from flowlane.intel.design.clone import clone_design
-from flowlane.intel.design.generate import generate_tobe
-from flowlane.intel.design.guard import intel_write
+from flowlane.intel.design.testing import CYCLE, TEST_COMPANY, TEST_COMPANY_2, IntelDesignTestCase
 
-CYCLE = "P2P"
-COMPANY = "Demo Trading Co"
-OTHER = "Demo Retail Co"
+COMPANY = TEST_COMPANY
+OTHER = TEST_COMPANY_2
 
 
-class TestClone(IntegrationTestCase):
+class TestClone(IntelDesignTestCase):
 	def setUp(self):
-		self.addCleanup(self._cleanup)
-		if not frappe.db.exists("Company", OTHER):
-			frappe.get_doc(
-				{
-					"doctype": "Company",
-					"company_name": OTHER,
-					"abbr": "DRC",
-					"default_currency": "INR",
-					"country": "India",
-				}
-			).insert()
-		self.map = generate_tobe(CYCLE, COMPANY)
+		self.map = self.make_design()
 		step = frappe.db.get_value("Flowlane Map Step", {"process_map": self.map, "step_id": "Purchase Order"})
 		for status in ("Open", "Verified"):
 			frappe.get_doc(

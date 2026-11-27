@@ -1,41 +1,20 @@
 import json
 
 import frappe
-from frappe.tests import IntegrationTestCase
 
 from flowlane.intel.design.generate import _is_configured, apply_variants, generate_tobe
-from flowlane.intel.design.guard import intel_write
+from flowlane.intel.design.testing import CYCLE, TEST_COMPANY, IntelDesignTestCase
 
-CYCLE = "P2P"
-COMPANY = "Demo Trading Co"
+COMPANY = TEST_COMPANY
 
 
-class TestGenerate(IntegrationTestCase):
+class TestGenerate(IntelDesignTestCase):
 	def setUp(self):
-		self._committed = False
-		self.addCleanup(self._cleanup)
-		self.map = generate_tobe(CYCLE, COMPANY)
-
-	def _cleanup(self):
-		# LIFO: runs after any in-test cleanup that had to commit (DDL commits implicitly)
-		frappe.db.rollback()
-		with intel_write():
-			for doctype in ("Intel Rule", "Intel Role Matrix Row", "Flowlane Map Step"):
-				for name in frappe.get_all(doctype, filters={"process_map": ["in", self._maps()]}, pluck="name"):
-					frappe.delete_doc(doctype, name, force=True, ignore_missing=True)
-			for name in self._maps():
-				frappe.delete_doc("Flowlane Process Map", name, force=True, ignore_missing=True)
-		if self._committed:
-			frappe.db.commit()
+		self.map = self.make_design()
 
 	def _drop_field(self, name):
 		frappe.delete_doc("Custom Field", name, force=True)
 		frappe.db.commit()
-
-	def _maps(self):
-		return frappe.get_all(
-			"Flowlane Process Map", filters={"intel_cycle": CYCLE, "intel_company": COMPANY}, pluck="name"
-		)
 
 	def _step_ids(self):
 		return {
@@ -95,7 +74,6 @@ class TestGenerate(IntegrationTestCase):
 				"is_system_generated": 0,
 			}
 		).insert()
-		self._committed = True  # Custom Field DDL commits the setUp data; _cleanup removes it
 		self.addCleanup(self._drop_field, field.name)
 		self.assertTrue(_is_configured("Purchase Order"))
 

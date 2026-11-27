@@ -1,0 +1,67 @@
+"""Shared helpers for Designer tests: dedicated test companies, so tests never touch real demo designs."""
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from flowlane.intel.design.generate import _existing_map, generate_tobe
+from flowlane.intel.design.guard import intel_write
+
+CYCLE = "P2P"
+TEST_COMPANY = "_Test Intel Co"
+TEST_COMPANY_2 = "_Test Intel Co 2"
+TEST_COMPANIES = (TEST_COMPANY, TEST_COMPANY_2)
+MAP_CHILDREN = ("Intel Gap", "Intel Rule", "Intel Role Matrix Row", "Intel Scope Item", "Flowlane Map Step")
+
+
+def ensure_test_company(name: str = TEST_COMPANY, abbr: str = "TIC") -> str:
+	"""Create (once, committed) a dedicated test company; safe to call repeatedly."""
+	if not frappe.db.exists("Company", name):
+		frappe.get_doc(
+			{
+				"doctype": "Company",
+				"company_name": name,
+				"abbr": abbr,
+				"default_currency": "INR",
+				"country": "India",
+			}
+		).insert(ignore_permissions=True)
+		frappe.db.commit()
+	return name
+
+
+def delete_maps(maps: list[str]) -> None:
+	"""Delete the given maps with their gaps, rules, role rows, scope items and steps."""
+	with intel_write():
+		for doctype in MAP_CHILDREN:
+			for name in frappe.get_all(doctype, filters={"process_map": ["in", maps]}, pluck="name"):
+				frappe.delete_doc(doctype, name, force=True, ignore_missing=True)
+		for name in maps:
+			frappe.delete_doc("Flowlane Process Map", name, force=True, ignore_missing=True)
+
+
+def company_maps(cycle: str = CYCLE) -> list[str]:
+	return frappe.get_all(
+		"Flowlane Process Map", filters={"intel_cycle": cycle, "intel_company": ["in", TEST_COMPANIES]}, pluck="name"
+	)
+
+
+class IntelDesignTestCase(IntegrationTestCase):
+	"""Base: `make_design()` returns a freshly generated map in a test company; cleanup removes only test-company maps."""
+
+	def make_design(self, company: str = TEST_COMPANY, variants: list[str] | None = None) -> str:
+		for name in TEST_COMPANIES:
+			ensure_test_company(name, "TIC" if name == TEST_COMPANY else "TIC2")
+		if not getattr(self, "_cleanup_registered", False):
+			self.addCleanup(self.cleanup_designs)
+			self._cleanup_registered = True
+		delete_maps(company_maps())  # leftovers of a crashed earlier run, test companies only
+		self.assertIsNone(_existing_map(CYCLE, company), "test scope must start empty")
+		name = generate_tobe(CYCLE, company, variants)
+		self.assertEqual(frappe.db.get_value("Flowlane Process Map", name, "intel_company"), company)
+		return name
+
+	def cleanup_designs(self) -> None:
+		frappe.set_user("Administrator")
+		frappe.db.rollback()
+		delete_maps(company_maps())
+		frappe.db.commit()
