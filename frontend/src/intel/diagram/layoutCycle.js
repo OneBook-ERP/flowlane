@@ -92,14 +92,18 @@ function portOffsets(edges, byId) {
   const groups = {}
   for (const e of edges) {
     if (!isForward(byId[e.from], byId[e.to])) {
-      ;(groups[`bout:${e.from}`] ||= []).push({ e, other: byId[e.to], key: 'bout', axis: 'x' })
-      ;(groups[`bin:${e.to}`] ||= []).push({ e, other: byId[e.from], key: 'bin', axis: 'x' })
+      ;(groups[`b:${e.from}`] ||= []).push({ e, other: byId[e.to], key: 'bout', axis: 'x' })
+      ;(groups[`b:${e.to}`] ||= []).push({ e, other: byId[e.from], key: 'bin', axis: 'x' })
       continue
     }
     ;(groups[`out:${e.from}`] ||= []).push({ e, other: byId[e.to], key: 'out' })
     ;(groups[`in:${e.to}`] ||= []).push({ e, other: byId[e.from], key: 'in' })
   }
   const offsets = {}
+  let depthIndex = 0
+  for (const e of edges) {
+    if (!isForward(byId[e.from], byId[e.to])) (offsets[e.id] ||= {}).depth = depthIndex++
+  }
   for (const list of Object.values(groups)) {
     const ax = list[0].axis
     list.sort((p, q) => p.other[ax || 'y'] - q.other[ax || 'y'] || p.e.id.localeCompare(q.e.id))
@@ -141,8 +145,9 @@ function forwardEdge(edge, from, to, port, ctx) {
   const gy = gutterY(from, to, ctx.bands)
   const cy = sy + (gy - sy) * 1.35
   const cy2 = ty + (gy - ty) * 1.35
+  // Residual grazing of long edges is a known limit: the renderer draws edges beneath nodes.
   const routed = [{ x: sx, y: sy }, { x: sx + dx, y: cy }, { x: to.x - dx, y: cy2 }, { x: to.x, y: ty }]
-  return curved(edge, hitsNode(routed, ctx.nodes, from, to) > hitsNode(direct, ctx.nodes, from, to) ? direct : routed)
+  return curved(edge, hitsNode(routed, ctx.nodes, from, to) >= hitsNode(direct, ctx.nodes, from, to) ? direct : routed)
 }
 
 function bezierAt(p, t) {
@@ -177,7 +182,7 @@ function backwardEdge(edge, from, to, port) {
   const sx = from.x + from.w / 2 + (port.bout || 0)
   const tx = to.x + to.w / 2 + (port.bin || 0)
   const bottom = Math.max(from.y + from.h, to.y + to.h)
-  const depth = bottom + BACK_RISE + 10
+  const depth = bottom + BACK_RISE + 10 + (port.depth || 0) * 8
   return curved(edge, [
     { x: sx, y: from.y + from.h }, { x: sx, y: depth }, { x: tx, y: depth }, { x: tx, y: to.y + to.h },
   ])

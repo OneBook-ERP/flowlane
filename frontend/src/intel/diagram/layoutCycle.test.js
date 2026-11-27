@@ -82,13 +82,13 @@ describe('layoutCycle', () => {
     expect(n.y + n.h).toBeLessThanOrEqual(band.y + band.height)
   })
 
-  it('keeps lane min height 120 and a layer gap of at least 120', async () => {
+  it('keeps lane min height 120 and a layer gap of at least 120 (x distance 280)', async () => {
     const out = await layoutCycle(graph)
     for (const l of out.lanes) expect(l.height).toBeGreaterThanOrEqual(120)
     const boxes = out.nodes.filter((n) => n.shape === 'box').sort((a, b) => a.x - b.x)
     for (let i = 1; i < boxes.length; i++) {
       const dx = boxes[i].x - boxes[i - 1].x
-      if (dx > 1) expect(dx).toBeGreaterThanOrEqual(160 + 120 - 1)
+      if (dx > 1) expect(dx).toBeGreaterThanOrEqual(280)
     }
   })
 
@@ -99,5 +99,19 @@ describe('layoutCycle', () => {
       expect(e.labelX).toBeCloseTo((a.x + 3 * b.x + 3 * c.x + d.x) / 8, 5)
       expect(e.labelY).toBeCloseTo((a.y + 3 * b.y + 3 * c.y + d.y) / 8, 5)
     }
+  })
+
+  it('gives backward out and in ports on one node distinct bottom x', async () => {
+    const mk = (id) => ({ id, label: id, lane: 'L' })
+    const edge = (id, from, to) => ({ id, from, to, kind: 'k', in_variant: true })
+    const g = {
+      lanes: ['L'],
+      nodes: [mk('A'), mk('B'), mk('C')],
+      edges: [edge('e1', 'A', 'B'), edge('e2', 'B', 'C'), edge('e3', 'B', 'A'), edge('e4', 'C', 'B')],
+    }
+    const out = await layoutCycle(g)
+    const outEdge = out.edges.find((e) => e.id === 'e3')
+    const inEdge = out.edges.find((e) => e.id === 'e4')
+    expect(outEdge.points[0].x).not.toBeCloseTo(inEdge.points[3].x, 1)
   })
 })
