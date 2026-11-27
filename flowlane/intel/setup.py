@@ -29,7 +29,11 @@ def _enqueue_extraction() -> None:
 		return
 	try:
 		frappe.enqueue(
-			"flowlane.intel.extract.runner.run_extraction", queue="long", enqueue_after_commit=True
+			"flowlane.intel.extract.runner.run_extraction",
+			queue="long",
+			enqueue_after_commit=True,
+			job_id="flowlane_intel_extract",
+			deduplicate=True,
 		)
 	except Exception:
 		frappe.log_error("Could not enqueue Intel extraction")

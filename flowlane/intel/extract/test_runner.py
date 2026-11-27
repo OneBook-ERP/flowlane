@@ -89,3 +89,8 @@ class TestRunner(IntegrationTestCase):
 		run = run_extraction()
 		self.assertEqual(frappe.db.get_value("Intel Transition", fp, "active"), 0)
 		self.assertIn(fp, _diff(run)["removed"])
+
+	def test_payment_reference_limited_to_valid_targets(self):
+		self.assertFalse(_get("Material Request", "Payment Entry", "Payment Reference"))
+		self.assertTrue(_get("Purchase Order", "Payment Entry", "Payment Reference"))
+		self.assertTrue(_get("Purchase Invoice", "Payment Entry", "Payment Reference"))

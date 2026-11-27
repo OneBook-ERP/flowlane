@@ -11,6 +11,8 @@ from flowlane.intel.extract.mappers import scan_app
 
 NEW = "__new__"
 PAYMENT_ENTRY = "Payment Entry"
+# doctypes Payment Entry may reference (payment_entry.get_valid_reference_doctypes)
+PAYMENT_REF_TARGETS = {"Sales Order", "Sales Invoice", "Purchase Order", "Purchase Invoice", "Journal Entry", "Dunning"}
 COPY_FIELDS = (
 	"from_doctype",
 	"to_doctype",
@@ -99,9 +101,15 @@ def _add_hit(seen: dict, app: str, hit) -> None:
 		link_field=hit.link_field,
 		requires_submitted=int(hit.requires_submitted),
 		partial_allowed=int(hit.partial_allowed),
-		condition_text=hit.condition_text,
+		condition_text=_condition(hit),
 		is_dynamic=int(dynamic),
 	)
+
+
+def _condition(hit) -> str:
+	if "subcontracting_receipt" in hit.method:
+		return f"{hit.condition_text} (via Subcontracting Receipt)".strip()
+	return hit.condition_text
 
 
 def _cycle_members() -> list[dict]:
@@ -163,6 +171,7 @@ def _add_link_specs(seen: dict, members: list[dict]) -> None:
 				m["name"]
 				for m in members
 				if m["submittable"]
+				and m["name"] in PAYMENT_REF_TARGETS
 				and m["name"] != PAYMENT_ENTRY
 				and (not spec.cycle or spec.cycle in m["cycles"])
 			]
@@ -179,16 +188,20 @@ def _add_link_specs(seen: dict, members: list[dict]) -> None:
 					condition_text=f"doctype_field={spec.doctype_field}" if spec.doctype_field else "",
 				)
 		elif spec.kind in ("Return", "Amend"):
-			for dt in (spec.child_doctype,):
-				_put(
-					seen,
-					from_doctype=dt,
-					to_doctype=dt,
-					kind=spec.kind,
-					method=method,
-					link_child_doctype=spec.child_doctype,
-					link_field=spec.name_field,
-				)
+			dt = spec.child_doctype
+			_put(
+				seen,
+				from_doctype=dt,
+				to_doctype=dt,
+				kind=spec.kind,
+				method=method,
+				link_child_doctype=spec.child_doctype,
+				link_field=spec.name_field,
+			)
+
+
+def _norm(value):
+	return value or None
 
 
 def _upsert(seen: dict, run_name: str) -> dict:
@@ -203,7 +216,7 @@ def _upsert(seen: dict, run_name: str) -> dict:
 			).insert(ignore_permissions=True)
 			diff["added"].append(fp)
 			continue
-		changes = {k: v for k, v in values.items() if (old.get(k) or None) != (v or None) and not (old.get(k) in (0, None) and v in (0, None, ""))}
+		changes = {k: v for k, v in values.items() if _norm(old.get(k)) != _norm(v)}
 		if not old.active:
 			changes["active"] = 1
 		if changes:
