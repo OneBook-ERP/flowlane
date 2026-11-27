@@ -41,26 +41,33 @@ def _existing_map(cycle: str, company: str) -> str | None:
 
 def _create_map(cycle: str, company: str, variant_names: list[str]) -> str:
 	title = frappe.db.get_value("Intel Cycle", cycle, "title") or cycle
+	sub_process = ensure_design_parent(cycle)
 	with intel_write():
 		return frappe.get_doc(
 			{
 				"doctype": "Flowlane Process Map",
-				"sub_process": ensure_design_parent(cycle),
+				"sub_process": sub_process,
 				"map_title": f"{title} — {company}",
 				"map_type": "To-Be",
 				"direction": "Left-to-Right",
 				"intel_role": "To-Be Design",
 				"intel_cycle": cycle,
 				"intel_company": company,
-				"version_label": _free_label(cycle, company),
+				"version_label": _free_label(sub_process, "To-Be", company),
 				"intel_variants": json.dumps(variant_names),
 			}
 		).insert(ignore_permissions=True).name
 
 
-def _free_label(cycle: str, company: str) -> str:
-	"""Archived maps keep their label, and the controller ignores archived rows when checking uniqueness."""
-	taken = set(frappe.get_all("Flowlane Process Map", filters={"intel_cycle": cycle, "intel_company": company}, pluck="version_label"))
+def _free_label(sub_process: str, map_type: str, company: str) -> str:
+	"""Free version label in the scope Flowlane's uniqueness check uses (sub process + map type, archived included)."""
+	taken = set(
+		frappe.get_all(
+			"Flowlane Process Map",
+			filters={"sub_process": sub_process, "map_type": map_type},
+			pluck="version_label",
+		)
+	)
 	label, n = company, 1
 	while label in taken:
 		n += 1

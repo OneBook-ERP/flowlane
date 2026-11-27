@@ -145,7 +145,7 @@ def _suppressed(map: str) -> set:
 def suppress(map: str, from_doctype: str, to_doctype: str, variant: str) -> None:
 	"""Remember a rejected add so it is not proposed again."""
 	items = json.loads(frappe.db.get_value("Flowlane Process Map", map, "intel_suppressed") or "[]")
-	entry = [from_doctype, to_doctype, variant]
+	entry = [_id_of(from_doctype), _id_of(to_doctype), variant]
 	if entry not in items:
 		items.append(entry)
 		frappe.db.set_value("Flowlane Process Map", map, "intel_suppressed", json.dumps(items))

@@ -35,7 +35,9 @@ class TestClone(IntegrationTestCase):
 					"title": f"G {status}",
 					"acceptance_test": "works",
 					"status": status,
+					"owner_user": "Administrator",
 					"verified_by": "Administrator" if status == "Verified" else None,
+					"verified_on": "2026-01-01 10:00:00" if status == "Verified" else None,
 					"evidence": "e" if status == "Verified" else None,
 				}
 			).insert()
@@ -64,6 +66,8 @@ class TestClone(IntegrationTestCase):
 			self.assertEqual(self._count(doctype, new), self._count(doctype, self.map), doctype)
 		self.assertEqual(set(frappe.get_all("Intel Gap", filters={"process_map": new}, pluck="status")), {"Open"})
 		self.assertEqual(set(frappe.get_all("Intel Gap", filters={"process_map": self.map}, pluck="status")), {"Open", "Verified"})
+		for gap in frappe.get_all("Intel Gap", filters={"process_map": new}, fields=["owner_user", "verified_by", "verified_on", "evidence"]):
+			self.assertEqual(tuple(gap.values()), (None, None, None, None))
 		old_steps = set(frappe.get_all("Flowlane Map Step", filters={"process_map": self.map}, pluck="name"))
 		for step in frappe.get_all("Flowlane Map Step", filters={"process_map": new}, pluck="name"):
 			for row in frappe.get_doc("Flowlane Map Step", step).connections:
@@ -84,5 +88,10 @@ class TestClone(IntegrationTestCase):
 
 	def test_clone_refuses_archived_source(self):
 		frappe.db.set_value("Flowlane Process Map", self.map, "intel_archived", 1)
+		with self.assertRaises(frappe.ValidationError):
+			clone_design(self.map, OTHER)
+
+	def test_clone_refuses_non_tobe_source(self):
+		frappe.db.set_value("Flowlane Process Map", self.map, "intel_role", "")
 		with self.assertRaises(frappe.ValidationError):
 			clone_design(self.map, OTHER)

@@ -143,10 +143,8 @@ class TestRegen(IntegrationTestCase):
 	def test_manual_row_on_same_pair_never_touched(self):
 		managed = self._edge(FIRST)
 		source = frappe.get_doc("Flowlane Map Step", self._step(FIRST[0]))
-		source.append(
-			"connections",
-			{"to_step": managed.to_step, "intel_state": "Manual", "intel_variant": managed.intel_variant, "label": "mine"},
-		)
+		manual = {"to_step": managed.to_step, "intel_state": "Manual", "intel_variant": managed.intel_variant, "label": "mine"}
+		source.set("connections", [manual] + [r.as_dict() for r in source.connections])
 		with intel_write():
 			source.save(ignore_permissions=True)
 		frappe.db.set_value("Intel Transition", managed.intel_transition, "active", 0)
@@ -157,3 +155,9 @@ class TestRegen(IntegrationTestCase):
 		apply_proposals(self.map, [removal["id"]])
 		rows = frappe.get_doc("Flowlane Map Step", source.name).connections
 		self.assertEqual([(r.intel_state, r.label) for r in rows if r.to_step == managed.to_step], [("Manual", "mine")])
+
+	def test_suppressed_start_edge_not_proposed(self):
+		self._select(["Standard", "Direct PO"])
+		(proposal,) = [p for p in self._actions("add_connection") if p["from"] == "START"]
+		suppress(self.map, "__new__", proposal["to"], proposal["variant"])
+		self.assertEqual([p for p in self._actions("add_connection") if p["from"] == "START"], [])
