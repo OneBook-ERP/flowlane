@@ -43,7 +43,7 @@ def _load_variants() -> int:
 		except Exception:
 			frappe.log_error(title="Intel extraction failed; variants not loaded")
 			return 0
-	rows = json.loads((SEED_DIR / "variants_p2p.json").read_text())
+	rows = [row for path in sorted(SEED_DIR.glob("variants_*.json")) for row in json.loads(path.read_text())]
 	for row in rows:
 		for step in row["steps"]:
 			step["transition"] = find_transition(step["from_doctype"], step["to_doctype"], step["kind"], step.get("method"))[0]

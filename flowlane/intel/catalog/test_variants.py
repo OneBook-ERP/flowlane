@@ -27,24 +27,24 @@ class TestVariants(IntegrationTestCase):
 
 	def test_steps_resolve_to_active_transitions(self):
 		for name in AVAILABLE:
-			steps = resolve_variant_steps(name)
+			steps = resolve_variant_steps(name, cycle="P2P")
 			self.assertTrue(steps)
 			for step in steps:
 				self.assertTrue(step["available"], f"{name}: {step}")
 
 	def test_unavailable_when_transition_inactive(self):
-		self.assertTrue(variant_available("Skip receipt"))
+		self.assertTrue(variant_available("Skip receipt", cycle="P2P"))
 		for t in frappe.get_all(
 			"Intel Transition",
 			filters={"from_doctype": "Purchase Order", "to_doctype": "Purchase Invoice", "kind": "Mapper"},
 			pluck="name",
 		):
 			frappe.db.set_value("Intel Transition", t, "active", 0)
-		self.assertFalse(variant_available("Skip receipt"))
+		self.assertFalse(variant_available("Skip receipt", cycle="P2P"))
 
 	def test_seed_idempotent(self):
 		ensure_catalog()
-		self.assertEqual(frappe.db.count("Intel Variant"), 13)
+		self.assertEqual(frappe.db.count("Intel Variant", {"cycle": "P2P"}), 13)
 
 	def test_extraction_failure_does_not_abort_seed(self):
 		frappe.db.delete("Intel Variant")
@@ -58,10 +58,10 @@ class TestVariants(IntegrationTestCase):
 		self.assertTrue(variant_available("Skip receipt", cycle="P2P"))
 
 	def test_ambiguous_steps_pin_the_right_method(self):
-		std = {(s["from_doctype"], s["to_doctype"]): s for s in resolve_variant_steps("Standard")}
+		std = {(s["from_doctype"], s["to_doctype"]): s for s in resolve_variant_steps("Standard", cycle="P2P")}
 		po_pr = frappe.db.get_value("Intel Transition", std[("Purchase Order", "Purchase Receipt")]["transition"], "method")
 		self.assertTrue(po_pr.endswith("purchase_order.make_purchase_receipt"), po_pr)
-		rfq = resolve_variant_steps("RFQ-led")[0]
+		rfq = resolve_variant_steps("RFQ-led", cycle="P2P")[0]
 		method = frappe.db.get_value("Intel Transition", rfq["transition"], "method")
 		self.assertTrue(method.endswith("material_request.make_request_for_quotation"), method)
 

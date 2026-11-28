@@ -1,0 +1,178 @@
+[
+ {
+  "cycle": "O2C",
+  "variant_name": "Standard",
+  "plain_description": "Quotation to sales order, delivery, invoice and payment.",
+  "is_default": 1,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Quotation",
+    "to_doctype": "Sales Order",
+    "kind": "Mapper",
+    "method": "quotation._make_sales_order"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Sales Order",
+    "to_doctype": "Delivery Note",
+    "kind": "Mapper",
+    "method": "sales_order.make_delivery_note"
+   },
+   {
+    "sequence": 3,
+    "from_doctype": "Delivery Note",
+    "to_doctype": "Sales Invoice",
+    "kind": "Mapper",
+    "method": "delivery_note.make_sales_invoice"
+   },
+   {
+    "sequence": 4,
+    "from_doctype": "Sales Invoice",
+    "to_doctype": "Payment Entry",
+    "kind": "Payment Reference"
+   }
+  ]
+ },
+ {
+  "cycle": "O2C",
+  "variant_name": "Direct SO",
+  "plain_description": "Sales order created from scratch without a quotation.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "__new__",
+    "to_doctype": "Sales Order",
+    "kind": "Manual"
+   }
+  ]
+ },
+ {
+  "cycle": "O2C",
+  "variant_name": "Lead-led",
+  "plain_description": "Lead becomes an opportunity, which becomes a quotation.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Lead",
+    "to_doctype": "Opportunity",
+    "kind": "Mapper",
+    "method": "lead.make_opportunity"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Opportunity",
+    "to_doctype": "Quotation",
+    "kind": "Mapper",
+    "method": "opportunity.make_quotation"
+   }
+  ]
+ },
+ {
+  "cycle": "O2C",
+  "variant_name": "Invoice before delivery",
+  "plain_description": "Sales order billed before goods are delivered.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Sales Order",
+    "to_doctype": "Sales Invoice",
+    "kind": "Mapper",
+    "method": "sales_order.make_sales_invoice"
+   }
+  ]
+ },
+ {
+  "cycle": "O2C",
+  "variant_name": "Direct invoice",
+  "plain_description": "Sales invoice entered without any sales order.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "__new__",
+    "to_doctype": "Sales Invoice",
+    "kind": "Manual"
+   }
+  ]
+ },
+ {
+  "cycle": "O2C",
+  "variant_name": "Delivery without SO",
+  "plain_description": "Goods delivered with no sales order.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "__new__",
+    "to_doctype": "Delivery Note",
+    "kind": "Manual"
+   }
+  ]
+ },
+ {
+  "cycle": "O2C",
+  "variant_name": "Advance against SO",
+  "plain_description": "Customer pays in advance against the sales order.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Sales Order",
+    "to_doctype": "Payment Entry",
+    "kind": "Payment Reference"
+   }
+  ]
+ },
+ {
+  "cycle": "O2C",
+  "variant_name": "Sales return",
+  "plain_description": "Goods returned by the customer.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Delivery Note",
+    "to_doctype": "Delivery Note",
+    "kind": "Return"
+   }
+  ]
+ },
+ {
+  "cycle": "O2C",
+  "variant_name": "Credit note",
+  "plain_description": "Invoice reversed via a credit note.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Sales Invoice",
+    "to_doctype": "Sales Invoice",
+    "kind": "Return"
+   }
+  ]
+ },
+ {
+  "cycle": "O2C",
+  "variant_name": "Cancel & amend",
+  "plain_description": "Sales order and invoice cancelled and amended.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Sales Order",
+    "to_doctype": "Sales Order",
+    "kind": "Amend"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Sales Invoice",
+    "to_doctype": "Sales Invoice",
+    "kind": "Amend"
+   }
+  ]
+ }
+]
