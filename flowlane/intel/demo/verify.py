@@ -8,6 +8,7 @@ import frappe
 from flowlane.intel.govern.stats import _created, _events
 
 PO, PI, PR = "Purchase Order", "Purchase Invoice", "Purchase Receipt"
+SO, DN, SI, QT = "Sales Order", "Delivery Note", "Sales Invoice", "Quotation"
 PCT_TOL, DAY_TOL = 2.0, 1.0
 
 
@@ -53,6 +54,8 @@ def _company(company: str, truth: dict) -> dict:
 	}
 	result["direct_pos"] = _metric(sorted(truth.get("direct_pos", [])), sorted(direct))
 	result.update(_exception_metrics(company, truth))
+	if truth.get("o2c"):
+		result.update(_o2c(company, truth["o2c"]))
 	return result
 
 
@@ -73,10 +76,10 @@ def _median_days(links: list, events: dict, a: str, b: str):
 	return round(median(gaps), 2) if gaps else None
 
 
-def _exceptions(company: str, kind: str) -> list:
+def _exceptions(company: str, kind: str, cycle: str = "P2P") -> list:
 	return frappe.get_all(
 		"Intel Exception",
-		filters={"company": company, "exception_type": kind, "stale": 0},
+		filters={"company": company, "cycle": cycle, "exception_type": kind, "stale": 0},
 		fields=["ref_doctype", "ref_name", "user", "expected", "actual"],
 		limit_page_length=0,
 	)
@@ -91,4 +94,49 @@ def _exception_metrics(company: str, truth: dict) -> dict:
 		"role_exceptions": _metric(sorted(set(truth["role_violation_pos"]) | set(truth.get("unmapped_user_docs", []))), sorted(roles)),
 		"approval_exceptions": _metric(sorted(truth["approval_bypass_pos"]), sorted(approvals)),
 		"path_exceptions": _metric(sorted(truth.get("direct_pos", [])), sorted(paths)),
+	}
+
+
+# ------------------------------------------------------------------ order to cash (by names, over the O2C demo customer's documents)
+
+
+def _o2c(company: str, truth: dict) -> dict:
+	from flowlane.intel.demo.masters import O2C_CUSTOMER
+
+	sos = frappe.get_all(SO, filters={"company": company, "customer": O2C_CUSTOMER, "docstatus": ["!=", 2]}, pluck="name", limit_page_length=0)
+	sis = frappe.get_all(SI, filters={"company": company, "customer": O2C_CUSTOMER, "docstatus": ["!=", 2]}, pluck="name", limit_page_length=0)
+	dns = frappe.get_all(DN, filters={"company": company, "customer": O2C_CUSTOMER, "docstatus": ["!=", 2]}, pluck="name", limit_page_length=0)
+	links = frappe.get_all("Intel Doc Link", filters={"to_name": ["in", [*sos, *sis, *dns, ""]]}, fields=["from_doctype", "from_name", "to_doctype", "to_name"], limit_page_length=0)
+	pe_from = frappe.get_all("Intel Doc Link", filters={"from_name": ["in", [*sis, ""]], "to_doctype": "Payment Entry"}, fields=["from_name"], limit_page_length=0)
+	events = _events([SO, DN, SI, QT], False)
+	total = len(sos) or 1
+	pct = lambda n: round(100.0 * n / total, 1)  # noqa: E731
+	into = lambda src, dst: {x.to_name for x in links if (x.from_doctype, x.to_doctype) == (src, dst)}  # noqa: E731
+	from_quotation, billed_first = into(QT, SO), into(SO, SI)
+	returned = {x.from_name for x in links if (x.from_doctype, x.to_doctype) == (DN, DN)}
+	mix = truth["start_mix_pct"]
+	delays = truth["median_delay_days"]
+	result = {
+		"o2c_start_mix_quotation_pct": _metric(mix["Quotation->SO"], pct(len(from_quotation)), PCT_TOL),
+		"o2c_start_mix_direct_pct": _metric(mix["direct SO"], pct(len(set(sos) - from_quotation)), PCT_TOL),
+		"o2c_invoice_before_delivery_pct": _metric(truth["sibf_pct"], pct(len(billed_first)), PCT_TOL),
+		"o2c_return_pct": _metric(truth["return_pct"], pct(len(returned)), PCT_TOL),
+		"o2c_paid_si_pct": _metric(truth["paid_si_pct"], round(100.0 * len({x.from_name for x in pe_from}) / total, 1), PCT_TOL),
+		"o2c_so_to_dn_median_days": _metric(delays["so_to_dn"], _median_days(links, events, SO, DN), DAY_TOL),
+		"o2c_direct_sos": _metric(sorted(truth["direct_sos"]), sorted(set(sos) - from_quotation)),
+		"o2c_invoice_before_delivery_sis": _metric(sorted(truth["sibf_sis"]), sorted(billed_first)),
+	}
+	result.update(_o2c_exceptions(company, truth))
+	return result
+
+
+def _o2c_exceptions(company: str, truth: dict) -> dict:
+	"""Role exceptions: Ravi's planted Sales Orders plus the P2P-sourced Sales Orders (Neha, unmapped); Path: invoices billed before delivery."""
+	roles = sorted({e.ref_name for e in _exceptions(company, "Role", "O2C")})
+	paths = sorted({e.ref_name for e in _exceptions(company, "Path", "O2C")})
+	approvals = sorted({e.ref_name for e in _exceptions(company, "Approval", "O2C")})
+	return {
+		"o2c_role_exceptions": _metric(sorted(set(truth["role_violation_sos"]) | set(truth["p2p_sourced_sos"])), roles),
+		"o2c_path_exceptions": _metric(sorted(truth["sibf_sis"]), paths),
+		"o2c_approval_exceptions": _metric([], approvals),
 	}

@@ -193,10 +193,10 @@ def make_material_request(company: str, item: str, qty: float, day) -> str:
 	return _save_submit(doc, day, ()).name
 
 
-def make_sales_order(company: str, customer: str, item: str, qty: float, rate: float, day) -> str:
+def make_sales_order(company: str, customer: str, item: str, qty: float, rate: float, day, delivery=None) -> str:
 	day = getdate(day)
 	# The SO -> PO mapper inserts the PO dated today, so the SO's delivery date must not be before today.
-	delivery = add_days(getdate(), 30)
+	delivery = delivery or add_days(getdate(), 30)
 	doc = frappe.get_doc(
 		{
 			"doctype": "Sales Order",
@@ -273,3 +273,73 @@ def cancel_and_amend(invoice: str, day) -> str:
 	day = getdate(day)
 	new.bill_no, new.bill_date, new.due_date = old.bill_no, day, add_days(day, 30)
 	return _save_submit(new, day, ("posting_date",)).name
+
+
+# ---------------------------------------------------------------- order-to-cash builders (demo generator)
+
+
+def receive_stock(company: str, items, qty: float, day, rate: float = 40) -> str:
+	"""Material Receipt of every item into the company's Stores warehouse (so Delivery Notes never go negative)."""
+	day = getdate(day)
+	warehouse = warehouse_for(company)
+	doc = frappe.get_doc(
+		{
+			"doctype": "Stock Entry",
+			"stock_entry_type": "Material Receipt",
+			"company": company,
+			"posting_date": day,
+			"items": [{"item_code": i, "qty": qty, "t_warehouse": warehouse, "basic_rate": rate} for i in items],
+		}
+	)
+	return _save_submit(doc, day, ("posting_date",)).name
+
+
+def make_quotation(company: str, customer: str, item: str, qty: float, rate: float, day) -> str:
+	day = getdate(day)
+	doc = frappe.get_doc(
+		{
+			"doctype": "Quotation",
+			"quotation_to": "Customer",
+			"party_name": customer,
+			"company": company,
+			"transaction_date": day,
+			"valid_till": add_days(getdate(), 30),  # the mapper refuses an expired quotation, whatever its back-dated date
+			"items": [{"item_code": item, "qty": qty, "rate": rate, "warehouse": warehouse_for(company)}],
+		}
+	)
+	return _save_submit(doc, day, ()).name
+
+
+def sales_order_from_quotation(quotation: str, day) -> str:
+	from erpnext.selling.doctype.quotation.quotation import make_sales_order as so_from_quotation
+
+	day = getdate(day)
+	so = so_from_quotation(quotation)
+	so.transaction_date, so.delivery_date = day, add_days(day, 7)
+	for row in so.items:
+		row.delivery_date = add_days(day, 7)
+	return _save_submit(so, day, ()).name
+
+
+def make_delivery(sales_order: str, day) -> str:
+	from erpnext.selling.doctype.sales_order.sales_order import make_delivery_note
+
+	return _save_submit(make_delivery_note(sales_order), getdate(day), ("posting_date",)).name
+
+
+def make_sales_invoice(source_doctype: str, source: str, day) -> str:
+	"""A Sales Invoice from a Delivery Note, or straight from a Sales Order (billed before delivery)."""
+	day = getdate(day)
+	if source_doctype == "Delivery Note":
+		from erpnext.stock.doctype.delivery_note.delivery_note import make_sales_invoice as si_from
+	else:
+		from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice as si_from
+	si = si_from(source)
+	si.due_date = add_days(day, 30)
+	return _save_submit(si, day, ("posting_date",)).name
+
+
+def make_delivery_return(delivery_note: str, day) -> str:
+	from erpnext.controllers.sales_and_purchase_return import make_return_doc
+
+	return _save_submit(make_return_doc("Delivery Note", delivery_note), getdate(day), ("posting_date",)).name

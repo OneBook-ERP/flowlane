@@ -93,6 +93,37 @@ def summarize(records: list[dict], events: int) -> dict:
 	}
 
 
+def summarize_o2c(records: list[dict], events: int, p2p_sourced: list[str]) -> dict:
+	"""O2C truth: percentages over the generated chains, plus the exact documents behind every planted deviation."""
+	n = len(records)
+	count = lambda pred: sum(1 for r in records if pred(r))  # noqa: E731
+	starts = {k: count(lambda r, k=k: r["start"] == k) for k in ("quotation", "direct")}
+	return {
+		"chains": n,
+		"events": events,
+		"start_mix_pct": {"Quotation->SO": _pct(starts["quotation"], n), "direct SO": _pct(starts["direct"], n)},
+		"starts": starts,
+		"sibf_pct": _pct(count(lambda r: r["sibf"]), n),
+		"return_pct": _pct(count(lambda r: r.get("ret")), n),
+		"paid_si_pct": _pct(count(lambda r: r.get("pe")), n),
+		"direct_sos": sorted(r["so"] for r in records if r["start"] == "direct"),
+		"sibf_sis": sorted(r["si"] for r in records if r["sibf"]),  # Sales Invoices billed straight from the order (Path exceptions)
+		"role_violation_sos": sorted(r["so"] for r in records if r.get("violation") == "role"),  # submitted by Ravi (Purchase lane)
+		# Sales Orders the P2P generator made (Neha, no lane): O2C cases too, flagged as unmapped-user Role exceptions
+		"p2p_sourced_sos": sorted(p2p_sourced),
+		"median_delay_days": {
+			"q_to_so": _median_days(records, "q", "so"),
+			"so_to_dn": _median_days(records, "so", "dn"),
+			"dn_to_si": _median_days(records, "dn", "si"),
+			"si_to_pe": _median_days(records, "si", "pe"),
+		},
+		"documents": {
+			doctype: sum(1 for r in records if r.get(key))
+			for doctype, key in (("Quotation", "quotation"), ("Sales Order", "so"), ("Delivery Note", "dn"), ("Sales Invoice", "si"), ("Payment Entry", "pe"))
+		},
+	}
+
+
 def backfill_from_documents() -> dict:
 	"""Add `direct_pos` and `unmapped_user_docs` to an existing truth file from the demo documents already on the site.
 

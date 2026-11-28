@@ -11,6 +11,9 @@ APPROVAL_CONDITION = f"doc.grand_total > {APPROVAL_LIMIT}"
 SUPPLIERS = tuple(f"Demo Supplier {c}" for c in "ABCDEF")
 STOCK_ITEMS = ("Demo Steel Rod", "Demo Copper Wire", "Demo Packing Crates", "Demo Fasteners")
 SERVICE_ITEMS = ("Demo Freight Service", "Demo Calibration Service")
+O2C_ITEMS = ("Demo Widget Alpha", "Demo Widget Beta", "Demo Widget Gamma")
+O2C_CUSTOMER = "Demo O2C Customer"
+O2C_STOCK_QTY = 30000
 DOMAIN = "intel-demo.example.com"
 
 # first_name -> (roles, lane). Arjun's Purchase User is NOT granted: his planted PO submits are technical (see generate).
@@ -20,6 +23,9 @@ USERS = {
 	"Arjun": (("Stock User",), "Stock"),
 	"Neha": (("Sales User",), None),
 	"Priya": (("Purchase Manager", "Purchase User"), "Purchase"),
+	# O2C: Sana does the normal sales work (Sales lane). Neha stays unmapped (ruling R24), so O2C role exceptions are
+	# Ravi's planted Sales Orders plus the P2P-sourced Sales Orders Neha made for purchasing (see ground_truth).
+	"Sana": (("Sales User",), "Sales"),
 }
 
 
@@ -77,7 +83,16 @@ def ensure_masters() -> dict:
 		ensure_item(code)
 	for code in SERVICE_ITEMS:
 		ensure_item(code, is_stock_item=0)
-	return {"suppliers": list(SUPPLIERS), "stock_items": list(STOCK_ITEMS), "service_items": list(SERVICE_ITEMS), "customer": ensure_customer()}
+	for code in O2C_ITEMS:
+		ensure_item(code)
+	return {
+		"suppliers": list(SUPPLIERS),
+		"stock_items": list(STOCK_ITEMS),
+		"service_items": list(SERVICE_ITEMS),
+		"customer": ensure_customer(),
+		"o2c_customer": ensure_customer(O2C_CUSTOMER),
+		"o2c_items": list(O2C_ITEMS),
+	}
 
 
 def ensure_po_workflow() -> str:

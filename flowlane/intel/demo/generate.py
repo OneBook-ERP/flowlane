@@ -42,6 +42,27 @@ RETAIL = {
 TRADING_VARIANTS = ["Standard", "Skip receipt", "Make-to-order direct", "Advance payment against PO"]
 RETAIL_VARIANTS = ["Standard"]
 MARKER = "flowlane_intel_demo_{}"
+O2C_MARKER = "flowlane_intel_demo_o2c_{}"
+
+# Order-to-cash planted behaviour. `sibf` = invoice before delivery (SO -> SI), `violations` = Sales Orders submitted by Ravi.
+TRADING_O2C = {
+	"starts": {"quotation": 58, "direct": 42},
+	"sibf": 9,
+	"returns": 3,
+	"pay": {"si": 75, "none": 25},
+	"violations": 4,
+	"delays": {"q_to_so": 3, "so_to_dn": 5, "dn_to_si": 2, "so_to_si": 2, "si_to_dn": 6, "si_to_pe": 15},
+}
+RETAIL_O2C = {
+	"starts": {"direct": 100},
+	"sibf": 0,
+	"returns": 2,
+	"pay": {"si": 80, "none": 20},
+	"violations": 0,
+	"delays": {"q_to_so": 1, "so_to_dn": 2, "dn_to_si": 1, "so_to_si": 1, "si_to_dn": 3, "si_to_pe": 8},
+}
+TRADING_O2C_VARIANTS = ["Standard", "Direct SO"]
+RETAIL_O2C_VARIANTS = ["Standard", "Direct SO"]
 
 
 def run(
@@ -52,8 +73,13 @@ def run(
 	commit=True,
 	design=True,
 	write_file=True,
+	cycles=("P2P", "O2C"),
+	o2c_per_company=150,
 ):
-	"""Generate the demo data (idempotent per company and seed); returns the ground truth."""
+	"""Generate the demo data (idempotent per company, cycle and seed); returns the ground truth.
+
+	`cycles` selects what to build: `run(cycles=("O2C",))` leaves existing P2P documents, truth and packs untouched.
+	"""
 	start = masters.window_start(months)
 	truth = ground_truth.load() if write_file else {}
 	truth.setdefault("companies", {})
@@ -64,14 +90,21 @@ def run(
 		masters.ensure_masters()
 		masters.ensure_po_workflow()
 		_commit(commit)
-		for company, profile in zip(companies, (TRADING, RETAIL), strict=False):
-			truth["companies"][company] = _company_truth(company, profile, months, p2p_per_company, seed, users, start, commit, truth)
-			if write_file:
-				ground_truth.save(truth)  # before the design step, so a design failure never loses the marker's truth
-			if design:
-				truth["companies"][company]["design"] = _design(company, TRADING_VARIANTS if profile is TRADING else RETAIL_VARIANTS, start, commit)
-			if write_file:
-				ground_truth.save(truth)
+		for company, p2p, o2c in zip(companies, (TRADING, RETAIL), (TRADING_O2C, RETAIL_O2C), strict=False):
+			entry = truth["companies"].setdefault(company, {})
+			save = lambda: write_file and ground_truth.save(truth)  # noqa: E731
+			if "P2P" in cycles:
+				entry.update(_company_truth(company, p2p, months, p2p_per_company, seed, users, start, commit, truth))
+				save()  # before the design step, so a design failure never loses the marker's truth
+				if design:
+					entry["design"] = _design(company, TRADING_VARIANTS if p2p is TRADING else RETAIL_VARIANTS, start, commit)
+					save()
+			if "O2C" in cycles:
+				entry["o2c"] = _o2c_truth(company, o2c, o2c_per_company, seed, users, start, commit, entry.get("o2c"))
+				save()
+				if design:
+					entry["o2c"]["design"] = _design(company, TRADING_O2C_VARIANTS if o2c is TRADING_O2C else RETAIL_O2C_VARIANTS, start, commit, "O2C")
+					save()
 	return truth
 
 
@@ -378,25 +411,144 @@ def _abbr(company: str) -> str:
 	return frappe.db.get_value("Company", company, "abbr") or "".join(w[0] for w in company.split()).upper()
 
 
+# ---------------------------------------------------------------- order to cash
+
+
+def _o2c_plan(rng, n: int, profile: dict, window_start) -> list[dict]:
+	starts = _quota(rng, n, profile["starts"])
+	pay = _quota(rng, n, profile["pay"])
+	sibf = _flags(rng, n, profile["sibf"])
+	returns = _flags(rng, n, profile["returns"], [i for i in range(n) if i not in sibf])
+	count = min(n, max(1, round(profile["violations"] * n / 150))) if profile["violations"] else 0
+	violations = set(rng.sample(range(n), count))
+	window_days = date_diff(today(), window_start)
+	plans = []
+	for i in range(n):
+		p = {
+			"i": i,
+			"start": starts[i],
+			"pay": pay[i],
+			"sibf": i in sibf,
+			"ret": i in returns,
+			"violation": "role" if i in violations else None,
+			"item": masters.O2C_ITEMS[rng.randrange(len(masters.O2C_ITEMS))],
+			"qty": rng.randint(5, 40),
+			"rate": rng.randrange(100, 900, 10),
+		}
+		p["offsets"] = _o2c_offsets(rng, p, profile["delays"])
+		span = max(p["offsets"].values())
+		p["day0"] = add_days(window_start, rng.randint(0, max(0, window_days - span - 1)))
+		plans.append(p)
+	plans.sort(key=lambda p: (getdate(p["day0"]), p["i"]))
+	return plans
+
+
+def _o2c_offsets(rng, p: dict, delays: dict) -> dict:
+	o = {}
+	so = 0
+	if p["start"] == "quotation":
+		o["q"] = 0
+		so = _delay(rng, delays["q_to_so"])
+	o["so"] = so
+	if p["sibf"]:
+		o["si"] = so + _delay(rng, delays["so_to_si"])
+		o["dn"] = o["si"] + _delay(rng, delays["si_to_dn"])
+	else:
+		o["dn"] = so + _delay(rng, delays["so_to_dn"])
+		o["si"] = o["dn"] + _delay(rng, delays["dn_to_si"])
+		if p["ret"]:  # returned after invoicing: the DN -> SI mapper nets returned quantity off the delivery
+			o["ret"] = o["si"] + rng.randint(2, 6)
+	if p["pay"] == "si":
+		o["pe"] = o["si"] + _delay(rng, delays["si_to_pe"])
+	return o
+
+
+def _o2c_execute(ctx: Ctx, p: dict, customer: str, company: str) -> dict:
+	day = lambda key: add_days(p["day0"], p["offsets"][key])  # noqa: E731
+	rec = {"start": p["start"], "dates": {}, "violation": p["violation"], "sibf": p["sibf"]}
+
+	def doc_day(key, doc_key):
+		rec["dates"][doc_key] = str(day(key))
+		return day(key)
+
+	if p["start"] == "quotation":
+		q = chains.make_quotation(company, customer, p["item"], p["qty"], p["rate"], doc_day("q", "q"))
+		ctx.life("Quotation", q, "Sana", day("q"))
+		so = chains.sales_order_from_quotation(q, doc_day("so", "so"))
+		rec["quotation"] = q
+	else:
+		so = chains.make_sales_order(company, customer, p["item"], p["qty"], p["rate"], doc_day("so", "so"), delivery=add_days(day("so"), 7))
+	ctx.life("Sales Order", so, "Ravi" if p["violation"] else "Sana", day("so"))
+	rec["so"] = so
+	if p["sibf"]:
+		si = chains.make_sales_invoice("Sales Order", so, doc_day("si", "si"))
+		ctx.life("Sales Invoice", si, "Meena", day("si"))
+		dn = chains.make_delivery(so, doc_day("dn", "dn"))
+		ctx.life("Delivery Note", dn, "Arjun", day("dn"))
+		rec["dn"], rec["si"] = dn, si
+	else:
+		dn = chains.make_delivery(so, doc_day("dn", "dn"))
+		ctx.life("Delivery Note", dn, "Arjun", day("dn"))
+		rec["dn"] = dn
+		si = chains.make_sales_invoice("Delivery Note", dn, doc_day("si", "si"))
+		ctx.life("Sales Invoice", si, "Meena", day("si"))
+		rec["si"] = si
+		if p["ret"]:
+			ret = chains.make_delivery_return(dn, doc_day("ret", "ret"))
+			ctx.life("Delivery Note", ret, "Arjun", day("ret"))
+			rec["ret"] = ret
+	if p["pay"] == "si":
+		pe = chains.make_payment("Sales Invoice", si, doc_day("pe", "pe"))
+		ctx.life("Payment Entry", pe, "Meena", day("pe"))
+		rec["pe"] = pe
+	return rec
+
+
+def _o2c_truth(company, profile, n, seed, users, start, commit, existing) -> dict:
+	key = O2C_MARKER.format(frappe.scrub(company))
+	done = frappe.db.get_default(key)
+	if done == str(seed) and existing:
+		return existing  # already generated for this seed: no duplicates
+	if done:
+		frappe.throw(f"{company} already has O2C demo data (seed {done}) without matching ground truth; call reset() first")
+	masters.ensure_company(company, DEFAULT_ABBR.get(company) or _abbr(company))
+	customer = masters.O2C_CUSTOMER
+	# Sales Orders made for purchasing by the P2P generator (Neha, unmapped) are cases of the O2C cycle too: record them.
+	p2p_sourced = sorted(frappe.get_all("Sales Order", filters={"company": company, "customer": "Demo Customer", "docstatus": ["!=", 2]}, pluck="name", limit_page_length=0))
+	chains.receive_stock(company, masters.O2C_ITEMS, masters.O2C_STOCK_QTY, add_days(start, -1))
+	_commit(commit)
+	rng = random.Random(f"{seed}:o2c:{company}")
+	ctx = Ctx(company, users, rng)
+	records = []
+	for p in _o2c_plan(rng, n, profile, start):
+		records.append(_o2c_execute(ctx, p, customer, company))
+		_commit(commit)
+	frappe.db.set_default(key, str(seed))
+	_commit(commit)
+	summary = ground_truth.summarize_o2c(records, ctx.events, p2p_sourced)
+	summary["planted"] = {k: profile[k] for k in ("starts", "sibf", "returns", "pay", "violations", "delays")}
+	return summary
+
+
 # ---------------------------------------------------------------- designs and packs
 
 
-def _design(company: str, variants: list[str], start, commit: bool) -> dict:
+def _design(company: str, variants: list[str], start, commit: bool, cycle: str = CYCLE) -> dict:
 	from flowlane.intel.api import design as design_api
 	from flowlane.intel.api import pack as pack_api
 	from flowlane.intel.design import generate as design_generate
 	from flowlane.intel.signoff import pack as pack_module
 
 	pack_doctype = pack_module.PACK
-	signed = frappe.db.get_value(pack_doctype, {"cycle": CYCLE, "company": company, "status": "Signed"}, "name", order_by="creation desc")
-	m = design_generate._existing_map(CYCLE, company)
+	signed = frappe.db.get_value(pack_doctype, {"cycle": cycle, "company": company, "status": "Signed"}, "name", order_by="creation desc")
+	m = design_generate._existing_map(cycle, company)
 	have = json.loads(frappe.db.get_value("Flowlane Process Map", m, "intel_variants") or "[]") if m else []
 	if signed and set(variants) <= set(have):
 		return {"map": m, "pack": signed, "note": "already designed and signed"}
 	frappe.set_user("Administrator")
-	for name in frappe.get_all(pack_doctype, filters={"cycle": CYCLE, "company": company, "status": "In Review"}, pluck="name"):
+	for name in frappe.get_all(pack_doctype, filters={"cycle": cycle, "company": company, "status": "In Review"}, pluck="name"):
 		pack_module.withdraw(name)
-	m = design_generate.generate_tobe(CYCLE, company, variants[:1])
+	m = design_generate.generate_tobe(cycle, company, variants[:1])
 	if variants[1:]:
 		proposals = design_api.set_variants(m, variants)
 		design_api.apply_proposals(m, [x["id"] for x in proposals if x["action"] == "add_connection"])
@@ -410,7 +562,7 @@ def _design(company: str, variants: list[str], start, commit: bool) -> dict:
 	frappe.db.set_value(pack_doctype, pack, "effective_from", datetime.combine(getdate(start), datetime.min.time()), update_modified=False)
 	# Keep the packs ordered: any earlier version of this scope must predate the back-dated one (it was signed "before" it).
 	before = datetime.combine(add_days(getdate(start), -1), datetime.min.time())
-	for other in frappe.get_all(pack_doctype, filters={"cycle": CYCLE, "company": company, "status": ["in", ["Signed", "Superseded"]], "name": ["!=", pack]}, fields=["name", "effective_from"]):
+	for other in frappe.get_all(pack_doctype, filters={"cycle": cycle, "company": company, "status": ["in", ["Signed", "Superseded"]], "name": ["!=", pack]}, fields=["name", "effective_from"]):
 		if other.effective_from and other.effective_from >= datetime.combine(getdate(start), datetime.min.time()):
 			frappe.db.set_value(pack_doctype, other.name, "effective_from", before, update_modified=False)
 	_commit(commit)
@@ -426,9 +578,10 @@ def reset(companies=("Demo Trading Co", "Demo Retail Co"), commit=True) -> dict:
 	removed = {}
 	with _capture_off():
 		for company in companies:
-			removed[company] = _reset_company(company)
-			frappe.db.set_default(MARKER.format(frappe.scrub(company)), "")
-			frappe.db.sql("delete from `tabDefaultValue` where defkey=%s and defvalue=''", MARKER.format(frappe.scrub(company)))
+			removed[company] = {**_reset_o2c(company), **_reset_company(company)}
+			for marker in (MARKER, O2C_MARKER):
+				frappe.db.set_default(marker.format(frappe.scrub(company)), "")
+				frappe.db.sql("delete from `tabDefaultValue` where defkey=%s and defvalue=''", marker.format(frappe.scrub(company)))
 			_commit(commit)
 	return removed
 
@@ -444,17 +597,42 @@ def _demo_docs(company: str, doctype: str) -> list[str]:
 	return frappe.get_all(doctype, filters={"company": company, "name": ["in", names or [""]]}, pluck="name", order_by="creation desc")
 
 
+def _o2c_docs(company: str, doctype: str) -> list[str]:
+	customer = masters.O2C_CUSTOMER
+	if doctype == "Payment Entry":
+		return frappe.get_all(doctype, filters={"company": company, "party": customer}, pluck="name", order_by="creation desc")
+	if doctype == "Quotation":
+		return frappe.get_all(doctype, filters={"company": company, "party_name": customer}, pluck="name", order_by="creation desc")
+	if doctype == "Stock Entry":
+		parents = frappe.get_all("Stock Entry Detail", filters={"item_code": ["in", masters.O2C_ITEMS]}, pluck="parent", distinct=True)
+		return frappe.get_all(doctype, filters={"company": company, "name": ["in", parents or [""]]}, pluck="name", order_by="creation desc")
+	return frappe.get_all(doctype, filters={"company": company, "customer": customer}, pluck="name", order_by="creation desc")
+
+
+def _remove(doctype: str, names: list[str]) -> None:
+	for name in names:
+		doc = frappe.get_doc(doctype, name)
+		doc.flags.ignore_permissions = True
+		if doc.docstatus == 1:
+			doc.cancel()
+	for name in names:
+		frappe.delete_doc(doctype, name, force=True, ignore_permissions=True)
+
+
+def _reset_o2c(company: str) -> dict:
+	counts = {}
+	for doctype in ("Payment Entry", "Sales Invoice", "Delivery Note", "Sales Order", "Quotation", "Stock Entry"):
+		names = _o2c_docs(company, doctype)
+		_remove(doctype, names)
+		counts[f"O2C {doctype}"] = len(names)
+	return counts
+
+
 def _reset_company(company: str) -> dict:
 	counts = {}
 	for doctype in ("Payment Entry", "Purchase Invoice", "Purchase Receipt", "Purchase Order", "Sales Order", "Material Request"):
 		names = _demo_docs(company, doctype)
-		for name in names:
-			doc = frappe.get_doc(doctype, name)
-			doc.flags.ignore_permissions = True
-			if doc.docstatus == 1:
-				doc.cancel()
-		for name in names:
-			frappe.delete_doc(doctype, name, force=True, ignore_permissions=True)
+		_remove(doctype, names)
 		counts[doctype] = len(names)
 	events = frappe.get_all("Intel Event", filters={"company": company, "user": ["like", f"%@{masters.DOMAIN}"]}, pluck="name")
 	for name in events:
