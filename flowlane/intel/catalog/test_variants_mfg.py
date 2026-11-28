@@ -36,7 +36,7 @@ class TestVariantsMFG(IntegrationTestCase):
 			frappe.db.set_value("Intel Transition", t, "active", 0)
 		self.assertFalse(variant_available("With job cards", cycle=CYCLE))
 		steps = resolve_variant_steps("With job cards", cycle=CYCLE)
-		self.assertEqual([s["available"] for s in steps], [False, True])
+		self.assertEqual([s["available"] for s in steps], [False, True, True])
 
 	def test_mfg_steps_name_sub_types(self):
 		standard = resolve_variant_steps("Standard", cycle=CYCLE)
