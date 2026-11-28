@@ -133,6 +133,29 @@ by a Purchase user → role), ~120 inventory moves (60% requested transfer, 25% 
 (not designed for Retail), 10% issues, 5% reconciliations). Designs + signed packs per company;
 ground truth + verify by names per cycle.
 
+### 4.4 As built (deviations from §4.1–4.3, 2026-11-28)
+
+- **No setting gates for MFG** (ruling R36): gates are doctype-pair level, so a Manufacturing
+  Settings gate would mark every Work Order → Stock Entry edge. Needs sub-type-aware gates.
+- **Backflush is not a Path exception** (ruling R37): the path check flags only *undesigned*
+  transitions; a Work Order that skips the designed material transfer uses only designed pairs.
+  Backflush is verified as a mined mix (56 / 16 / 8 in Trading). Detecting skipped steps needs a
+  new "missing designed step" check — see backlog.
+- **No in-transit variant** (ruling R34): Stock Entry → Stock Entry on the same sub-type would
+  read as a loop. INV ships 9 variants.
+- **Standard MFG path** is Production Plan → Work Order, Work Order → SE·Material Transfer for
+  Manufacture, Work Order → SE·Manufacture (all Work Order header links; ERPNext stores no
+  SE → SE link). "With job cards" = Job Card → SE·Material Transfer for Manufacture.
+- **Role checks are per DocType** (ruling R32), not per sub-type.
+- "Direct receipt" is in both INV designs (opening stock arrives as Material Receipts).
+
+### 4.5 Backlog from step 1
+
+- Missing-designed-step check (skipped transfer, skipped receipt) with its own exception type.
+- Sub-type-aware setting gates.
+- In-transit transfer as distinct sub-type nodes (send / receive).
+- Per-sub-type role rows.
+
 ## 5. Later steps (outline)
 
 - **Step 2 — HRMS:** install `hrms` on intel.localhost; cycles Hire-to-Pay and Expense;
