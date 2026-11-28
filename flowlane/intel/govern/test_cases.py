@@ -232,3 +232,44 @@ class TestLaneHashIgnoresApprovalState(CaseTestCase):
 		b = {**snapshot(rules=[{**approval_rule(), "approval_state": "Approved"}]), "gaps": [], "scope": []}
 		self.assertEqual(lane_hashes(a), lane_hashes(b))
 		self.assertNotEqual(content_hash(a), content_hash(b))
+
+
+class TestSharedMembers(CaseTestCase):
+	"""Payment Entry (and Sales Order) belong to both cycles: each document must land in exactly one cycle's cases."""
+
+	def test_customer_and_supplier_payments_land_in_one_cycle_each(self):
+		from flowlane.intel.demo import chains
+
+		supplier = self.chain()
+		customer = chains.ensure_customer("_Test Intel Shared Customer")
+		so = chains.make_sales_order(TEST_COMPANY, customer, chains.ensure_item(), 2, 100, "2026-11-01")
+		si = chains.make_sales_invoice("Sales Order", so, "2026-11-02")
+		receipt = chains.make_payment("Sales Invoice", si, "2026-11-03")
+		mine_links(self.since)
+		for cycle in ("P2P", "O2C"):
+			cases.build_cases(cycle, company=TEST_COMPANY)
+		self.assertEqual(self.cycles_of((PE, supplier["pe"])), ["P2P"])
+		self.assertEqual(self.cycles_of((PE, receipt)), ["O2C"])
+		self.assertEqual(self.cycles_of(("Sales Order", so)), ["O2C"])  # a stand-alone Sales Order is not a P2P orphan
+		orphans = frappe.get_all("Intel Case", filters={"company": TEST_COMPANY, "anchor_doctype": ["in", [PE, "Sales Invoice"]]}, pluck="name")
+		self.assertFalse(orphans)
+
+	def test_full_run_removes_cases_it_no_longer_produces(self):
+		chain = self.chain()
+		self.make_pack()
+		stale = frappe.get_doc({"doctype": "Intel Case", "cycle": "P2P", "company": TEST_COMPANY, "anchor_doctype": PE, "anchor_name": chain["pe"], "fingerprint": "stale-test"}).insert(ignore_permissions=True)
+		stats = cases.build_cases("P2P", company=TEST_COMPANY)
+		self.assertEqual(stats["removed"], 1)
+		self.assertFalse(frappe.db.exists("Intel Case", stale.name))
+
+	def cycles_of(self, node) -> list:
+		found = []
+		for case in frappe.get_all("Intel Case", filters={"company": TEST_COMPANY}, fields=["cycle", "anchor_doctype", "anchor_name"]):
+			graph = self.graphs.setdefault(case.cycle, cases.Graph(case.cycle))
+			if node in graph.component((case.anchor_doctype, case.anchor_name)):
+				found.append(case.cycle)
+		return sorted(found)
+
+	def setUp(self):
+		super().setUp()
+		self.graphs = {}

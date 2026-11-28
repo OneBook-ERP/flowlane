@@ -1,6 +1,10 @@
 """Case builder: one Intel Case per anchor document (plus orphan member documents), measured against the pack in force.
 
-A case is the set of cycle-member documents reachable from its anchor over Intel Doc Links (both directions). See Graph.component for the walk boundaries. Cases are keyed by (cycle, anchor_doctype, anchor_name); re-runs update in place.
+A case is the set of cycle-member documents reachable from its anchor over Intel Doc Links (both directions). See Graph.component for the walk boundaries. Cases are keyed by (cycle, anchor_doctype, anchor_name); re-runs update in place, and a full run removes the cases it no longer produces.
+
+A doctype can be a member of several cycles (Payment Entry, Sales Order). MEMBER_FILTERS narrows which of its documents a
+cycle claims; an orphan case (no anchor reachable) is formed only around a document no other cycle claims, so a customer
+receipt is never an unexplained P2P payment and a stand-alone Sales Order is never a P2P orphan.
 """
 
 from dataclasses import dataclass, field
@@ -14,6 +18,12 @@ CASE = "Intel Case"
 PACK = "Intel Signed Pack"
 IN_FORCE = ("Signed", "Superseded")
 REWORK_KINDS = ("Return", "Amend")
+EXCEPTION = "Intel Exception"
+# (cycle, member doctype) -> filters a document must match to belong to that cycle
+MEMBER_FILTERS = {
+	("P2P", "Payment Entry"): {"party_type": "Supplier"},
+	("O2C", "Payment Entry"): {"party_type": "Customer"},
+}
 
 
 @dataclass
@@ -31,14 +41,34 @@ class CaseCtx:
 	anchored: object = None  # anchor creation timestamp: selects the pack in force
 
 
-class Graph:
-	"""Doc Links of a cycle's member doctypes, loaded once (links table only, never transactions)."""
+class Membership:
+	"""The documents a cycle claims: those of its member doctypes (anchor included) that match MEMBER_FILTERS."""
 
 	def __init__(self, cycle: str):
 		self.cycle = cycle
 		self.anchor_doctype = frappe.db.get_value("Intel Cycle", cycle, "anchor_doctype")
-		self.members = set(frappe.get_all("Intel Cycle Member", filters={"parent": cycle}, pluck="member_doctype"))
-		self.members.add(self.anchor_doctype)
+		self.doctypes = set(frappe.get_all("Intel Cycle Member", filters={"parent": cycle}, pluck="member_doctype"))
+		self.doctypes.add(self.anchor_doctype)
+		self.allowed = {
+			doctype: set(frappe.get_all(doctype, filters=filters, pluck="name", limit_page_length=0))
+			for (c, doctype), filters in MEMBER_FILTERS.items()
+			if c == cycle and doctype in self.doctypes
+		}
+
+	def claims(self, node: tuple) -> bool:
+		doctype, name = node
+		return doctype in self.doctypes and (doctype not in self.allowed or name in self.allowed[doctype])
+
+
+class Graph:
+	"""Doc Links between the documents a cycle claims, loaded once (links table only, never transactions)."""
+
+	def __init__(self, cycle: str):
+		self.cycle = cycle
+		self.membership = Membership(cycle)
+		self.anchor_doctype = self.membership.anchor_doctype
+		self.members = self.membership.doctypes
+		self.others = [Membership(c) for c in frappe.get_all("Intel Cycle", filters={"name": ["!=", cycle]}, pluck="name")]
 		self.kinds = dict(frappe.get_all("Intel Transition", fields=["name", "kind"], as_list=True))
 		self.out: dict = {}
 		self.inbound: set = set()
@@ -57,6 +87,8 @@ class Graph:
 		self.back_rework: dict = {}
 		for r in rows:
 			a, b = (r.from_doctype, r.from_name), (r.to_doctype, r.to_name)
+			if not (self.belongs(a) and self.belongs(b)):
+				continue
 			kind = self.kinds.get(r.transition)
 			self.out.setdefault(a, []).append((b, kind))
 			self.back.setdefault(b, []).append(a)
@@ -66,6 +98,13 @@ class Graph:
 				self.back_rework.setdefault(b, []).append(a)
 			if kind not in REWORK_KINDS:  # a document amended from / returning another one was still born somewhere else
 				self.inbound.add(b)
+
+	def belongs(self, node: tuple) -> bool:
+		return self.membership.claims(node)
+
+	def exclusive(self, node: tuple) -> bool:
+		"""Claimed by this cycle and by no other one."""
+		return self.belongs(node) and not any(o.claims(node) for o in self.others)
 
 	def _cancelled(self) -> set:
 		"""Cancelled documents: the miner skips their links, so a missing inbound link proves nothing about them."""
@@ -145,7 +184,7 @@ class Graph:
 			changed.update(((r.from_doctype, r.from_name), (r.to_doctype, r.to_name)))
 		events = frappe.get_all("Intel Event", filters={"creation": [">=", since], "ref_doctype": ["in", members]}, fields=["ref_doctype", "ref_name"], limit_page_length=0)
 		changed.update((e.ref_doctype, e.ref_name) for e in events)
-		return changed
+		return {d for d in changed if self.belongs(d)}
 
 	def used(self, docs: list) -> list:
 		inside = set(docs)
@@ -170,7 +209,23 @@ def build_cases(cycle: str, since: str | None = None, company: str | None = None
 	for ctx in _orphan_cases(cycle, graph, changed, covered, company):
 		stats["orphans"] += 1
 		_upsert(cycle, ctx, stats)
+	if since is None:
+		stats["removed"] = _remove_unproduced(cycle, set(stats["touched"]), company)
 	return stats
+
+
+def _remove_unproduced(cycle: str, produced: set, company: str | None) -> int:
+	"""Full run: delete the cases it no longer produces. Their unreviewed exceptions go too; reviewed ones are kept, flagged stale."""
+	filters = {"cycle": cycle, **({"company": company} if company else {})}
+	gone = [n for n in frappe.get_all(CASE, filters=filters, pluck="name", limit_page_length=0) if n not in produced]
+	for i in range(0, len(gone), 500):
+		chunk = gone[i : i + 500]
+		frappe.db.delete(EXCEPTION, {"case": ["in", chunk], "status": "Unreviewed"})
+		kept = frappe.get_all(EXCEPTION, filters={"case": ["in", chunk]}, pluck="name", limit_page_length=0)
+		for name in kept:
+			frappe.db.set_value(EXCEPTION, name, {"stale": 1, "case": None}, update_modified=False)
+		frappe.db.delete(CASE, {"name": ["in", chunk]})
+	return len(gone)
 
 
 def _doc_info(doctype: str, name: str):
@@ -194,6 +249,8 @@ def _anchor_cases(graph: Graph, changed, covered: set, company=None):
 		rows = [r for r in (_doc_info(graph.anchor_doctype, n) for n in sorted(names)) if r and (not company or r.get("company") in (None, company))]
 	for row in rows:
 		start = (graph.anchor_doctype, row.name)
+		if not graph.belongs(start):
+			continue
 		docs = graph.component(start)
 		covered.update(docs)
 		ctx = CaseCtx(None, row.get("company"), start[0], start[1], docs, graph.used(docs))
@@ -209,9 +266,11 @@ def _orphan_cases(cycle: str, graph: Graph, changed, covered: set, company=None)
 		starts = [(d, r) for d, r in starts if r and (not company or r.get("company") in (None, company))]
 	for doctype, row in starts:
 		start = (doctype, row.name)
-		if start in covered or graph.touches_anchor(start):  # (anchors outside the window are not covered)
+		if start in covered or not graph.belongs(start) or graph.touches_anchor(start):  # (anchors outside the window are not covered)
 			continue
 		docs = graph.component(start)
+		if not any(graph.exclusive(d) for d in docs):  # e.g. a stand-alone Sales Order: another cycle's document, not our orphan
+			continue
 		covered.update(docs)
 		if changed is not None:
 			doctype, row = _orphan_key(cycle, doctype, row, docs)
