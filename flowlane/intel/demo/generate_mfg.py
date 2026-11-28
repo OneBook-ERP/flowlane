@@ -242,21 +242,25 @@ def inv_truth(company, profile, n, seed, users, start, commit, existing, variant
 	# every Material Receipt of the company is an inventory case (direct receipt): this cycle's opening stock, the
 	# manufacturing raw material and the order-to-cash opening stock
 	receipts = sorted(frappe.get_all("Stock Entry", filters={"company": company, "purpose": "Material Receipt", "docstatus": 1}, pluck="name", limit_page_length=0))
-	summary = summarize_inv(records, ctx.events, receipts)
+	planted = {r["sr"] for r in records if r.get("sr")}
+	others = sorted(set(frappe.get_all("Stock Reconciliation", filters={"company": company, "docstatus": 1}, pluck="name", limit_page_length=0)) - planted)
+	summary = summarize_inv(records, ctx.events, receipts, others)
 	# direct transfers are Path exceptions exactly where the design lacks the Direct transfer variant
 	summary["path_exception_ses"] = [] if "Direct transfer" in variants else summary["direct_transfer_ses"]
 	summary["planted"] = {"kinds": profile["kinds"], "delays": profile["delays"]}
 	return summary
 
 
-def summarize_inv(records: list[dict], events: int, receipts: list[str]) -> dict:
+def summarize_inv(records: list[dict], events: int, receipts: list[str], other_recons: list[str]) -> dict:
+	"""`other_recons`: the company's stock reconciliations not planted here (opening stock typed in by hand): orphan cases too."""
 	n = len(records)
 	of = lambda kind: [r for r in records if r["kind"] == kind]  # noqa: E731
 	pct = ground_truth._pct
 	return {
 		"chains": n,
-		"cases": sum(1 for r in records if r.get("se")) + len(receipts) + len(of("recon")),  # one per Stock Entry; reconciliations are orphan cases
-		"orphans": len(of("recon")),
+		"cases": sum(1 for r in records if r.get("se")) + len(receipts) + len(of("recon")) + len(other_recons),  # one per Stock Entry; reconciliations are orphan cases
+		"orphans": len(of("recon")) + len(other_recons),
+		"other_reconciliations": other_recons,
 		"events": events,
 		"kinds": {k: len(of(k)) for k in INV_KINDS},
 		"mix_pct": {k: pct(len(of(k)), n) for k in INV_KINDS},

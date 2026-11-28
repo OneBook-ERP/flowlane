@@ -178,12 +178,13 @@ def _mfg(company: str, truth: dict) -> dict:
 	transferred, manufactured = by(TRANSFER_FOR_MFG), by(MANUFACTURE)
 	backflush = manufactured - transferred
 	direct = set(wos) - inbound
+	standard = transferred - direct  # a work order made from scratch is transferred and manufactured like a planned one
 	total = len(wos) or 1
 	pct = lambda n: round(100.0 * n / total, 1)  # noqa: E731
 	mix = truth["start_mix_pct"]
 	result = {
 		"mfg_work_orders": _metric(truth["chains"], len(wos)),
-		"mfg_start_mix_standard_pct": _metric(mix["standard"], pct(len(transferred)), PCT_TOL),
+		"mfg_start_mix_standard_pct": _metric(mix["standard"], pct(len(standard)), PCT_TOL),
 		"mfg_start_mix_backflush_pct": _metric(mix["backflush"], pct(len(backflush)), PCT_TOL),
 		"mfg_start_mix_direct_pct": _metric(mix["direct"], pct(len(direct)), PCT_TOL),
 		"mfg_backflush_wos": _metric(sorted(truth["backflush_wos"]), sorted(backflush)),
@@ -215,7 +216,8 @@ def _inv(company: str, truth: dict) -> dict:
 
 	parents = set(frappe.get_all("Stock Entry Detail", filters={"item_code": ["in", list(INV_ITEMS)]}, pluck="parent", limit_page_length=0))
 	moves = frappe.get_all(SE, filters={"company": company, "name": ["in", [*parents, ""]], "purpose": ["in", ["Material Transfer", "Material Issue"]], "docstatus": ["!=", 2]}, fields=["name", "purpose"], limit_page_length=0)
-	recons = frappe.get_all(SR, filters={"company": company, "docstatus": ["!=", 2]}, pluck="name", limit_page_length=0)
+	recon_parents = set(frappe.get_all("Stock Reconciliation Item", filters={"item_code": ["in", list(INV_ITEMS)]}, pluck="parent", limit_page_length=0))
+	recons = frappe.get_all(SR, filters={"company": company, "docstatus": ["!=", 2], "name": ["in", [*recon_parents, ""]]}, pluck="name", limit_page_length=0)
 	links = frappe.get_all("Intel Doc Link", filters={"from_doctype": MR, "to_doctype": SE, "to_name": ["in", [m.name for m in moves] or [""]]}, fields=LINK_FIELDS, limit_page_length=0)
 	events = _events([MR, SE], False)
 	requested = {x.to_name for x in links if x.to_subtype == "Material Transfer"}
