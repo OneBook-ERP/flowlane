@@ -32,6 +32,12 @@ const filters = { ...DEFAULT_FILTERS, other: true }
 const edge = ref(null)
 const reloadKey = ref(0)
 const exporting = ref('')
+const statusFilter = ref('Unreviewed')
+
+function openExceptions() {
+  statusFilter.value = 'Unreviewed'
+  document.getElementById('exceptions')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 
 // count and usage live on the source edges: merged parallel edges carry the route count in `count`.
 const edgeStyleFn = (_edge, source) => governEdgeStyle(source[0], mode.value, max.value)
@@ -107,7 +113,7 @@ const fmtTime = (v) => (v ? new Date(v.replace(' ', 'T')).toLocaleString() : 'ne
       </header>
 
       <div class="mx-auto max-w-[1560px] space-y-5 p-6">
-        <StatTiles :headline="data.headline" />
+        <StatTiles :headline="data.headline" @open-exceptions="openExceptions" />
         <p v-if="data.masked" class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Names outside your own lane are shown as lane names.</p>
 
         <section class="overflow-hidden rounded-xl border border-gray-200 bg-white">
@@ -123,7 +129,7 @@ const fmtTime = (v) => (v ? new Date(v.replace(' ', 'T')).toLocaleString() : 'ne
           </div>
         </section>
 
-        <ExceptionRegister :pack="pack" :period="period" :can-review="data.can_review" :reload-key="reloadKey" @changed="changed" />
+        <ExceptionRegister id="exceptions" v-model:status="statusFilter" :pack="pack" :period="period" :can-review="data.can_review" :reload-key="reloadKey" @changed="changed" />
       </div>
       <DocumentsDrawer v-if="edge" :key="edge.from + edge.to" :pack="pack" :edge="edge" @close="edge = null" />
     </template>

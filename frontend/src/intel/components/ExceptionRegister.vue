@@ -23,7 +23,7 @@ const TONES = {
   'Accepted into design': 'bg-blue-100 text-blue-800',
 }
 const type = ref('')
-const status = ref('')
+const status = defineModel('status', { type: String, default: 'Unreviewed' }) // '' = all statuses
 const includeStale = ref(false)
 const page = ref(0)
 const open = ref(null)
@@ -59,7 +59,7 @@ function saved() {
 <template>
   <section class="rounded-xl border border-gray-200 bg-white" data-testid="exception-register">
     <header class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-5 py-3">
-      <h2 class="font-semibold">Exception register <span class="text-sm font-normal text-gray-500">{{ total }}</span></h2>
+      <h2 class="font-semibold">Exception register <span class="text-sm font-normal text-gray-500" data-testid="register-count">{{ total }}{{ status ? ` ${status.toLowerCase()}` : ' in all statuses' }}</span></h2>
       <div class="flex flex-wrap items-center gap-3 text-sm">
         <select v-model="type" class="rounded-lg border border-gray-300 px-2 py-1" aria-label="Type">
           <option value="">All types</option>

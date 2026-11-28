@@ -1,5 +1,7 @@
 """Whitelisted endpoints behind the governance page: headline, graph with mined usage, exception register, documents, audit."""
 
+import re
+
 import frappe
 from frappe.utils import cint, now_datetime
 
@@ -9,6 +11,7 @@ from flowlane.intel.design.guard import intel_write
 from flowlane.intel.govern import audit, report
 
 PACK, EXC, SETTINGS = report.PACK, report.EXC, "Intel Settings"
+NEW = "__new__"
 ANALYST_ROLES = ("Process Analyst", "System Manager", "Intel Consultant")
 REVIEW_ROLES = ("Process Analyst", "System Manager")
 STATUSES = ("Unreviewed", "Justified", "Rejected", "Accepted into design")
@@ -49,7 +52,22 @@ def _mask(rows: list) -> list:
 			_hide_user(r)
 		if r.get("reviewed_by") and r["reviewed_by"] != me:
 			r["reviewed_by"] = None
+		if r.get("exception_type") == "Approval":
+			_scrub_approvers(r, me)
 	return rows
+
+
+_APPROVER = re.compile(r"[\w.+'-]+@[\w.-]+(?: \(([^)]*)\))?")
+
+
+def _scrub_approvers(row: dict, me: str) -> None:
+	"""Approval exceptions list who set the state ('a@x (Lane), b@y (no lane)'): keep the lanes, drop other people's names."""
+	def label(m):
+		return m.group(0) if m.group(0).split(" ")[0] == me else (m.group(1) or "a user")
+
+	for field in ("actual", "expected", "transition"):
+		if row.get(field):
+			row[field] = _APPROVER.sub(label, row[field])
 
 
 def _hide_user(row: dict) -> None:
@@ -68,8 +86,8 @@ def _hide_user(row: dict) -> None:
 def get_governance(pack: str, period_from: str | None = None, period_to: str | None = None) -> dict:
 	_can_read()
 	doc = _readable_pack(pack)
-	edge_stats, node_stats = report.stat_rows(pack, doc.company, period_from, period_to)
-	graph, deviations = report.governance_graph(report.snapshot_of(doc), edge_stats, node_stats)
+	edge_stats, node_stats = report.stat_rows(pack, doc.company, period_from, period_to, doc.cycle)
+	graph, deviations = report.governance_graph(report.snapshot_of(doc), edge_stats, node_stats, report.path_deviations(pack, period_from, period_to))
 	return {
 		"pack": {f: doc.get(f) for f in ("name", "process_map", "cycle", "company", "version", "status", "content_hash", "effective_from")},
 		"graph": graph,
@@ -146,6 +164,8 @@ def get_documents(pack: str, from_doctype: str, to_doctype: str) -> dict:
 	"""Document pairs behind an edge, newest first, with Desk links."""
 	_can_read()
 	doc = _readable_pack(pack)
+	if from_doctype == NEW:
+		return _new_documents(doc, to_doctype)
 	filters = {"company": doc.company, "from_doctype": from_doctype, "to_doctype": to_doctype}
 	rows = frappe.get_all("Intel Doc Link", filters=filters, fields=["from_name", "to_name"], order_by="creation desc", limit_page_length=DOC_LIMIT)
 	total = frappe.db.count("Intel Doc Link", filters)
@@ -155,6 +175,20 @@ def get_documents(pack: str, from_doctype: str, to_doctype: str) -> dict:
 		"to_doctype": to_doctype,
 		"total": total,
 		"rows": [{"from_name": r.from_name, "to_name": r.to_name, "from_url": _desk(from_doctype, r.from_name, can_open), "to_url": _desk(to_doctype, r.to_name, can_open)} for r in rows],
+	}
+
+
+def _new_documents(pack, to_doctype: str) -> dict:
+	"""Documents created without an upstream document: the live Path exceptions into `to_doctype`."""
+	filters = {"pack": pack.name, "exception_type": "Path", "stale": 0, "ref_doctype": to_doctype, "transition": ["like", "(new) -> %"]}
+	rows = frappe.get_all(EXC, filters=filters, fields=["ref_name"], order_by="ts desc", limit_page_length=DOC_LIMIT)
+	total = frappe.db.count(EXC, filters)
+	can_open = {to_doctype: frappe.has_permission(to_doctype, "read")}
+	return {
+		"from_doctype": NEW,
+		"to_doctype": to_doctype,
+		"total": total,
+		"rows": [{"from_name": "New", "to_name": r.ref_name, "from_url": None, "to_url": _desk(to_doctype, r.ref_name, can_open)} for r in rows],
 	}
 
 

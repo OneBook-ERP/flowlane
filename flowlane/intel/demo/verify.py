@@ -5,7 +5,6 @@ from statistics import median
 
 import frappe
 
-from flowlane.intel.demo import masters
 from flowlane.intel.govern.stats import _created, _events
 
 PO, PI, PR = "Purchase Order", "Purchase Invoice", "Purchase Receipt"
@@ -52,7 +51,8 @@ def _company(company: str, truth: dict) -> dict:
 		"rework_pct": _metric(truth["rework_pct"], pct(amended), PCT_TOL),
 		"po_to_pr_median_days": _metric(truth["median_delay_days"]["po_to_pr"], _median_days(links, events, PO, PR), DAY_TOL),
 	}
-	result.update(_exception_metrics(company, truth, len(direct)))
+	result["direct_pos"] = _metric(sorted(truth.get("direct_pos", [])), sorted(direct))
+	result.update(_exception_metrics(company, truth))
 	return result
 
 
@@ -82,13 +82,13 @@ def _exceptions(company: str, kind: str) -> list:
 	)
 
 
-def _exception_metrics(company: str, truth: dict, direct_count: int) -> dict:
-	roles = _exceptions(company, "Role")
-	neha = masters.user_email("Neha")
-	unmapped = {e.ref_name for e in roles if e.user == neha and "unmapped" in f"{e.expected} {e.actual}".lower()}
+def _exception_metrics(company: str, truth: dict) -> dict:
+	"""Exceptions are compared by document name with what the generator recorded, never with what the miner itself found."""
+	roles = {e.ref_name for e in _exceptions(company, "Role")}
 	approvals = {e.ref_name for e in _exceptions(company, "Approval")}
+	paths = {e.ref_name for e in _exceptions(company, "Path")}
 	return {
-		"role_exceptions": _metric(sorted(set(truth["role_violation_pos"]) | unmapped), sorted({e.ref_name for e in roles})),
+		"role_exceptions": _metric(sorted(set(truth["role_violation_pos"]) | set(truth.get("unmapped_user_docs", []))), sorted(roles)),
 		"approval_exceptions": _metric(sorted(truth["approval_bypass_pos"]), sorted(approvals)),
-		"path_exceptions": _metric(direct_count, len(_exceptions(company, "Path"))),
+		"path_exceptions": _metric(sorted(truth.get("direct_pos", [])), sorted(paths)),
 	}

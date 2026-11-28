@@ -31,7 +31,7 @@ class TestGovernApi(CaseTestCase):
 			if not frappe.db.exists("User", email):
 				frappe.get_doc({"doctype": "User", "email": email, "first_name": email.split("@")[0], "send_welcome_email": 0, "roles": [{"role": role}]}).insert(ignore_permissions=True)
 		self.addCleanup(frappe.set_user, "Administrator")
-		self.addCleanup(frappe.db.set_single_value, "Intel Settings", "visibility_mode", None)
+		self.addCleanup(frappe.db.set_single_value, "Intel Settings", "visibility_mode", frappe.db.get_single_value("Intel Settings", "visibility_mode") or "Analyst-all")
 
 	def mined(self, stages=("mr", "po", "pi")):
 		chain = self.chain(stages=stages)
@@ -59,6 +59,41 @@ class TestGovernApi(CaseTestCase):
 		self.assertEqual(edge["intel_state"], "Deviation")
 		designed = next(e for e in data["graph"]["edges"] if (e["from"], e["to"]) == (MR, PO))
 		self.assertEqual((designed["usage"], designed["count"]), ("used", 1))
+
+	def test_direct_po_shows_as_deviation_edge_from_new(self):
+		direct = self.chain(stages=("po",))
+		self.pack = self.make_pack(full_snapshot())
+		self.event(PO, direct["po"], "Created", USER, "Purchase")
+		self.build()
+		stats.compute_stats("P2P", TEST_COMPANY)
+		data = govern.get_governance(self.pack)
+		self.assertEqual([(d["from"], d["to"], d["count"]) for d in data["deviation_edges"]], [("__new__", PO, 1)])
+		node = next(n for n in data["graph"]["nodes"] if n["id"] == "__new__")
+		self.assertEqual((node["label"], node["doctype"]), ("New", "__new__"))
+		edge = next(e for e in data["graph"]["edges"] if e["usage"] == "deviation")
+		self.assertEqual((edge["from"], edge["to"], edge["count"]), ("__new__", PO, 1))
+		docs = govern.get_documents(self.pack, "__new__", PO)
+		self.assertEqual([r["to_name"] for r in docs["rows"]], [direct["po"]])
+		self.assertEqual(docs["total"], 1)
+
+	def test_lane_manager_cannot_read_exceptions_through_the_resource_api(self):
+		self.mined()
+		frappe.set_user(LANE_MANAGER)
+		for doctype in ("Intel Exception", "Intel Event", "Intel Case", "Intel User Lane"):
+			with self.assertRaises(frappe.PermissionError, msg=doctype):
+				frappe.get_list(doctype)
+		self.assertTrue(frappe.get_list("Intel Signed Pack"))  # the pack itself stays readable
+
+	def test_approver_emails_masked_in_approval_rows(self):
+		self.mined()
+		frappe.db.set_single_value("Intel Settings", "visibility_mode", "Lane-masked")
+		exc = frappe.get_all(EXC, filters={"company": TEST_COMPANY}, pluck="name")[0]
+		frappe.db.set_value(EXC, exc, {"exception_type": "Approval", "user": None, "actual": f"'Approved' set by {USER} (Purchase), x@y.com (no lane), not lane Stock"})
+		frappe.set_user(LANE_MANAGER)
+		row = next(r for r in govern.list_exceptions(self.pack)["rows"] if r["name"] == exc)
+		self.assertNotIn(USER, row["actual"])
+		self.assertNotIn("x@y.com", row["actual"])
+		self.assertIn("Purchase", row["actual"])
 
 	def test_stale_exceptions_hidden_by_default(self):
 		self.mined()
@@ -146,6 +181,9 @@ class TestGovernSetup(CaseTestCase):
 		self.assertIn(USER, [r["user"] for r in govern_setup.suggest_user_lanes()])
 
 	def test_capture_toggle_and_manual_event_validation(self):
+		from flowlane.intel.govern import capture
+
+		self.addCleanup(capture.clear_cache)
 		self.addCleanup(frappe.db.set_single_value, "Intel Settings", "enable_event_capture", 0)
 		govern_setup.set_capture(1)
 		self.assertEqual(frappe.db.get_single_value("Intel Settings", "enable_event_capture"), 1)

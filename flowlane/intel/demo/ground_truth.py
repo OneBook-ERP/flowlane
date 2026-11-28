@@ -68,6 +68,8 @@ def summarize(records: list[dict], events: int) -> dict:
 		"paid_pi_pct": _pct(count(lambda r: r.get("pe")), n),
 		"advance_pct": _pct(count(lambda r: r.get("adv_pe")), n),
 		"po_over_50k_pct": _pct(count(lambda r: r["po_total"] > 50000), n),
+		"direct_pos": sorted(r["po"] for r in records if r["start"] == "direct"),
+		"unmapped_user_docs": sorted(r["so"] for r in records if r.get("so")),  # Sales Orders made by Neha, a user without a lane
 		"role_violation_pos": sorted(r["po"] for r in records if r.get("violation") == "role"),
 		"approval_bypass_pos": sorted(r["po"] for r in records if r.get("violation") == "bypass"),
 		"median_delay_days": {
@@ -89,3 +91,22 @@ def summarize(records: list[dict], events: int) -> dict:
 			)
 		},
 	}
+
+
+def backfill_from_documents() -> dict:
+	"""Add `direct_pos` and `unmapped_user_docs` to an existing truth file from the demo documents already on the site.
+
+	Same definitions as `summarize`: a direct PO has no Material Request / Sales Order on any item; the unmapped-user
+	documents are the company's Sales Orders owned by Neha. Run once: `bench --site S execute flowlane.intel.demo.ground_truth.backfill_from_documents`.
+	"""
+	from flowlane.intel.demo import masters
+
+	truth = load()
+	neha = masters.user_email("Neha")
+	for company, t in truth.get("companies", {}).items():
+		pos = frappe.get_all("Purchase Order", filters={"company": company, "docstatus": ["!=", 2]}, pluck="name", limit_page_length=0)
+		fed = set(frappe.get_all("Purchase Order Item", filters={"parent": ["in", pos or [""]]}, or_filters=[["material_request", "is", "set"], ["sales_order", "is", "set"]], pluck="parent", limit_page_length=0))
+		t["direct_pos"] = sorted(set(pos) - fed)
+		t["unmapped_user_docs"] = sorted(frappe.get_all("Sales Order", filters={"company": company, "owner": neha, "docstatus": ["!=", 2]}, pluck="name", limit_page_length=0))
+	save(truth)
+	return {c: {k: len(t[k]) for k in ("direct_pos", "unmapped_user_docs")} for c, t in truth["companies"].items()}
