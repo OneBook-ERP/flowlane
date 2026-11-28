@@ -76,6 +76,16 @@ class TestGovernApi(CaseTestCase):
 		self.assertEqual([r["to_name"] for r in docs["rows"]], [direct["po"]])
 		self.assertEqual(docs["total"], 1)
 
+	def test_multi_word_kind_in_path_label_yields_a_deviation(self):
+		from flowlane.intel.govern import report
+
+		self.mined()
+		label = "Purchase Order -> Payment Entry (Payment Reference)"
+		frappe.get_doc(
+			{"doctype": "Intel Exception", "pack": self.pack, "company": TEST_COMPANY, "cycle": "P2P", "exception_type": "Path", "transition": label, "ref_doctype": PO, "ref_name": "X-1", "fingerprint": "t-multi-word"}
+		).insert(ignore_permissions=True, ignore_links=True)
+		self.assertIn({"from_doctype": PO, "to_doctype": "Payment Entry", "count": 1}, report.path_deviations(self.pack))
+
 	def test_lane_manager_cannot_read_exceptions_through_the_resource_api(self):
 		self.mined()
 		frappe.set_user(LANE_MANAGER)

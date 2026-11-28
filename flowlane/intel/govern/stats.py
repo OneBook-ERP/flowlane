@@ -111,8 +111,9 @@ def _percentile(values: list, q: float) -> float:
 
 
 def _nodes(cycle: str, company: str, members: list, events: dict, docs: set) -> int:
-	has_outbound = set(frappe.get_all("Intel Doc Link", filters={"company": company}, pluck="from_doctype"))
-	linked_from = set(frappe.db.get_all("Intel Doc Link", filters={"company": company}, fields=["from_doctype", "from_name"], as_list=True))
+	in_cycle = {"company": company, "to_doctype": ["in", list(members) or [""]]}  # only hand-offs inside this cycle count
+	has_outbound = set(frappe.get_all("Intel Doc Link", filters=in_cycle, pluck="from_doctype"))
+	linked_from = set(frappe.db.get_all("Intel Doc Link", filters=in_cycle, fields=["from_doctype", "from_name"], as_list=True))
 	cutoff = add_days(now_datetime(), -WAITING_DAYS)
 	groups: dict = defaultdict(lambda: {"count": 0, "waiting": 0, "rework": 0})
 	for doctype in members:

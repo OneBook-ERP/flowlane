@@ -88,7 +88,7 @@ def exception_rows(pack, type_=None, status=None, include_stale=False, p_from=No
 	return rows, total
 
 
-TRANSITION = re.compile(r"^(.+?) -> (.+?) \((\w+)\)$")
+TRANSITION = re.compile(r"^(.+?) -> (.+?) \(([^)]+)\)$")
 
 
 def path_deviations(pack, p_from=None, p_to=None) -> list:
