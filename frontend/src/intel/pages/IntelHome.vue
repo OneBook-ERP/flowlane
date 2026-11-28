@@ -71,6 +71,7 @@ async function startRescan() {
         <router-link v-if="canWrite" :to="{ name: 'IntelSetup' }" class="text-sm text-gray-600 hover:text-gray-900">Setup</router-link>
       </div>
       <p class="mt-1 text-sm text-gray-600">Every standard ERPNext path for a business cycle, drawn as a swimlane map.</p>
+      <router-link :to="{ name: 'IntelLandscape' }" class="mt-2 inline-block text-sm text-blue-700 hover:underline" data-testid="landscape-link">Whole ERP map &rarr;</router-link>
 
       <div class="mt-8 grid gap-4 sm:grid-cols-2">
         <component

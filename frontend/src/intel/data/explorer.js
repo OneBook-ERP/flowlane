@@ -26,3 +26,7 @@ export function lastRunResource() {
 export function rescanResource() {
   return createResource({ url: 'flowlane.intel.api.extract.rescan' })
 }
+
+export function landscapeResource() {
+  return createResource({ url: 'flowlane.intel.api.landscape.get_landscape', auto: true })
+}

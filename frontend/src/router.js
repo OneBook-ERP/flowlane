@@ -59,6 +59,11 @@ const routes = [
     props: true,
   },
   {
+    path: '/intel/landscape',
+    name: 'IntelLandscape',
+    component: () => import('@/intel/pages/Landscape.vue'),
+  },
+  {
     path: '/intel/setup',
     name: 'IntelSetup',
     component: () => import('@/intel/pages/IntelSetup.vue'),
