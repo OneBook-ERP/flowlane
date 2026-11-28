@@ -50,6 +50,25 @@ def ensure_fiscal_years(start) -> None:
 			).insert(ignore_permissions=True)
 
 
+def _insert_user(email: str, first: str, roles) -> None:
+	"""The User hook enqueues a contact job; run it inline (as during install) so a congested queue cannot block the demo."""
+	was = frappe.flags.in_install
+	frappe.flags.in_install = True
+	try:
+		frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": email,
+				"first_name": first,
+				"send_welcome_email": 0,
+				"user_type": "System User",
+				"roles": [{"role": r} for r in roles],
+			}
+		).insert(ignore_permissions=True)
+	finally:
+		frappe.flags.in_install = was
+
+
 def ensure_users(window_start) -> dict[str, str]:
 	"""Create the demo users and their Intel User Lane rows; returns {first_name: email}."""
 	out = {}
@@ -57,16 +76,7 @@ def ensure_users(window_start) -> dict[str, str]:
 		email = user_email(first)
 		out[first] = email
 		if not frappe.db.exists("User", email):
-			frappe.get_doc(
-				{
-					"doctype": "User",
-					"email": email,
-					"first_name": first,
-					"send_welcome_email": 0,
-					"user_type": "System User",
-					"roles": [{"role": r} for r in roles],
-				}
-			).insert(ignore_permissions=True)
+			_insert_user(email, first, roles)
 		elif set(roles) - set(frappe.get_roles(email)):
 			frappe.get_doc("User", email).add_roles(*roles)
 		if lane and not frappe.db.exists("Intel User Lane", {"user": email, "lane": lane}):
