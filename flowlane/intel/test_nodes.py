@@ -131,6 +131,23 @@ class TestNodes(IntegrationTestCase):
 		cycle.append("members", {"member_doctype": "Work Order", "discriminator_values": "X"})
 		self.assertRaises(frappe.ValidationError, cycle.save)
 
+	def test_discriminator_field_must_exist_and_agree_across_cycles(self):
+		cycle = frappe.get_doc("Intel Cycle", CYCLE)
+		cycle.append("members", {"member_doctype": "Work Order", "discriminator_field": "no_such_field", "discriminator_values": "X"})
+		self.assertRaises(frappe.ValidationError, cycle.save)
+		other = frappe.get_doc(
+			{
+				"doctype": "Intel Cycle",
+				"cycle_name": "ZSUB2",
+				"title": "Other",
+				"anchor_doctype": "Stock Entry",
+				"members": [{"member_doctype": "Stock Entry", "discriminator_field": "stock_entry_type", "discriminator_values": "X"}],
+			}
+		)
+		self.assertRaises(frappe.ValidationError, other.insert, ignore_permissions=True)
+		other.members[0].discriminator_field = "purpose"  # same field as ZSUB: fine
+		other.insert(ignore_permissions=True)
+
 	def test_index_reads_members_once(self):
 		index = nodes.NodeIndex(CYCLE)
 		with self.assertQueryCount(0):

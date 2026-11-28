@@ -377,3 +377,20 @@ class TestSubtypeCases(SubtypeCaseTestCase):
 		stat = {n["id"]: n["stat"] for n in graph["nodes"]}
 		self.assertEqual(stat[tn.SE_MFG]["count"], 1)
 		self.assertEqual(deviations, [])
+
+	def test_documents_of_plain_catch_all_node_exclude_listed_subtypes(self):
+		from flowlane.intel.api import govern
+
+		tn = self.tn
+		cycle = frappe.get_doc("Intel Cycle", tn.MFG)
+		cycle.append("members", {"member_doctype": tn.SE, "default_lane_hint": "Stock"})  # catch-all for unlisted purposes
+		cycle.save(ignore_permissions=True)
+		chain = self.mfg_chain()
+		repack = tn.raw_doc(tn.SE, TEST_COMPANY, purpose="Repack")
+		self.link(tn.WO, chain["wo"], tn.SE, repack, self.wo_se)
+		for name, purpose in ((chain["ses"][0], tn.MTFM), (repack, "Repack")):  # what the miner stores
+			frappe.db.set_value("Intel Doc Link", {"to_name": name}, "to_subtype", None if purpose == "Repack" else purpose)
+		pack = self.make_mfg_pack()
+		to_names = lambda to: [r["to_name"] for r in govern.get_documents(pack, tn.WO, to)["rows"]]  # noqa: E731
+		self.assertEqual(to_names(tn.SE), [repack])
+		self.assertEqual(to_names(tn.SE_MTFM), [chain["ses"][0]])

@@ -86,6 +86,8 @@ class TestSnapshotWithoutSubtypes(IntelDesignTestCase):
 		packs = frappe.get_all(
 			"Intel Signed Pack", filters={"status": "Signed", "cycle": ["in", ["P2P", "O2C"]]}, fields=["name", "process_map", "snapshot", "content_hash"]
 		)
+		if not packs:
+			self.skipTest("no signed P2P/O2C packs on this site")
 		matched = 0
 		for pack in packs:
 			stored = json.loads(pack.snapshot)
@@ -93,5 +95,11 @@ class TestSnapshotWithoutSubtypes(IntelDesignTestCase):
 			self.assertEqual({k for s in rebuilt["steps"] for k in s}, legacy_keys, pack.name)
 			if rebuilt["steps"] == stored["steps"] and rebuilt["connections"] == stored["connections"]:
 				matched += content_hash(rebuilt) == pack.content_hash
-		if packs:
-			self.assertGreater(matched, 0, "no signed P2P/O2C pack rebuilds to its stored hash")
+		self.assertGreater(matched, 0, "no signed P2P/O2C pack rebuilds to its stored hash")
+
+	def test_o2c_signed_pack_rebuilds_to_its_hash(self):
+		"""Demo site only: O2C pack 373huqs6nu (map unedited since signing) rebuilds to its stored content hash."""
+		pack = frappe.db.get_value("Intel Signed Pack", "373huqs6nu", ["process_map", "content_hash"], as_dict=True)
+		if frappe.local.site != "intel.localhost" or not pack:
+			self.skipTest("needs the intel.localhost demo packs")
+		self.assertEqual(content_hash(build_snapshot(pack.process_map)), pack.content_hash)

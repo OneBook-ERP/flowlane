@@ -26,3 +26,31 @@ class IntelCycle(Document):
 						row.idx, row.member_doctype, first, row.discriminator_field
 					)
 				)
+		for doctype, field in fields.items():
+			self._check_field_exists(doctype, field)
+			self._check_other_cycles(doctype, field)
+
+	def _check_field_exists(self, doctype: str, field: str):
+		# a DocType missing on this site is reported (and left out) by the cycle graph, not here
+		if frappe.db.exists("DocType", doctype) and not frappe.get_meta(doctype).has_field(field):
+			frappe.throw(_("{0} has no field {1} to use as discriminator").format(doctype, field))
+
+	def _check_other_cycles(self, doctype: str, field: str):
+		"""Doc Links store one sub-type per DocType, so every cycle must narrow a DocType by the same field."""
+		other = frappe.get_all(
+			"Intel Cycle Member",
+			filters={
+				"parenttype": "Intel Cycle",
+				"parent": ["!=", self.name or ""],
+				"member_doctype": doctype,
+				"discriminator_field": ["not in", ["", field]],
+			},
+			fields=["parent", "discriminator_field"],
+			limit=1,
+		)
+		if other:
+			frappe.throw(
+				_("{0} is narrowed by {1} in cycle {2}; use the same discriminator, not {3}").format(
+					doctype, other[0].discriminator_field, other[0].parent, field
+				)
+			)

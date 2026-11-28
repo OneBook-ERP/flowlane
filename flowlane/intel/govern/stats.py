@@ -118,6 +118,8 @@ def _percentile(values: list, q: float) -> float:
 
 def _nodes(cycle: str, company: str, members: list, events: dict, docs: set, node_of) -> int:
 	in_cycle = {"company": company, "to_doctype": ["in", list(members) or [""]]}  # only hand-offs inside this cycle count
+	# "waiting" is gated DocType-level: a node counts waiting only if its DocType has any outbound hand-off in the cycle,
+	# so a sub-typed node (Stock Entry·Manufacture) inherits its DocType's outbound links (e.g. from Stock Entry·Transfer)
 	has_outbound = set(frappe.get_all("Intel Doc Link", filters=in_cycle, pluck="from_doctype"))
 	linked_from = set(frappe.db.get_all("Intel Doc Link", filters=in_cycle, fields=["from_doctype", "from_name"], as_list=True))
 	cutoff = add_days(now_datetime(), -WAITING_DAYS)

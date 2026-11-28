@@ -171,10 +171,9 @@ def get_documents(pack: str, from_doctype: str, to_doctype: str) -> dict:
 	edge_ends = (from_doctype, to_doctype)
 	(from_doctype, from_sub), (to_doctype, to_sub) = nodes.split(from_doctype), nodes.split(to_doctype)
 	filters = {"company": doc.company, "from_doctype": from_doctype, "to_doctype": to_doctype}
-	if from_sub:
-		filters["from_subtype"] = from_sub
-	if to_sub:
-		filters["to_subtype"] = to_sub
+	index = nodes.NodeIndex(doc.cycle)
+	_subtype_filter(filters, "from_subtype", index, from_doctype, from_sub)
+	_subtype_filter(filters, "to_subtype", index, to_doctype, to_sub)
 	rows = frappe.get_all("Intel Doc Link", filters=filters, fields=["from_name", "to_name"], order_by="creation desc", limit_page_length=DOC_LIMIT)
 	total = frappe.db.count("Intel Doc Link", filters)
 	can_open = {d: frappe.has_permission(d, "read") for d in (from_doctype, to_doctype)}
@@ -186,10 +185,23 @@ def get_documents(pack: str, from_doctype: str, to_doctype: str) -> dict:
 	}
 
 
+def _subtype_filter(filters: dict, column: str, index, doctype: str, subtype: str | None) -> None:
+	"""A sub-typed node matches its value; the plain (catch-all) node of a sub-typed DocType excludes every listed value."""
+	if subtype:
+		filters[column] = subtype
+		return
+	if index.field(doctype):
+		listed = [e["subtype"] for e in index.member_nodes() if e["doctype"] == doctype and e["subtype"]]
+		filters[column] = ["not in", listed]
+
+
 def _new_documents(pack, to_node: str) -> dict:
-	"""Documents created without an upstream document: the live Path exceptions into `to_node` (DocType or DocType·sub-type)."""
+	"""Documents created without an upstream document: the live Path exceptions into `to_node` (DocType or DocType·sub-type).
+
+	The exception label is `(new) -> <node label> (Manual)`, so matching on the exact label keeps a plain catch-all node
+	apart from its DocType's sub-typed nodes."""
 	to_doctype = nodes.split(to_node)[0]
-	into = f"(new) -> {nodes.label(to_node)} (%" if nodes.split(to_node)[1] else "(new) -> %"
+	into = f"(new) -> {nodes.label(to_node)} (%"
 	filters = {"pack": pack.name, "exception_type": "Path", "stale": 0, "ref_doctype": to_doctype, "transition": ["like", into]}
 	rows = frappe.get_all(EXC, filters=filters, fields=["ref_name"], order_by="ts desc", limit_page_length=DOC_LIMIT)
 	total = frappe.db.count(EXC, filters)

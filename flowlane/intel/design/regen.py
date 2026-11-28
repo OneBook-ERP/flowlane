@@ -5,6 +5,7 @@ import json
 
 import frappe
 
+from flowlane.intel import nodes
 from flowlane.intel.catalog.variants import resolve_variant_steps
 from flowlane.intel.design.generate import START_ID, _ensure_connection, _ensure_step, _lane_hints
 from flowlane.intel.design.guard import intel_write
@@ -18,8 +19,9 @@ def compute_proposals(map: str) -> list[dict]:
 	cycle = frappe.db.get_value("Flowlane Process Map", map, "intel_cycle")
 	selected = _selected_variants(map, cycle)
 	edges = _edges(map)
-	proposals = _add_proposals(map, cycle, selected, edges)
-	proposals += _managed_proposals(map, cycle, selected, edges)
+	index = nodes.NodeIndex(cycle)  # member rows read once for every variant resolved below
+	proposals = _add_proposals(map, cycle, selected, edges, index)
+	proposals += _managed_proposals(map, cycle, selected, edges, index)
 	return proposals
 
 
@@ -90,10 +92,10 @@ def _proposal(action, from_id, to_id, variant, transition, reason) -> dict:
 	}
 
 
-def _add_proposals(map: str, cycle: str, selected: list[dict], edges: dict) -> list[dict]:
+def _add_proposals(map: str, cycle: str, selected: list[dict], edges: dict, index=None) -> list[dict]:
 	proposals, seen = [], set(_suppressed(map))
 	for variant in selected:
-		for step in resolve_variant_steps(variant.variant_name, cycle):
+		for step in resolve_variant_steps(variant.variant_name, cycle, index):
 			pair = (_id_of(step["from_node"]), _id_of(step["to_node"]))
 			if pair[0] == pair[1] or pair in edges or pair in seen:
 				continue
@@ -104,16 +106,16 @@ def _add_proposals(map: str, cycle: str, selected: list[dict], edges: dict) -> l
 	return proposals
 
 
-def _wanted_pairs(cycle: str, selected: list[dict]) -> set:
-	steps = (s for v in selected for s in resolve_variant_steps(v.variant_name, cycle))
+def _wanted_pairs(cycle: str, selected: list[dict], index=None) -> set:
+	steps = (s for v in selected for s in resolve_variant_steps(v.variant_name, cycle, index))
 	return {(_id_of(s["from_node"]), _id_of(s["to_node"])) for s in steps}
 
 
-def _managed_proposals(map: str, cycle: str, selected: list[dict], edges: dict) -> list[dict]:
+def _managed_proposals(map: str, cycle: str, selected: list[dict], edges: dict, index=None) -> list[dict]:
 	selected_names = {v.name for v in selected}
-	wanted = _wanted_pairs(cycle, selected)
+	wanted = _wanted_pairs(cycle, selected, index)
 	gapped = _gapped_steps(map)
-	resolved = {v.name: _resolved_pairs(v, cycle) for v in selected}
+	resolved = {v.name: _resolved_pairs(v, cycle, index) for v in selected}
 	proposals = []
 	rows = [(pair, row) for pair, group in edges.items() for row in group]
 	for pair, row in rows:
@@ -142,8 +144,8 @@ def _managed_proposals(map: str, cycle: str, selected: list[dict], edges: dict) 
 	return proposals
 
 
-def _resolved_pairs(variant, cycle: str) -> dict:
-	steps = resolve_variant_steps(variant.variant_name, cycle)
+def _resolved_pairs(variant, cycle: str, index=None) -> dict:
+	steps = resolve_variant_steps(variant.variant_name, cycle, index)
 	return {(_id_of(s["from_node"]), _id_of(s["to_node"])): s for s in steps}
 
 
