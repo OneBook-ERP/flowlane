@@ -16,7 +16,7 @@ const CYCLES = [
   { key: 'O2C', title: 'Order to Cash', blurb: 'Lead, quotation, sales order, delivery, invoice and payment.' },
 ]
 
-// O2C variants arrive in a later plan: a cycle with no variants is "coming soon".
+// A cycle whose catalogue has no variants yet is shown as "coming soon".
 const graphs = Object.fromEntries(CYCLES.map((c) => [c.key, cycleGraphResource(c.key)]))
 const comingSoon = (key) => {
   const g = graphs[key]

@@ -67,7 +67,7 @@ def _module_defs() -> dict[str, str]:
 def _doctypes_by_module(modules: set[str]) -> dict[str, list[dict]]:
 	rows = frappe.get_all(
 		"DocType",
-		filters={"module": ["in", list(modules)], "istable": 0, "issingle": 0},
+		filters={"module": ["in", list(modules)], "istable": 0, "issingle": 0, "is_virtual": 0},  # a virtual DocType has no table to count
 		fields=["name", "module", "is_submittable"],
 		limit_page_length=0,
 	)

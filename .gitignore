@@ -57,3 +57,6 @@ jspm_packages/
 # Generated SPA build output (reproduced by `yarn build` / `bench build`)
 flowlane/public/frontend/
 flowlane/www/flowlane.html
+
+# Local agent working notes
+.superpowers/

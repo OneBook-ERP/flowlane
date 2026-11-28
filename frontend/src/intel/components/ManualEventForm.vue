@@ -1,12 +1,12 @@
 <script setup>
-// One off-system step typed in by hand: "the plant head approved this PO by phone".
+// One off-system step typed in by hand: "the plant head approved this order by phone".
 import { ref } from 'vue'
 import { Button, toast } from 'frappe-ui'
 import { setupApi } from '@/intel/data/govern.js'
 import { errorText } from '@/intel/data/design.js'
 
 const props = defineProps({ doctypes: { type: Array, required: true }, lanes: { type: Array, required: true } })
-const blank = () => ({ ref_doctype: props.doctypes.includes('Purchase Order') ? 'Purchase Order' : props.doctypes[0] || '', ref_name: '', channel: 'Phone', lane: '', note: '', ts: '' })
+const blank = () => ({ ref_doctype: '', ref_name: '', channel: 'Phone', lane: '', note: '', ts: '' })
 const form = ref(blank())
 const busy = ref(false)
 
@@ -31,13 +31,13 @@ async function save() {
       <p class="text-sm text-gray-600">Add a single event to a document. It counts as an approximate timestamp in the audit.</p>
     </header>
     <form class="grid gap-3 px-5 py-4 text-sm sm:grid-cols-2 lg:grid-cols-3" @submit.prevent="save">
-      <label>Document type<br /><select v-model="form.ref_doctype" class="w-full rounded-lg border border-gray-300 px-2 py-1.5"><option v-for="d in doctypes" :key="d" :value="d">{{ d }}</option></select></label>
-      <label>Document<br /><input v-model="form.ref_name" required class="w-full rounded-lg border border-gray-300 px-2 py-1.5" placeholder="PUR-ORD-2026-00012" /></label>
+      <label>Document type<br /><select v-model="form.ref_doctype" required class="w-full rounded-lg border border-gray-300 px-2 py-1.5"><option value="" disabled>Choose a document type</option><option v-for="d in doctypes" :key="d" :value="d">{{ d }}</option></select></label>
+      <label>Document<br /><input v-model="form.ref_name" required class="w-full rounded-lg border border-gray-300 px-2 py-1.5" placeholder="Document name, e.g. SAL-ORD-2026-00012" /></label>
       <label>Channel<br /><select v-model="form.channel" class="w-full rounded-lg border border-gray-300 px-2 py-1.5"><option>Phone</option><option>WhatsApp</option><option>Email</option><option>In person</option><option>Paper</option></select></label>
       <label>Lane<br /><input v-model="form.lane" list="manual-lanes" class="w-full rounded-lg border border-gray-300 px-2 py-1.5" /></label>
       <datalist id="manual-lanes"><option v-for="l in lanes" :key="l" :value="l" /></datalist>
       <label>When<br /><input v-model="form.ts" type="datetime-local" class="w-full rounded-lg border border-gray-300 px-2 py-1.5" /></label>
-      <label class="sm:col-span-2 lg:col-span-3">What happened<br /><input v-model="form.note" required class="w-full rounded-lg border border-gray-300 px-2 py-1.5" placeholder="Plant head approved by phone" /></label>
+      <label class="sm:col-span-2 lg:col-span-3">What happened<br /><input v-model="form.note" required class="w-full rounded-lg border border-gray-300 px-2 py-1.5" placeholder="Approved by phone" /></label>
       <div><Button type="submit" variant="solid" :loading="busy">Record event</Button></div>
     </form>
   </section>

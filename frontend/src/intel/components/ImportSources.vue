@@ -8,7 +8,7 @@ import { errorText } from '@/intel/data/design.js'
 const props = defineProps({ sources: { type: Array, required: true }, doctypes: { type: Array, required: true } })
 const emit = defineEmits(['changed'])
 
-const EXAMPLE = '{"ref": "PO number", "ts": "Approved on", "note": "Remarks", "user_or_lane": "Approver"}'
+const EXAMPLE = '{"ref": "Document number", "ts": "Approved on", "note": "Remarks", "user_or_lane": "Approver"}'
 const draft = ref(null)
 const busy = ref(false)
 const result = ref(null)
