@@ -110,17 +110,20 @@ def run(
 				if design:
 					entry["o2c"]["design"] = _design(company, TRADING_O2C_VARIANTS if o2c is TRADING_O2C else RETAIL_O2C_VARIANTS, start, commit, "O2C")
 					save()
+			trading = mfg is gm.TRADING_MFG
+			mfg_variants = gm.TRADING_MFG_VARIANTS if trading else gm.RETAIL_MFG_VARIANTS
+			inv_variants = gm.TRADING_INV_VARIANTS if trading else gm.RETAIL_INV_VARIANTS
 			if "MFG" in cycles:
-				entry["mfg"] = gm.mfg_truth(company, mfg, mfg_per_company, seed, users, start, commit, entry.get("mfg"))
+				entry["mfg"] = gm.mfg_truth(company, mfg, mfg_per_company, seed, users, start, commit, entry.get("mfg"), mfg_variants)
 				save()
 				if design:
-					entry["mfg"]["design"] = _design(company, gm.TRADING_MFG_VARIANTS if mfg is gm.TRADING_MFG else gm.RETAIL_MFG_VARIANTS, start, commit, "MFG")
+					entry["mfg"]["design"] = _design(company, mfg_variants, start, commit, "MFG")
 					save()
 			if "INV" in cycles:
-				entry["inv"] = gm.inv_truth(company, gm.INV_PROFILE, inv_per_company, seed, users, start, commit, entry.get("inv"))
+				entry["inv"] = gm.inv_truth(company, gm.INV_PROFILE, inv_per_company, seed, users, start, commit, entry.get("inv"), inv_variants)
 				save()
 				if design:
-					entry["inv"]["design"] = _design(company, gm.TRADING_INV_VARIANTS if mfg is gm.TRADING_MFG else gm.RETAIL_INV_VARIANTS, start, commit, "INV")
+					entry["inv"]["design"] = _design(company, inv_variants, start, commit, "INV")
 					save()
 	return truth
 

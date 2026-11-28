@@ -119,7 +119,7 @@ def _manufacture_events(ctx: Ctx, name: str, day, violation: bool) -> None:
 	ctx.stamp("Stock Entry", name, "Ravi", created, submitted)
 
 
-def mfg_truth(company, profile, n, seed, users, start, commit, existing) -> dict:
+def mfg_truth(company, profile, n, seed, users, start, commit, existing, variants) -> dict:
 	key = MFG_MARKER.format(frappe.scrub(company))
 	done = frappe.db.get_default(key)
 	if done == str(seed) and existing:
@@ -141,6 +141,9 @@ def mfg_truth(company, profile, n, seed, users, start, commit, existing) -> dict
 	_commit(commit)
 	summary = summarize_mfg(records, ctx.events)
 	summary["planted"] = {k: profile[k] for k in ("starts", "violations", "delays")}
+	# Standard designs the Work Order -> Manufacture hand-off, and paths are matched by (from, to, kind): a backflushed work
+	# order is a mined mix (backflush_wos) but not a Path exception. Direct WO is designed in Trading, absent (unplanted) in Retail.
+	summary["path_exception_wos"] = [] if "Direct WO" in variants else summary["direct_wos"]
 	return summary
 
 
@@ -216,7 +219,7 @@ def _inv_execute(ctx: Ctx, p: dict, company: str) -> dict:
 	return rec
 
 
-def inv_truth(company, profile, n, seed, users, start, commit, existing) -> dict:
+def inv_truth(company, profile, n, seed, users, start, commit, existing, variants) -> dict:
 	key = INV_MARKER.format(frappe.scrub(company))
 	done = frappe.db.get_default(key)
 	if done == str(seed) and existing:
@@ -240,6 +243,8 @@ def inv_truth(company, profile, n, seed, users, start, commit, existing) -> dict
 	# manufacturing raw material and the order-to-cash opening stock
 	receipts = sorted(frappe.get_all("Stock Entry", filters={"company": company, "purpose": "Material Receipt", "docstatus": 1}, pluck="name", limit_page_length=0))
 	summary = summarize_inv(records, ctx.events, receipts)
+	# direct transfers are Path exceptions exactly where the design lacks the Direct transfer variant
+	summary["path_exception_ses"] = [] if "Direct transfer" in variants else summary["direct_transfer_ses"]
 	summary["planted"] = {"kinds": profile["kinds"], "delays": profile["delays"]}
 	return summary
 

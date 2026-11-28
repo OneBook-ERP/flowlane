@@ -57,6 +57,10 @@ def _company(company: str, truth: dict) -> dict:
 	result.update(_case_metrics(company, "P2P", truth))
 	if truth.get("o2c"):
 		result.update(_o2c(company, truth["o2c"]))
+	if truth.get("mfg"):
+		result.update(_mfg(company, truth["mfg"]))
+	if truth.get("inv"):
+		result.update(_inv(company, truth["inv"]))
 	return result
 
 
@@ -64,10 +68,10 @@ def _company_names(doctype: str, company: str) -> list:
 	return frappe.get_all(doctype, filters={"company": company}, pluck="name")
 
 
-def _median_days(links: list, events: dict, a: str, b: str):
+def _median_days(links: list, events: dict, a: str, b: str, to_subtype: str | None = None):
 	gaps = []
 	for link in links:
-		if (link.from_doctype, link.to_doctype) != (a, b):
+		if (link.from_doctype, link.to_doctype) != (a, b) or (to_subtype and link.to_subtype != to_subtype):
 			continue
 		up = events.get((a, link.from_name), {})
 		down = _created(events.get((b, link.to_name), {}))
@@ -154,3 +158,92 @@ def _o2c_exceptions(company: str, truth: dict) -> dict:
 		"o2c_path_exceptions": _metric(sorted(truth["sibf_sis"]), paths),
 		"o2c_approval_exceptions": _metric([], approvals),
 	}
+
+
+# ------------------------------------------------------------------ manufacturing (by names, over the demo finished items)
+
+WO, SE, MR, SR = "Work Order", "Stock Entry", "Material Request", "Stock Reconciliation"
+TRANSFER_FOR_MFG, MANUFACTURE = "Material Transfer for Manufacture", "Manufacture"
+LINK_FIELDS = ["from_doctype", "from_name", "to_doctype", "to_name", "from_subtype", "to_subtype"]
+
+
+def _mfg(company: str, truth: dict) -> dict:
+	from flowlane.intel.demo.chains_mfg import FINISHED
+
+	wos = frappe.get_all(WO, filters={"company": company, "production_item": ["in", list(FINISHED)], "docstatus": ["!=", 2]}, pluck="name", limit_page_length=0)
+	links = frappe.get_all("Intel Doc Link", filters={"from_doctype": WO, "from_name": ["in", [*wos, ""]], "to_doctype": SE}, fields=LINK_FIELDS, limit_page_length=0)
+	inbound = {x.to_name for x in frappe.get_all("Intel Doc Link", filters={"to_doctype": WO, "to_name": ["in", [*wos, ""]]}, fields=LINK_FIELDS, limit_page_length=0)}
+	events = _events([WO, SE], False)
+	by = lambda sub: {x.from_name for x in links if x.to_subtype == sub}  # noqa: E731
+	transferred, manufactured = by(TRANSFER_FOR_MFG), by(MANUFACTURE)
+	backflush = manufactured - transferred
+	direct = set(wos) - inbound
+	total = len(wos) or 1
+	pct = lambda n: round(100.0 * n / total, 1)  # noqa: E731
+	mix = truth["start_mix_pct"]
+	result = {
+		"mfg_work_orders": _metric(truth["chains"], len(wos)),
+		"mfg_start_mix_standard_pct": _metric(mix["standard"], pct(len(transferred)), PCT_TOL),
+		"mfg_start_mix_backflush_pct": _metric(mix["backflush"], pct(len(backflush)), PCT_TOL),
+		"mfg_start_mix_direct_pct": _metric(mix["direct"], pct(len(direct)), PCT_TOL),
+		"mfg_backflush_wos": _metric(sorted(truth["backflush_wos"]), sorted(backflush)),
+		"mfg_direct_wos": _metric(sorted(truth["direct_wos"]), sorted(direct)),
+		"mfg_wo_to_transfer_median_days": _metric(truth["median_delay_days"]["wo_to_transfer"], _median_days(links, events, WO, SE, TRANSFER_FOR_MFG), DAY_TOL),
+	}
+	result.update(_mfg_exceptions(company, truth))
+	result.update(_case_metrics(company, "MFG", truth, "mfg_"))
+	return result
+
+
+def _mfg_exceptions(company: str, truth: dict) -> dict:
+	"""Role: Manufacture entries submitted by Ravi (Purchase lane). Path: the pack designs Standard + Make-to-order + Direct WO in
+	Trading, so even the backflushed work orders (Work Order -> Manufacture is a Standard hand-off) are no Path exceptions.
+	Retail's work orders are all planned. Approval: none planted."""
+	names = lambda kind: sorted({e.ref_name for e in _exceptions(company, kind, "MFG")})  # noqa: E731
+	return {
+		"mfg_role_exceptions": _metric(sorted(truth["role_violation_ses"]), names("Role")),
+		"mfg_path_exceptions": _metric(sorted(truth["path_exception_wos"]), names("Path")),
+		"mfg_approval_exceptions": _metric([], names("Approval")),
+	}
+
+
+# ------------------------------------------------------------------ inventory (by names, over the demo stock items)
+
+
+def _inv(company: str, truth: dict) -> dict:
+	from flowlane.intel.demo.chains_mfg import INV_ITEMS
+
+	parents = set(frappe.get_all("Stock Entry Detail", filters={"item_code": ["in", list(INV_ITEMS)]}, pluck="parent", limit_page_length=0))
+	moves = frappe.get_all(SE, filters={"company": company, "name": ["in", [*parents, ""]], "purpose": ["in", ["Material Transfer", "Material Issue"]], "docstatus": ["!=", 2]}, fields=["name", "purpose"], limit_page_length=0)
+	recons = frappe.get_all(SR, filters={"company": company, "docstatus": ["!=", 2]}, pluck="name", limit_page_length=0)
+	links = frappe.get_all("Intel Doc Link", filters={"from_doctype": MR, "to_doctype": SE, "to_name": ["in", [m.name for m in moves] or [""]]}, fields=LINK_FIELDS, limit_page_length=0)
+	events = _events([MR, SE], False)
+	requested = {x.to_name for x in links if x.to_subtype == "Material Transfer"}
+	issues = {x.to_name for x in links if x.to_subtype == "Material Issue"}
+	direct = {m.name for m in moves if m.purpose == "Material Transfer"} - requested
+	total = (len(moves) + len(recons)) or 1
+	pct = lambda n: round(100.0 * n / total, 1)  # noqa: E731
+	mix = truth["mix_pct"]
+	result = {
+		"inv_moves": _metric(truth["chains"], total),
+		"inv_requested_transfer_pct": _metric(mix["requested"], pct(len(requested)), PCT_TOL),
+		"inv_direct_transfer_pct": _metric(mix["direct"], pct(len(direct)), PCT_TOL),
+		"inv_issue_pct": _metric(mix["issue"], pct(len(issues)), PCT_TOL),
+		"inv_reconciliation_pct": _metric(mix["recon"], pct(len(recons)), PCT_TOL),
+		"inv_requested_transfer_ses": _metric(sorted(truth["requested_transfer_ses"]), sorted(requested)),
+		"inv_direct_transfer_ses": _metric(sorted(truth["direct_transfer_ses"]), sorted(direct)),
+		"inv_issue_ses": _metric(sorted(truth["issue_ses"]), sorted(issues)),
+		"inv_reconciliations": _metric(sorted(truth["reconciliations"]), sorted(recons)),
+		"inv_request_to_entry_median_days": _metric(truth["median_delay_days"]["request_to_entry"], _median_days(links, events, MR, SE), DAY_TOL),
+	}
+	names = lambda kind: sorted({e.ref_name for e in _exceptions(company, kind, "INV")})  # noqa: E731
+	result.update(
+		{
+			# Direct transfers are Path exceptions where the design lacks them (Retail); no role or approval deviation is planted
+			"inv_path_exceptions": _metric(sorted(truth["path_exception_ses"]), names("Path")),
+			"inv_role_exceptions": _metric([], names("Role")),
+			"inv_approval_exceptions": _metric([], names("Approval")),
+		}
+	)
+	result.update(_case_metrics(company, "INV", truth, "inv_"))
+	return result
