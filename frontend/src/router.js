@@ -52,6 +52,17 @@ const routes = [
     component: () => import('@/intel/pages/PackReview.vue'),
     props: true,
   },
+  {
+    path: '/intel/govern/:pack',
+    name: 'IntelGovern',
+    component: () => import('@/intel/pages/GovernView.vue'),
+    props: true,
+  },
+  {
+    path: '/intel/setup',
+    name: 'IntelSetup',
+    component: () => import('@/intel/pages/IntelSetup.vue'),
+  },
 ]
 
 export const router = createRouter({

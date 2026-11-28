@@ -15,8 +15,9 @@ const props = defineProps({
   edgeStyleFn: { type: Function, default: null },
   nodeStyleFn: { type: Function, default: null },
   flagFn: { type: Function, default: null }, // replaces the customisation-marker test
+  selectableEdges: { type: Boolean, default: false }, // governance: clicking an edge emits select-edge
 })
-const emit = defineEmits(['select'])
+const emit = defineEmits(['select', 'select-edge'])
 
 const LABEL_W = 96
 const TINTS = [
@@ -80,6 +81,8 @@ const edges = computed(() =>
     const style = props.edgeStyleFn ? { ...base, ...props.edgeStyleFn(full, source) } : base
     return {
       ...e,
+      from: full.from,
+      to: full.to,
       style,
       partial: source.some((s) => s.partial_allowed),
       title: `${full.from} → ${full.to}${e.count > 1 ? ` (${e.count} routes)` : ''}${full.gate ? ` · gate: ${full.gate.plain_label}` : ''}`,
@@ -119,8 +122,9 @@ const trunc = (s, n = 22) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
           viewBox="0 0 10 10"
           refX="9"
           refY="5"
-          markerWidth="7"
-          markerHeight="7"
+          markerUnits="userSpaceOnUse"
+          markerWidth="10"
+          markerHeight="10"
           orient="auto-start-reverse"
         >
           <path d="M0,1 L10,5 L0,9 z" :fill="c" />
@@ -142,6 +146,17 @@ const trunc = (s, n = 22) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
               :stroke-width="e.style.width"
               :stroke-dasharray="e.style.dash || undefined"
               :marker-end="`url(#${markerId(e.style.stroke)})`"
+            >
+              <title>{{ e.title }}</title>
+            </path>
+            <path
+              v-if="selectableEdges"
+              :d="e.path"
+              stroke="transparent"
+              stroke-width="14"
+              class="cursor-pointer"
+              style="pointer-events: stroke"
+              @click.stop="emit('select-edge', { from: e.from, to: e.to })"
             >
               <title>{{ e.title }}</title>
             </path>

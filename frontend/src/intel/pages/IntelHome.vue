@@ -7,6 +7,7 @@ import { Button, toast } from 'frappe-ui'
 import { lastRunResource, rescanResource, cycleGraphResource } from '@/intel/data/explorer.js'
 import { designsListResource } from '@/intel/data/design.js'
 import { packsListResource } from '@/intel/data/pack.js'
+import { summariesResource } from '@/intel/data/govern.js'
 import { packStatusFor } from '@/intel/data/packStatus.js'
 import NewDesignDialog from '@/intel/components/NewDesignDialog.vue'
 
@@ -32,6 +33,11 @@ const designs = designsListResource()
 const canDesign = computed(() => !designs.error && !!designs.data)
 const canWrite = computed(() => !!designs.data?.can_write)
 const packs = packsListResource()
+const summaries = summariesResource()
+// The newest signed pack of a design: list_packs is newest first.
+const signedPack = (map) => (packs.data || []).find((p) => p.process_map === map && p.status === 'Signed')?.name
+const summaryOf = (map) => summaries.data?.[signedPack(map)] || null
+const conformTone = (v) => (v == null ? 'text-gray-500' : v >= 95 ? 'text-green-700' : v >= 80 ? 'text-amber-700' : 'text-red-700')
 const statusOf = (map) => packStatusFor(packs.data, map)
 const TONES = { gray: 'bg-gray-100 text-gray-600', amber: 'bg-amber-100 text-amber-800', green: 'bg-green-100 text-green-800' }
 const newFor = ref(null)
@@ -60,7 +66,10 @@ async function startRescan() {
 <template>
   <div class="min-h-screen bg-gray-50 text-gray-900">
     <div class="mx-auto max-w-4xl px-6 py-10">
-      <h1 class="text-2xl font-semibold">Process Intel</h1>
+      <div class="flex items-start justify-between gap-4">
+        <h1 class="text-2xl font-semibold">Process Intel</h1>
+        <router-link v-if="canWrite" :to="{ name: 'IntelSetup' }" class="text-sm text-gray-600 hover:text-gray-900">Setup</router-link>
+      </div>
       <p class="mt-1 text-sm text-gray-600">Every standard ERPNext path for a business cycle, drawn as a swimlane map.</p>
 
       <div class="mt-8 grid gap-4 sm:grid-cols-2">
@@ -106,6 +115,19 @@ async function startRescan() {
                 <span v-else class="rounded-full px-2 py-0.5 font-semibold" :class="TONES.gray">Draft</span>
                 {{ d.counts.deviations }} deviations · {{ d.counts.gaps_open }} gaps · {{ d.counts.rules }} rules · {{ d.counts.roles }} role rules
               </div>
+            </router-link>
+            <router-link
+              v-if="signedPack(d.map)"
+              :to="{ name: 'IntelGovern', params: { pack: signedPack(d.map) } }"
+              class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 bg-gray-50 px-5 py-2 text-sm hover:bg-gray-100"
+              :data-testid="`govern-${d.map}`"
+            >
+              <span v-if="summaryOf(d.map)?.measured" class="flex flex-wrap items-center gap-x-4">
+                <span><b class="text-base" :class="conformTone(summaryOf(d.map).conforming_pct)">{{ summaryOf(d.map).conforming_pct }}%</b> conforming</span>
+                <span><b class="text-base" :class="summaryOf(d.map).exceptions_open ? 'text-amber-700' : 'text-green-700'">{{ summaryOf(d.map).exceptions_open }}</b> open exceptions</span>
+              </span>
+              <span v-else class="text-gray-500">No cases measured yet</span>
+              <span class="text-blue-700">Governance →</span>
             </router-link>
           </li>
         </ul>
