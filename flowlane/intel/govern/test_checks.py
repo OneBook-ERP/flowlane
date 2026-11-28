@@ -7,7 +7,7 @@ from frappe.utils import add_to_date, now_datetime
 from flowlane.intel.govern import cases, checks
 from flowlane.intel.design.testing import TEST_COMPANY
 from flowlane.intel.govern.test_cases import (
-	MR, OTHER, PI, PO, USER, CaseTestCase, SubtypeCaseTestCase, approval_rule, conn, snapshot,
+	MR, OTHER, PI, PO, PR, USER, CaseTestCase, SubtypeCaseTestCase, approval_rule, conn, snapshot,
 )
 
 
@@ -38,6 +38,13 @@ class TestChecks(CaseTestCase):
 		self.build()
 		self.assertFalse(self.exceptions("Path"))
 		self.assertTrue(self.case_of(chain).path_ok)
+
+	def test_expected_text_keeps_designed_kind(self):
+		self.chain(stages=("mr", "po", "pi"))
+		self.make_pack(snapshot([conn(MR, PO), conn(PO, PR), conn(PR, PI, "Header Link")]))  # PO -> PI skips the receipt
+		self.build()
+		expected = " ".join(frappe.get_all("Intel Exception", filters={"name": ["in", [e.name for e in self.exceptions("Path")]]}, pluck="expected"))
+		self.assertIn("(Header Link)", expected)
 
 	def test_direct_po_is_manual_entry_deviation(self):
 		chain = self.chain(stages=("po",))

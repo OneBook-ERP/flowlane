@@ -115,7 +115,8 @@ def step_nodes(snapshot: dict) -> dict:
 def check_paths(case, snapshot: dict) -> list[dict]:
 	designed = {(c["from"], c["to"], c["kind"]) for c in snapshot.get("connections", [])}
 	node_of = step_nodes(snapshot)
-	pairs = {(node_of.get(a), node_of.get(b), _family(kind)) for a, b, kind in designed}
+	shown = {(node_of.get(a), node_of.get(b), kind) for a, b, kind in designed}  # as designed, for the exception text
+	pairs = {(a, b, _family(kind)) for a, b, kind in shown}  # for matching
 	targets = {b for _, b, _ in pairs}
 	starts = {node_of.get(c["to"]) for c in snapshot.get("connections", []) if c["from"] in START_IDS}
 	entries = (set(node_of.values()) - targets) | starts
@@ -126,14 +127,14 @@ def check_paths(case, snapshot: dict) -> list[dict]:
 		if from_node == NEW:
 			if to_node in entries:
 				continue
-			text, expected = f"(new) -> {label(to_node)} (Manual)", _expected_into(pairs, to_node)
+			text, expected = f"(new) -> {label(to_node)} (Manual)", _expected_into(shown, to_node)
 			actual = f"{label(to_node)} {to_name} created without an upstream document"
 		else:
 			if kind in REWORK_KINDS and nodes.split(from_node)[0] == to_dt:
 				continue
 			if (from_node, to_node, _family(kind)) in pairs:
 				continue
-			text, expected = f"{label(from_node)} -> {label(to_node)} ({kind})", _expected_into(pairs, to_node)
+			text, expected = f"{label(from_node)} -> {label(to_node)} ({kind})", _expected_into(shown, to_node)
 			actual = f"{label(from_node)} {from_name} -> {label(to_node)} {to_name} ({kind})"
 		out.append(_exc(case, "Path", to_dt, to_name, text, expected, actual, key=text))
 	return out
