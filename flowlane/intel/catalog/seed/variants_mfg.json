@@ -44,6 +44,13 @@
     "from_doctype": "Job Card",
     "to_doctype": "Stock Entry",
     "kind": "Header Link",
+    "to_subtype": "Material Transfer for Manufacture"
+   },
+   {
+    "sequence": 3,
+    "from_doctype": "Work Order",
+    "to_doctype": "Stock Entry",
+    "kind": "Header Link",
     "to_subtype": "Manufacture"
    }
   ]

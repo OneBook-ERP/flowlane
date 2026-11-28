@@ -32,6 +32,13 @@ class TestChecks(CaseTestCase):
 		self.assertFalse(self.exceptions("Path"))
 		self.assertTrue(self.case_of(chain).path_ok)
 
+	def test_creation_link_kinds_are_interchangeable(self):
+		chain = self.chain(stages=("mr", "po", "pi"))
+		self.make_pack(snapshot([conn(PO, PI, "Header Link")]))  # pair mined as a Mapper, designed as a Header Link
+		self.build()
+		self.assertFalse(self.exceptions("Path"))
+		self.assertTrue(self.case_of(chain).path_ok)
+
 	def test_direct_po_is_manual_entry_deviation(self):
 		chain = self.chain(stages=("po",))
 		self.make_pack()

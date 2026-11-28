@@ -28,6 +28,9 @@ EXCEPTION = "Intel Exception"
 ACTIONS = {"Created": "Create", "Amended": "Create", "Submitted": "Submit", "Cancelled": "Cancel"}
 IGNORED_USERS = ("Administrator", "Guest")
 REWORK_KINDS = ("Return", "Amend")
+# Forward "creation link" kinds: a pair a design draws as one of them is designed under any of them (a pair can be
+# reachable by both a Mapper and a Header Link; the kind stored on the case is mining's priority, not the designer's).
+CREATION_KINDS = ("Mapper", "Header Link")
 OPS = {">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le, "==": operator.eq, "=": operator.eq, "!=": operator.ne}
 START_IDS = ("START", NEW)
 
@@ -112,7 +115,7 @@ def step_nodes(snapshot: dict) -> dict:
 def check_paths(case, snapshot: dict) -> list[dict]:
 	designed = {(c["from"], c["to"], c["kind"]) for c in snapshot.get("connections", [])}
 	node_of = step_nodes(snapshot)
-	pairs = {(node_of.get(a), node_of.get(b), kind) for a, b, kind in designed}
+	pairs = {(node_of.get(a), node_of.get(b), _family(kind)) for a, b, kind in designed}
 	targets = {b for _, b, _ in pairs}
 	starts = {node_of.get(c["to"]) for c in snapshot.get("connections", []) if c["from"] in START_IDS}
 	entries = (set(node_of.values()) - targets) | starts
@@ -128,12 +131,16 @@ def check_paths(case, snapshot: dict) -> list[dict]:
 		else:
 			if kind in REWORK_KINDS and nodes.split(from_node)[0] == to_dt:
 				continue
-			if (from_node, to_node, kind) in pairs:
+			if (from_node, to_node, _family(kind)) in pairs:
 				continue
 			text, expected = f"{label(from_node)} -> {label(to_node)} ({kind})", _expected_into(pairs, to_node)
 			actual = f"{label(from_node)} {from_name} -> {label(to_node)} {to_name} ({kind})"
 		out.append(_exc(case, "Path", to_dt, to_name, text, expected, actual, key=text))
 	return out
+
+
+def _family(kind: str) -> str:
+	return CREATION_KINDS[0] if kind in CREATION_KINDS else kind
 
 
 def _expected_into(pairs: set, node: str) -> str:

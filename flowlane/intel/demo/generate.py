@@ -81,7 +81,7 @@ def run(
 	"""Generate the demo data (idempotent per company, cycle and seed); returns the ground truth.
 
 	`cycles` selects what to build: `run(cycles=("O2C",))` leaves existing P2P documents, truth and packs untouched.
-	Manufacturing runs before inventory: the inventory truth counts every Material Receipt (incl. the raw-material stock-up).
+	Inventory truth counts only its own tagged opening receipt; verify adds other cycles' receipts live.
 	"""
 	from flowlane.intel.demo import generate_mfg as gm
 

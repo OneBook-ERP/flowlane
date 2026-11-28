@@ -247,5 +247,15 @@ def _inv(company: str, truth: dict) -> dict:
 			"inv_approval_exceptions": _metric([], names("Approval")),
 		}
 	)
-	result.update(_case_metrics(company, "INV", truth, "inv_"))
+	result.update(_case_metrics(company, "INV", _with_ambient_inv(company, truth), "inv_"))
 	return result
+
+
+def _with_ambient_inv(company: str, truth: dict) -> dict:
+	"""Truth plus the inventory cases other generators or hand-made data add (their Material Receipts, unplanted reconciliations), read live."""
+	receipts = set(frappe.get_all(SE, filters={"company": company, "purpose": "Material Receipt", "docstatus": 1}, pluck="name", limit_page_length=0))
+	recons = set(frappe.get_all(SR, filters={"company": company, "docstatus": 1}, pluck="name", limit_page_length=0))
+	extra_receipts = receipts - set(truth["receipts"])
+	extra_recons = recons - set(truth["reconciliations"]) - set(truth.get("other_reconciliations", []))
+	n = len(extra_receipts) + len(extra_recons)
+	return {"cases": truth["cases"] + n, "orphans": truth["orphans"] + len(extra_recons)}

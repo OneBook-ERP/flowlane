@@ -17,6 +17,7 @@ from flowlane.intel.demo.generate import Ctx, _abbr, _commit, _delay, _flags, _q
 
 MFG_MARKER = "flowlane_intel_demo_mfg_{}"
 INV_MARKER = "flowlane_intel_demo_inv_{}"
+INV_REMARK = "flowlane-intel-demo:INV opening stock"  # tags the inventory generator's own opening receipt
 DEFAULT_ABBR = {"Demo Trading Co": "DTC", "Demo Retail Co": "DRC"}
 
 # `starts`: planned mix of work orders; `violations`: Manufacture entries submitted by Ravi (Purchase lane).
@@ -231,7 +232,7 @@ def inv_truth(company, profile, n, seed, users, start, commit, existing, variant
 	cm.ensure_warehouse(company, cm.BRANCH)
 	rng = random.Random(f"{seed}:inv:{company}")
 	ctx = Ctx(company, users, rng)
-	ctx.life("Stock Entry", cm.stock_up(company, cm.INV_ITEMS, cm.INV_STOCK_QTY, start), "Arjun", start)
+	ctx.life("Stock Entry", cm.stock_up(company, cm.INV_ITEMS, cm.INV_STOCK_QTY, start, INV_REMARK), "Arjun", start)
 	_commit(commit)
 	records = []
 	for p in _inv_plan(rng, n, profile, start):
@@ -239,11 +240,10 @@ def inv_truth(company, profile, n, seed, users, start, commit, existing, variant
 		_commit(commit)
 	frappe.db.set_default(key, str(seed))
 	_commit(commit)
-	# every Material Receipt of the company is an inventory case (direct receipt): this cycle's opening stock, the
-	# manufacturing raw material and the order-to-cash opening stock
-	receipts = sorted(frappe.get_all("Stock Entry", filters={"company": company, "purpose": "Material Receipt", "docstatus": 1}, pluck="name", limit_page_length=0))
-	planted = {r["sr"] for r in records if r.get("sr")}
-	others = sorted(set(frappe.get_all("Stock Reconciliation", filters={"company": company, "docstatus": 1}, pluck="name", limit_page_length=0)) - planted)
+	# only this generator's own opening receipt is truth: receipts and reconciliations other cycles (or hand-made data) add
+	# are ambient inventory cases that verify counts live, so the cycle generation order never matters
+	receipts = sorted(frappe.get_all("Stock Entry", filters={"company": company, "purpose": "Material Receipt", "docstatus": 1, "remarks": INV_REMARK}, pluck="name", limit_page_length=0))
+	others: list = []
 	summary = summarize_inv(records, ctx.events, receipts, others)
 	# direct transfers are Path exceptions exactly where the design lacks the Direct transfer variant
 	summary["path_exception_ses"] = [] if "Direct transfer" in variants else summary["direct_transfer_ses"]

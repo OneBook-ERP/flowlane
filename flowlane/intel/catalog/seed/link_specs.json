@@ -193,15 +193,6 @@
   "target_doctype": "Material Request"
  },
  {
-  "child_doctype": "Pick List Item",
-  "doctype_field": "",
-  "name_field": "sales_order",
-  "kind": "Header Link",
-  "cycle": "",
-  "source_doctype": "Sales Order",
-  "target_doctype": "Pick List"
- },
- {
   "child_doctype": "Work Order",
   "doctype_field": "",
   "name_field": "amended_from",
@@ -224,7 +215,7 @@
  },
  {
   "child_doctype": "Quality Inspection",
-  "doctype_field": "",
+  "doctype_field": "reference_type",
   "name_field": "reference_name",
   "kind": "Header Link",
   "cycle": "",

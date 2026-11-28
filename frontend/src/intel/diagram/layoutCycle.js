@@ -1,7 +1,7 @@
 import ELK from 'elkjs/lib/elk.bundled.js'
 
 const NODE_W = 160
-const NODE_W_SUBTYPED = 210
+const NODE_W_SUBTYPED = 260
 const NODE_H = 56
 const START_SIZE = 40
 const ROW_GAP = 24

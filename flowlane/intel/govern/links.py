@@ -8,7 +8,9 @@ from flowlane.intel.govern.keys import fingerprint
 from flowlane.intel.nodes import discriminator_fields
 
 _IDENT = re.compile(r"^[A-Za-z0-9_]+$")
-LINK_KINDS = ("Mapper", "Payment Reference", "Return", "Amend", "Header Link")
+# Mining priority: a pair reachable by several kinds is stored under the first kind listed, so its kind is deterministic.
+LINK_KINDS = ("Mapper", "Header Link", "Payment Reference", "Return", "Amend")
+DOCTYPE_FIELD_KINDS = ("Payment Reference", "Header Link")  # kinds whose rows may be filtered on a sibling doctype column
 # Direct-link filters: ERPNext copies the PO/SO reference onto the invoice rows of a receipt/delivery, so a PO->PI (SO->SI)
 # link only counts for rows that were NOT billed through the intermediate document.
 DIRECT_ONLY = {
@@ -26,7 +28,7 @@ def mine_links(since: str | None = None) -> dict:
 	"""
 	stats = {"transitions": 0, "scanned": 0, "created": 0, "existing": 0}
 	fields = discriminator_fields()
-	for (from_dt, to_dt, kind), group in _groups().items():
+	for (from_dt, to_dt, kind), group in sorted(_groups().items(), key=lambda g: LINK_KINDS.index(g[0][2])):
 		stored = group[0]  # first by name; governance matches by (from, to, kind), so which fingerprint is stored is immaterial
 		stats["transitions"] += len(group)
 		known = _known(from_dt, to_dt)
@@ -83,7 +85,7 @@ def _mineable(tr) -> bool:
 
 
 def _doctype_field(tr) -> str | None:
-	"""Payment References carry the source doctype in a sibling column, named in condition_text as `doctype_field=<col>`."""
+	"""Payment References (and Header Links with a discriminator) carry the source doctype in a sibling column, named in condition_text as `doctype_field=<col>`."""
 	text = tr.condition_text or ""
 	if text.startswith("doctype_field="):
 		field = text.split("=", 1)[1].strip()
@@ -106,10 +108,11 @@ def _pairs(tr, since, subtype_fields: dict | None = None):
 	if is_child:
 		conds.append("c.parenttype = %(to_dt)s")
 		values["to_dt"] = to_dt
-	if tr.kind == "Payment Reference":
+	if tr.kind in DOCTYPE_FIELD_KINDS:
 		dt_field = _doctype_field(tr)
-		if not dt_field:
+		if not dt_field and tr.kind == "Payment Reference":
 			return []
+	if tr.kind in DOCTYPE_FIELD_KINDS and dt_field:
 		conds.append(f"c.`{dt_field}` = %(from_dt)s")
 		values["from_dt"] = tr.from_doctype
 	direct = DIRECT_ONLY.get((tr.from_doctype, to_dt))

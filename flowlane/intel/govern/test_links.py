@@ -95,6 +95,26 @@ class TestLinks(IntegrationTestCase):
 		self.assertGreaterEqual(stats["transitions"], 1)
 		self.assertTrue(frappe.db.exists("Intel Doc Link", {"from_name": self.chain["pr"], "to_name": other["pr"]}))
 
+	def test_pair_mined_by_mapper_and_header_link_keeps_the_mapper_kind(self):
+		frappe.get_doc(
+			{
+				"doctype": "Intel Link Spec",
+				"child_doctype": "Purchase Receipt Item",
+				"name_field": "purchase_order",
+				"kind": "Header Link",
+				"source_doctype": "Purchase Order",
+				"target_doctype": "Purchase Receipt",
+				"custom": 1,
+			}
+		).insert(ignore_permissions=True)
+		self.addCleanup(frappe.db.rollback)
+		run_extraction()
+		self.assertTrue(frappe.db.exists("Intel Transition", {"kind": "Header Link", "from_doctype": "Purchase Order", "to_doctype": "Purchase Receipt", "active": 1}))
+		frappe.db.delete("Intel Doc Link", {"from_name": self.chain["po"]})
+		mine_links(self.since)
+		link = self._link_pairs()[(self.chain["po"], self.chain["pr"])]
+		self.assertEqual(frappe.db.get_value("Intel Transition", link.transition, "kind"), "Mapper")
+
 	def test_header_link_cancelled_source(self):
 		_, other = self._header_link_fixture()
 		frappe.db.set_value("Purchase Receipt", other["pr"], "docstatus", 2)

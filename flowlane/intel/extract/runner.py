@@ -247,6 +247,8 @@ def _add_header_link(seen: dict, spec, method: str) -> None:
 		method=f"{method}->{target}",
 		link_child_doctype=spec.child_doctype,
 		link_field=spec.name_field,
+		# optional discriminator column (Dynamic Link reference_type): the miner filters on <doctype_field> = from_doctype
+		condition_text=f"doctype_field={spec.doctype_field}" if spec.doctype_field else "",
 	)
 
 

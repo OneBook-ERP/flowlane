@@ -63,7 +63,7 @@ def ensure_boms(company: str) -> dict:
 	return out
 
 
-def stock_up(company: str, items: dict, qty: float, day) -> str:
+def stock_up(company: str, items: dict, qty: float, day, remark: str = "") -> str:
 	"""Opening Material Receipt into Stores at the start of `day` (before any planted movement of that day)."""
 	doc = frappe.get_doc(
 		{
@@ -71,6 +71,7 @@ def stock_up(company: str, items: dict, qty: float, day) -> str:
 			"stock_entry_type": "Material Receipt",
 			"purpose": "Material Receipt",
 			"company": company,
+			"remarks": remark,
 			"items": [{"item_code": code, "qty": qty, "t_warehouse": warehouse_for(company), "basic_rate": rate} for code, rate in items.items()],
 		}
 	)
