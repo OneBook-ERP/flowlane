@@ -102,5 +102,74 @@
     "is_end": 1
    }
   ]
+ },
+ {
+  "cycle_name": "MFG",
+  "title": "Plan to Produce",
+  "anchor_doctype": "Work Order",
+  "members": [
+   {
+    "member_doctype": "Sales Order",
+    "default_lane_hint": "Sales",
+    "is_start": 1,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Production Plan",
+    "default_lane_hint": "Manufacturing",
+    "is_start": 1,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Material Request",
+    "default_lane_hint": "Stock",
+    "is_start": 0,
+    "is_end": 0,
+    "discriminator_field": "material_request_type",
+    "discriminator_values": "Manufacture\nPurchase"
+   },
+   {
+    "member_doctype": "Work Order",
+    "default_lane_hint": "Manufacturing",
+    "is_start": 1,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Job Card",
+    "default_lane_hint": "Manufacturing",
+    "is_start": 0,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Stock Entry",
+    "default_lane_hint": "Stock",
+    "is_start": 0,
+    "is_end": 0,
+    "discriminator_field": "purpose",
+    "discriminator_values": "Material Transfer for Manufacture"
+   },
+   {
+    "member_doctype": "Stock Entry",
+    "default_lane_hint": "Manufacturing",
+    "is_start": 0,
+    "is_end": 1,
+    "discriminator_field": "purpose",
+    "discriminator_values": "Manufacture"
+   },
+   {
+    "member_doctype": "Stock Entry",
+    "default_lane_hint": "Manufacturing",
+    "is_start": 0,
+    "is_end": 0,
+    "discriminator_field": "purpose",
+    "discriminator_values": "Material Consumption for Manufacture\nDisassemble"
+   },
+   {
+    "member_doctype": "Quality Inspection",
+    "default_lane_hint": "Quality",
+    "is_start": 0,
+    "is_end": 1
+   }
+  ]
  }
 ]

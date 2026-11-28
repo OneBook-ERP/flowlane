@@ -34,7 +34,7 @@ const LEGEND = [
   { glyph: '◆', color: '#6b46c1', text: 'workflow approval' },
   { glyph: 'partial', color: '#4b5563', text: 'partial allowed' },
 ]
-const CYCLE_TITLES = { P2P: 'Procure to Pay', O2C: 'Order to Cash' }
+const CYCLE_TITLES = { P2P: 'Procure to Pay', O2C: 'Order to Cash', MFG: 'Plan to Produce', INV: 'Inventory' }
 </script>
 
 <template>

@@ -132,7 +132,7 @@ class TestSubtypeLinks(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value("Intel Doc Link", link[0].name, "to_subtype"), "Repack")
 
 	def test_plain_links_carry_no_subtype(self):
-		chain = build_p2p_chain(TEST_COMPANY, start="2026-11-01", stages=("mr", "po"))
+		chain = build_p2p_chain(TEST_COMPANY, start="2026-11-01", stages=("mr", "po", "pr"))
 		mine_links(self.since)
-		row = frappe.get_all("Intel Doc Link", filters={"to_name": chain["po"]}, fields=["from_subtype", "to_subtype"])
+		row = frappe.get_all("Intel Doc Link", filters={"to_name": chain["pr"]}, fields=["from_subtype", "to_subtype"])
 		self.assertEqual([(r.from_subtype, r.to_subtype) for r in row], [(None, None)])

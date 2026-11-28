@@ -7,7 +7,7 @@ from flowlane.intel.catalog.seed import ensure_catalog
 class TestCatalogSeed(IntegrationTestCase):
 	def test_seed_counts(self):
 		ensure_catalog()
-		self.assertEqual(frappe.db.count("Intel Cycle"), 2)
+		self.assertEqual(frappe.db.count("Intel Cycle"), 3)
 		self.assertEqual(len(frappe.get_doc("Intel Cycle", "P2P").members), 8)
 		self.assertGreaterEqual(frappe.db.count("Intel Link Spec"), 6)
 		self.assertEqual(frappe.db.count("Intel Setting Gate"), 6)

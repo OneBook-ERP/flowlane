@@ -1,0 +1,203 @@
+[
+ {
+  "cycle": "MFG",
+  "variant_name": "Standard",
+  "plain_description": "Production plan creates work orders; materials are transferred, then finished goods are manufactured.",
+  "is_default": 1,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Production Plan",
+    "to_doctype": "Work Order",
+    "kind": "Header Link"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Work Order",
+    "to_doctype": "Stock Entry",
+    "kind": "Header Link",
+    "to_subtype": "Material Transfer for Manufacture"
+   },
+   {
+    "sequence": 3,
+    "from_doctype": "Work Order",
+    "to_doctype": "Stock Entry",
+    "kind": "Header Link",
+    "to_subtype": "Manufacture"
+   }
+  ]
+ },
+ {
+  "cycle": "MFG",
+  "variant_name": "With job cards",
+  "plain_description": "Work order is split into job cards, and finished goods are booked from the job cards.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Work Order",
+    "to_doctype": "Job Card",
+    "kind": "Header Link"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Job Card",
+    "to_doctype": "Stock Entry",
+    "kind": "Header Link",
+    "to_subtype": "Manufacture"
+   }
+  ]
+ },
+ {
+  "cycle": "MFG",
+  "variant_name": "Make-to-order",
+  "plain_description": "Work order raised straight from a sales order.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Sales Order",
+    "to_doctype": "Work Order",
+    "kind": "Header Link"
+   }
+  ]
+ },
+ {
+  "cycle": "MFG",
+  "variant_name": "Plan from SO",
+  "plain_description": "Sales order is planned through a production plan before work orders are created.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Sales Order",
+    "to_doctype": "Production Plan",
+    "kind": "Header Link"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Production Plan",
+    "to_doctype": "Work Order",
+    "kind": "Header Link"
+   }
+  ]
+ },
+ {
+  "cycle": "MFG",
+  "variant_name": "Direct WO",
+  "plain_description": "Work order created from scratch.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "__new__",
+    "to_doctype": "Work Order",
+    "kind": "Manual"
+   }
+  ]
+ },
+ {
+  "cycle": "MFG",
+  "variant_name": "Shortage request",
+  "plain_description": "Production plan raises a purchase request for missing raw material (continues in Procure to Pay).",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Production Plan",
+    "to_doctype": "Material Request",
+    "kind": "Header Link",
+    "to_subtype": "Purchase"
+   }
+  ]
+ },
+ {
+  "cycle": "MFG",
+  "variant_name": "Backflush without transfer",
+  "plain_description": "Finished goods booked without transferring raw material first; materials are consumed from the BOM.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Work Order",
+    "to_doctype": "Stock Entry",
+    "kind": "Header Link",
+    "to_subtype": "Manufacture"
+   }
+  ]
+ },
+ {
+  "cycle": "MFG",
+  "variant_name": "Separate consumption",
+  "plain_description": "Raw material consumption booked as its own entry before the finished goods.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Work Order",
+    "to_doctype": "Stock Entry",
+    "kind": "Header Link",
+    "to_subtype": "Material Consumption for Manufacture"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Work Order",
+    "to_doctype": "Stock Entry",
+    "kind": "Header Link",
+    "to_subtype": "Manufacture"
+   }
+  ]
+ },
+ {
+  "cycle": "MFG",
+  "variant_name": "Finished-goods QC",
+  "plain_description": "Finished goods are inspected after manufacture.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Stock Entry",
+    "to_doctype": "Quality Inspection",
+    "kind": "Header Link",
+    "from_subtype": "Manufacture"
+   }
+  ]
+ },
+ {
+  "cycle": "MFG",
+  "variant_name": "Disassemble",
+  "plain_description": "A manufactured item is taken apart again.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Work Order",
+    "to_doctype": "Stock Entry",
+    "kind": "Header Link",
+    "to_subtype": "Disassemble"
+   }
+  ]
+ },
+ {
+  "cycle": "MFG",
+  "variant_name": "Cancel & amend",
+  "plain_description": "Work order and finished-goods entry cancelled and amended.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Work Order",
+    "to_doctype": "Work Order",
+    "kind": "Amend"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Stock Entry",
+    "to_doctype": "Stock Entry",
+    "kind": "Amend",
+    "from_subtype": "Manufacture",
+    "to_subtype": "Manufacture"
+   }
+  ]
+ }
+]
