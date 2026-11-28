@@ -54,6 +54,8 @@ def summarize(records: list[dict], events: int) -> dict:
 	}
 	return {
 		"chains": n,
+		"cases": n,  # one per Purchase Order
+		"orphans": 0,  # nothing planted without a Purchase Order
 		"events": events,
 		"start_mix_pct": {
 			"MR->PO": _pct(starts["mr"], n),
@@ -100,6 +102,8 @@ def summarize_o2c(records: list[dict], events: int, p2p_sourced: list[str]) -> d
 	starts = {k: count(lambda r, k=k: r["start"] == k) for k in ("quotation", "direct")}
 	return {
 		"chains": n,
+		"cases": n + len(p2p_sourced),  # one per Sales Order, the P2P generator's back-to-back orders included
+		"orphans": 0,
 		"events": events,
 		"start_mix_pct": {"Quotation->SO": _pct(starts["quotation"], n), "direct SO": _pct(starts["direct"], n)},
 		"starts": starts,
@@ -122,6 +126,19 @@ def summarize_o2c(records: list[dict], events: int, p2p_sourced: list[str]) -> d
 			for doctype, key in (("Quotation", "quotation"), ("Sales Order", "so"), ("Delivery Note", "dn"), ("Sales Invoice", "si"), ("Payment Entry", "pe"))
 		},
 	}
+
+
+def backfill_case_counts() -> dict:
+	"""Add `cases`/`orphans` (same definitions as `summarize`/`summarize_o2c`) to an existing truth file. Run once via bench execute."""
+	truth = load()
+	for t in truth.get("companies", {}).values():
+		t.setdefault("cases", t["chains"])
+		t.setdefault("orphans", 0)
+		if t.get("o2c"):
+			t["o2c"].setdefault("cases", t["o2c"]["chains"] + len(t["o2c"].get("p2p_sourced_sos", [])))
+			t["o2c"].setdefault("orphans", 0)
+	save(truth)
+	return {c: (t["cases"], t.get("o2c", {}).get("cases")) for c, t in truth["companies"].items()}
 
 
 def backfill_from_documents() -> dict:

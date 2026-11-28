@@ -54,6 +54,7 @@ def _company(company: str, truth: dict) -> dict:
 	}
 	result["direct_pos"] = _metric(sorted(truth.get("direct_pos", [])), sorted(direct))
 	result.update(_exception_metrics(company, truth))
+	result.update(_case_metrics(company, "P2P", truth))
 	if truth.get("o2c"):
 		result.update(_o2c(company, truth["o2c"]))
 	return result
@@ -77,33 +78,23 @@ def _median_days(links: list, events: dict, a: str, b: str):
 
 
 def _exceptions(company: str, kind: str, cycle: str = "P2P") -> list:
-	"""Live exceptions of one cycle on that cycle's own documents.
-
-	Sales Order, Payment Entry and similar doctypes are members of both cycles, so each cycle's cases also contain the other
-	cycle's documents (a customer Payment Entry is an unexplained `(new)` Payment Entry to P2P). Those are scoped out by name.
-	"""
-	rows = frappe.get_all(
+	"""Every live exception of one cycle for the company, unfiltered: verify checks the product's own numbers."""
+	return frappe.get_all(
 		"Intel Exception",
 		filters={"company": company, "cycle": cycle, "exception_type": kind, "stale": 0},
 		fields=["ref_doctype", "ref_name", "user", "expected", "actual"],
 		limit_page_length=0,
 	)
-	foreign = _o2c_names(company)
-	if cycle == "P2P":
-		return [e for e in rows if e.ref_name not in foreign]
-	return [e for e in rows if e.ref_name in foreign or (kind == "Role" and e.ref_doctype == SO)]
 
 
-def _o2c_names(company: str) -> set:
-	"""Names of every document the O2C generator made for the company (customer-side Payment Entries included)."""
-	from flowlane.intel.demo.masters import O2C_CUSTOMER
-
-	names = set()
-	for doctype in (SO, DN, SI):
-		names |= set(frappe.get_all(doctype, filters={"company": company, "customer": O2C_CUSTOMER}, pluck="name", limit_page_length=0))
-	names |= set(frappe.get_all("Payment Entry", filters={"company": company, "party": O2C_CUSTOMER}, pluck="name", limit_page_length=0))
-	names |= set(frappe.get_all(QT, filters={"company": company, "party_name": O2C_CUSTOMER}, pluck="name", limit_page_length=0))
-	return names
+def _case_metrics(company: str, cycle: str, truth: dict, prefix: str = "") -> dict:
+	"""Case and orphan counts of the cycle against truth (an orphan case is keyed by a non-anchor document)."""
+	anchor = frappe.db.get_value("Intel Cycle", cycle, "anchor_doctype")
+	rows = frappe.get_all("Intel Case", filters={"company": company, "cycle": cycle}, pluck="anchor_doctype", limit_page_length=0)
+	return {
+		f"{prefix}cases": _metric(truth["cases"], len(rows)),
+		f"{prefix}orphan_cases": _metric(truth["orphans"], sum(1 for d in rows if d != anchor)),
+	}
 
 
 def _exception_metrics(company: str, truth: dict) -> dict:
@@ -148,11 +139,13 @@ def _o2c(company: str, truth: dict) -> dict:
 		"o2c_invoice_before_delivery_sis": _metric(sorted(truth["sibf_sis"]), sorted(billed_first)),
 	}
 	result.update(_o2c_exceptions(company, truth))
+	result.update(_case_metrics(company, "O2C", truth, "o2c_"))
 	return result
 
 
 def _o2c_exceptions(company: str, truth: dict) -> dict:
-	"""Role exceptions: Ravi's planted Sales Orders plus the P2P-sourced Sales Orders (Neha, unmapped); Path: invoices billed before delivery."""
+	"""Role: Ravi's planted Sales Orders plus the P2P-sourced Sales Orders (Neha, no lane: an O2C case too, so an unmapped
+	user there as in P2P). Path: the invoices billed before delivery (the pack designs Standard + Direct SO). Approval: none planted."""
 	roles = sorted({e.ref_name for e in _exceptions(company, "Role", "O2C")})
 	paths = sorted({e.ref_name for e in _exceptions(company, "Path", "O2C")})
 	approvals = sorted({e.ref_name for e in _exceptions(company, "Approval", "O2C")})
