@@ -2,6 +2,7 @@
 // Side panel for a clicked document node: lane + roles, customisation markers,
 // and workflow transitions.
 import { computed } from 'vue'
+import { nodeDoctype } from '@/intel/diagram/nodeLabel.js'
 
 const props = defineProps({ node: { type: Object, required: true } })
 defineEmits(['close'])
@@ -68,7 +69,7 @@ const isReal = computed(() => props.node.id !== '__new__')
 
     <router-link
       v-if="isReal"
-      :to="{ name: 'IntelDoctype', params: { doctype: node.id } }"
+      :to="{ name: 'IntelDoctype', params: { doctype: nodeDoctype(node.id) } }"
       class="mt-auto rounded-lg border border-gray-300 px-3 py-2 text-center font-medium text-gray-800 hover:bg-gray-50"
     >
       View lifecycle →

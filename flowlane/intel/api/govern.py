@@ -5,6 +5,7 @@ import re
 import frappe
 from frappe.utils import cint, now_datetime
 
+from flowlane.intel import nodes
 from flowlane.intel.api import scope
 from flowlane.intel.api.design import READ_ROLES
 from flowlane.intel.design.guard import intel_write
@@ -161,32 +162,41 @@ def _add_change_request(pack, exc) -> None:
 
 @frappe.whitelist()
 def get_documents(pack: str, from_doctype: str, to_doctype: str) -> dict:
-	"""Document pairs behind an edge, newest first, with Desk links."""
+	"""Document pairs behind an edge, newest first, with Desk links. The ends are graph node ids: a DocType, or
+	DocType·sub-type (then only links whose mined sub-type matches)."""
 	_can_read()
 	doc = _readable_pack(pack)
 	if from_doctype == NEW:
 		return _new_documents(doc, to_doctype)
+	edge_ends = (from_doctype, to_doctype)
+	(from_doctype, from_sub), (to_doctype, to_sub) = nodes.split(from_doctype), nodes.split(to_doctype)
 	filters = {"company": doc.company, "from_doctype": from_doctype, "to_doctype": to_doctype}
+	if from_sub:
+		filters["from_subtype"] = from_sub
+	if to_sub:
+		filters["to_subtype"] = to_sub
 	rows = frappe.get_all("Intel Doc Link", filters=filters, fields=["from_name", "to_name"], order_by="creation desc", limit_page_length=DOC_LIMIT)
 	total = frappe.db.count("Intel Doc Link", filters)
 	can_open = {d: frappe.has_permission(d, "read") for d in (from_doctype, to_doctype)}
 	return {
-		"from_doctype": from_doctype,
-		"to_doctype": to_doctype,
+		"from_doctype": edge_ends[0],
+		"to_doctype": edge_ends[1],
 		"total": total,
 		"rows": [{"from_name": r.from_name, "to_name": r.to_name, "from_url": _desk(from_doctype, r.from_name, can_open), "to_url": _desk(to_doctype, r.to_name, can_open)} for r in rows],
 	}
 
 
-def _new_documents(pack, to_doctype: str) -> dict:
-	"""Documents created without an upstream document: the live Path exceptions into `to_doctype`."""
-	filters = {"pack": pack.name, "exception_type": "Path", "stale": 0, "ref_doctype": to_doctype, "transition": ["like", "(new) -> %"]}
+def _new_documents(pack, to_node: str) -> dict:
+	"""Documents created without an upstream document: the live Path exceptions into `to_node` (DocType or DocType·sub-type)."""
+	to_doctype = nodes.split(to_node)[0]
+	into = f"(new) -> {nodes.label(to_node)} (%" if nodes.split(to_node)[1] else "(new) -> %"
+	filters = {"pack": pack.name, "exception_type": "Path", "stale": 0, "ref_doctype": to_doctype, "transition": ["like", into]}
 	rows = frappe.get_all(EXC, filters=filters, fields=["ref_name"], order_by="ts desc", limit_page_length=DOC_LIMIT)
 	total = frappe.db.count(EXC, filters)
 	can_open = {to_doctype: frappe.has_permission(to_doctype, "read")}
 	return {
 		"from_doctype": NEW,
-		"to_doctype": to_doctype,
+		"to_doctype": to_node,
 		"total": total,
 		"rows": [{"from_name": "New", "to_name": r.ref_name, "from_url": None, "to_url": _desk(to_doctype, r.ref_name, can_open)} for r in rows],
 	}

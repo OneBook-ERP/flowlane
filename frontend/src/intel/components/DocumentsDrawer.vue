@@ -4,6 +4,7 @@ import { ref, watch } from 'vue'
 import { Button } from 'frappe-ui'
 import { governApi } from '@/intel/data/govern.js'
 import { errorText } from '@/intel/data/design.js'
+import { nodeLabel } from '@/intel/diagram/nodeLabel.js'
 
 const props = defineProps({ pack: { type: String, required: true }, edge: { type: Object, required: true } })
 const emit = defineEmits(['close'])
@@ -28,7 +29,7 @@ watch(
   <aside class="fixed inset-y-0 right-0 z-30 flex w-[28rem] max-w-full flex-col border-l border-gray-200 bg-white shadow-xl" aria-label="Documents">
     <header class="flex items-start justify-between gap-3 border-b border-gray-200 px-5 py-4">
       <div>
-        <h2 class="font-semibold">{{ edge.from === '__new__' ? 'New' : edge.from }} → {{ edge.to }}</h2>
+        <h2 class="font-semibold">{{ nodeLabel(edge.from) }} → {{ nodeLabel(edge.to) }}</h2>
         <p v-if="data" class="text-xs text-gray-500">{{ data.total }} {{ edge.from === '__new__' ? 'document created without an upstream document' : 'linked pair' + (data.total === 1 ? '' : 's') }}<span v-if="data.total > data.rows.length"> · newest {{ data.rows.length }} shown</span></p>
       </div>
       <Button variant="ghost" @click="emit('close')">Close</Button>

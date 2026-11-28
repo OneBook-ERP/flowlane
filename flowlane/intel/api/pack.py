@@ -5,6 +5,7 @@ import json
 import frappe
 from frappe.utils.file_manager import save_file
 
+from flowlane.intel import nodes
 from flowlane.intel.api.design import READ_ROLES
 from flowlane.intel.api.scope import allowed_companies
 from flowlane.intel.design.generate import NEW, START_ID
@@ -178,7 +179,7 @@ def _node_ids(steps: list[dict]) -> dict:
 		elif s["intel_state"] == "Manual" or not s["doctype"]:
 			node_id = f"manual:{s['step_id']}"
 		else:
-			node_id = s["doctype"]
+			node_id = nodes.node_id(s["doctype"], s.get("subtype"))
 		if node_id in taken:
 			node_id = f"{node_id}:{s['step_id']}"
 		taken.add(node_id)
@@ -199,6 +200,7 @@ def _node(step: dict, node_id: str, gaps: int) -> dict:
 		"step": step["step_id"],
 		"intel_state": "Gap" if gaps else step["intel_state"],
 		"gap_count": gaps,
+		**({"subtype": step["subtype"]} if step.get("subtype") else {}),
 	}
 
 

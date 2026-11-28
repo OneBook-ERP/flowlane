@@ -72,8 +72,9 @@ def _edges(map: str) -> dict:
 	return edges
 
 
-def _id_of(doctype: str) -> str:
-	return START_ID if doctype == "__new__" else doctype
+def _id_of(node: str) -> str:
+	"""Step id of a cycle node (DocType, DocType·sub-type, or __new__)."""
+	return START_ID if node == "__new__" else node
 
 
 def _proposal(action, from_id, to_id, variant, transition, reason) -> dict:
@@ -93,7 +94,7 @@ def _add_proposals(map: str, cycle: str, selected: list[dict], edges: dict) -> l
 	proposals, seen = [], set(_suppressed(map))
 	for variant in selected:
 		for step in resolve_variant_steps(variant.variant_name, cycle):
-			pair = (_id_of(step["from_doctype"]), _id_of(step["to_doctype"]))
+			pair = (_id_of(step["from_node"]), _id_of(step["to_node"]))
 			if pair[0] == pair[1] or pair in edges or pair in seen:
 				continue
 			seen.add(pair)
@@ -105,7 +106,7 @@ def _add_proposals(map: str, cycle: str, selected: list[dict], edges: dict) -> l
 
 def _wanted_pairs(cycle: str, selected: list[dict]) -> set:
 	steps = (s for v in selected for s in resolve_variant_steps(v.variant_name, cycle))
-	return {(_id_of(s["from_doctype"]), _id_of(s["to_doctype"])) for s in steps}
+	return {(_id_of(s["from_node"]), _id_of(s["to_node"])) for s in steps}
 
 
 def _managed_proposals(map: str, cycle: str, selected: list[dict], edges: dict) -> list[dict]:
@@ -143,7 +144,7 @@ def _managed_proposals(map: str, cycle: str, selected: list[dict], edges: dict) 
 
 def _resolved_pairs(variant, cycle: str) -> dict:
 	steps = resolve_variant_steps(variant.variant_name, cycle)
-	return {(_id_of(s["from_doctype"]), _id_of(s["to_doctype"])): s for s in steps}
+	return {(_id_of(s["from_node"]), _id_of(s["to_node"])): s for s in steps}
 
 
 def _replacement(row, pair: tuple, resolved: dict) -> str | None:
@@ -164,10 +165,10 @@ def _suppressed(map: str) -> set:
 	return {tuple(item[:2]) for item in json.loads(raw)}
 
 
-def suppress(map: str, from_doctype: str, to_doctype: str, variant: str) -> None:
-	"""Remember a rejected add so it is not proposed again."""
+def suppress(map: str, from_node: str, to_node: str, variant: str) -> None:
+	"""Remember a rejected add so it is not proposed again (ends are step ids / node ids)."""
 	items = json.loads(frappe.db.get_value("Flowlane Process Map", map, "intel_suppressed") or "[]")
-	entry = [_id_of(from_doctype), _id_of(to_doctype), variant]
+	entry = [_id_of(from_node), _id_of(to_node), variant]
 	if entry not in items:
 		items.append(entry)
 		frappe.db.set_value("Flowlane Process Map", map, "intel_suppressed", json.dumps(items))
@@ -186,8 +187,8 @@ def _step_name(map: str, step_id: str) -> str | None:
 
 
 def _apply_add(map: str, proposal: dict, hints: dict) -> str:
-	source, _ = _ensure_step(map, _doctype_of(proposal["from"]), hints)
-	target, _ = _ensure_step(map, _doctype_of(proposal["to"]), hints)
+	source, _ = _ensure_step(map, _node_of(proposal["from"]), hints)
+	target, _ = _ensure_step(map, _node_of(proposal["to"]), hints)
 	variant = frappe.db.get_value("Intel Variant", proposal["variant"], ["variant_name", "is_default"], as_dict=True)
 	added = _ensure_connection(
 		source, target, {"transition": proposal["transition"]}, proposal["variant"], variant.variant_name, bool(variant.is_default)
@@ -195,7 +196,7 @@ def _apply_add(map: str, proposal: dict, hints: dict) -> str:
 	return "added" if added else "skipped"
 
 
-def _doctype_of(step_id: str) -> str:
+def _node_of(step_id: str) -> str:
 	return "__new__" if step_id == START_ID else step_id
 
 

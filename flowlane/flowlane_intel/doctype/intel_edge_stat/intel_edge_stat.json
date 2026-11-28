@@ -6,7 +6,7 @@
  "engine": "InnoDB",
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-28 10:00:00.000000",
+ "modified": "2026-11-28 20:00:00",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "owner": "Administrator",
@@ -21,6 +21,8 @@
   "period",
   "from_doctype",
   "to_doctype",
+  "from_subtype",
+  "to_subtype",
   "count",
   "median_hours",
   "p90_hours"
@@ -67,6 +69,16 @@
    "label": "To Doctype",
    "options": "DocType",
    "in_list_view": 1
+  },
+  {
+   "fieldname": "from_subtype",
+   "fieldtype": "Data",
+   "label": "From Sub-type"
+  },
+  {
+   "fieldname": "to_subtype",
+   "fieldtype": "Data",
+   "label": "To Sub-type"
   },
   {
    "fieldname": "count",

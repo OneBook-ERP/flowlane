@@ -1,8 +1,9 @@
 """Conformance checks of a case against the pack in force: paths, roles, approvals. Exceptions upsert by fingerprint.
 
 Decisions (see task-5 report):
-- Path: matched by (from_doctype, to_doctype, kind) pairs, never by transition fingerprint (ruling R18). `__new__`
-  entries (Manual) are designed when the doctype is an entry point of the design (no inbound connection) or the design
+- Path: matched by (from node, to node, kind) pairs, never by transition fingerprint (ruling R18). A node is the
+  DocType, or DocType·sub-type for a sub-typed step (snapshot step `subtype`; older snapshots have none). `__new__`
+  entries (Manual) are designed when the node is an entry point of the design (no inbound connection) or the design
   has an explicit start connection into it. Same-doctype Return/Amend links are rework loops, not path deviations.
 - Role: Created/Amended -> Create, Submitted -> Submit, Cancelled -> Cancel; lane = the event's recorded lane, else the
   user's Intel User Lane valid at the event time. Administrator/Guest events are ignored (not a business user).
@@ -18,6 +19,7 @@ import operator
 import frappe
 import frappe.utils
 
+from flowlane.intel import nodes
 from flowlane.intel.govern.cases import CASE, NEW, Graph, case_ctx
 from flowlane.flowlane_intel.doctype.intel_exception.intel_exception import exception_fingerprint
 from flowlane.intel.graph import site_config
@@ -102,34 +104,41 @@ def _mark_stale(case_names: list, produced: set) -> int:
 # ------------------------------------------------------------------ paths
 
 
+def step_nodes(snapshot: dict) -> dict:
+	"""step_id -> node id of the snapshot's DocType steps."""
+	return {s["step_id"]: nodes.node_id(s["doctype"], s.get("subtype")) for s in snapshot.get("steps", []) if s.get("doctype")}
+
+
 def check_paths(case, snapshot: dict) -> list[dict]:
 	designed = {(c["from"], c["to"], c["kind"]) for c in snapshot.get("connections", [])}
-	doc_of = {s["step_id"]: s["doctype"] for s in snapshot.get("steps", []) if s.get("doctype")}
-	pairs = {(doc_of.get(a), doc_of.get(b), kind) for a, b, kind in designed}
+	node_of = step_nodes(snapshot)
+	pairs = {(node_of.get(a), node_of.get(b), kind) for a, b, kind in designed}
 	targets = {b for _, b, _ in pairs}
-	starts = {doc_of.get(c["to"]) for c in snapshot.get("connections", []) if c["from"] in START_IDS}
-	entries = ({s for s in doc_of.values()} - targets) | starts
+	starts = {node_of.get(c["to"]) for c in snapshot.get("connections", []) if c["from"] in START_IDS}
+	entries = (set(node_of.values()) - targets) | starts
+	label = nodes.label
 	out = []
-	for from_dt, to_dt, kind, from_name, to_name in case.used:
-		if from_dt == NEW:
-			if to_dt in entries:
+	for from_node, to_node, kind, from_name, to_name in case.used:
+		to_dt = nodes.split(to_node)[0]
+		if from_node == NEW:
+			if to_node in entries:
 				continue
-			label, expected = f"(new) -> {to_dt} (Manual)", _expected_into(pairs, to_dt)
-			actual = f"{to_dt} {to_name} created without an upstream document"
+			text, expected = f"(new) -> {label(to_node)} (Manual)", _expected_into(pairs, to_node)
+			actual = f"{label(to_node)} {to_name} created without an upstream document"
 		else:
-			if kind in REWORK_KINDS and from_dt == to_dt:
+			if kind in REWORK_KINDS and nodes.split(from_node)[0] == to_dt:
 				continue
-			if (from_dt, to_dt, kind) in pairs:
+			if (from_node, to_node, kind) in pairs:
 				continue
-			label, expected = f"{from_dt} -> {to_dt} ({kind})", _expected_into(pairs, to_dt)
-			actual = f"{from_dt} {from_name} -> {to_dt} {to_name} ({kind})"
-		out.append(_exc(case, "Path", to_dt, to_name, label, expected, actual, key=label))
+			text, expected = f"{label(from_node)} -> {label(to_node)} ({kind})", _expected_into(pairs, to_node)
+			actual = f"{label(from_node)} {from_name} -> {label(to_node)} {to_name} ({kind})"
+		out.append(_exc(case, "Path", to_dt, to_name, text, expected, actual, key=text))
 	return out
 
 
-def _expected_into(pairs: set, doctype: str) -> str:
-	into = sorted(f"{a} -> {b} ({k})" for a, b, k in pairs if b == doctype and a)
-	return "Designed: " + (", ".join(into) if into else f"no transition into {doctype}")
+def _expected_into(pairs: set, node: str) -> str:
+	into = sorted(f"{nodes.label(a)} -> {nodes.label(b)} ({k})" for a, b, k in pairs if b == node and a)
+	return "Designed: " + (", ".join(into) if into else f"no transition into {nodes.label(node)}")
 
 
 # ------------------------------------------------------------------ roles
@@ -183,11 +192,14 @@ def _lane_at(lanes: list, user: str, company: str | None, ts) -> str | None:
 
 def check_approvals(case, snapshot: dict) -> list[dict]:
 	steps = {s["step_id"]: s["doctype"] for s in snapshot.get("steps", [])}
+	node_of = step_nodes(snapshot)
 	lanes = _user_lanes()
 	out = []
 	for rule in _checkable_rules(snapshot):
 		doctype = steps.get(rule["step_id"])
-		names = [n for d, n in case.docs if d == doctype]
+		# a Workflow rule binds the whole DocType; a consultant's rule on a sub-typed step binds that sub-type only
+		node = doctype if rule.get("source") == "Workflow" else node_of.get(rule["step_id"])
+		names = [d[1] for d in case.docs if d[0] == doctype and node in (doctype, _node(case, d))]
 		if not (doctype and names):
 			continue
 		state = _approval_state(doctype, rule)
@@ -202,6 +214,11 @@ def check_approvals(case, snapshot: dict) -> list[dict]:
 				if exc:
 					out.append(exc)
 	return out
+
+
+def _node(case, doc: tuple) -> str:
+	"""A sub-typed document's node (CaseCtx.node_of); else its DocType."""
+	return getattr(case, "node_of", {}).get(doc, doc[0])
 
 
 def _note(case, text: str) -> None:

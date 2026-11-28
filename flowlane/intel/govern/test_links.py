@@ -70,3 +70,35 @@ class TestLinks(IntegrationTestCase):
 		frappe.db.set_value("Payment Entry Reference", {"parent": self.chain["pe"]}, "reference_doctype", "Sales Invoice")
 		mine_links(self.since)
 		self.assertNotIn((self.chain["pi"], self.chain["pe"]), self._link_pairs())
+
+
+class TestSubtypeLinks(IntegrationTestCase):
+	def setUp(self):
+		from flowlane.intel import test_nodes as tn
+
+		ensure_test_company()
+		self.addCleanup(frappe.db.rollback)
+		self.tn = tn
+		tn.make_mfg_cycle()
+		self.since = add_to_date(now_datetime(), minutes=-1)
+
+	def test_link_stores_subtypes_read_from_documents(self):
+		tn = self.tn
+		transfer = tn.raw_doc(tn.SE, TEST_COMPANY, purpose=tn.MTFM)
+		manufacture = tn.raw_doc(tn.SE, TEST_COMPANY, purpose=tn.MANUFACTURE)
+		row = frappe.new_doc("Stock Entry Detail")
+		row.update({"parent": manufacture, "parenttype": tn.SE, "parentfield": "items", "idx": 1, "against_stock_entry": transfer})
+		row.name = frappe.generate_hash(length=10)
+		row.db_insert()
+		mine_links(self.since)
+		link = frappe.get_all("Intel Doc Link", filters={"from_name": transfer, "to_name": manufacture}, fields=["name", "from_subtype", "to_subtype"])
+		self.assertEqual([(link[0].from_subtype, link[0].to_subtype)], [(tn.MTFM, tn.MANUFACTURE)])
+		frappe.db.set_value(tn.SE, manufacture, "purpose", "Repack")  # sub-type changed after mining: the link follows
+		mine_links(self.since)
+		self.assertEqual(frappe.db.get_value("Intel Doc Link", link[0].name, "to_subtype"), "Repack")
+
+	def test_plain_links_carry_no_subtype(self):
+		chain = build_p2p_chain(TEST_COMPANY, start="2026-11-01", stages=("mr", "po"))
+		mine_links(self.since)
+		row = frappe.get_all("Intel Doc Link", filters={"to_name": chain["po"]}, fields=["from_subtype", "to_subtype"])
+		self.assertEqual([(r.from_subtype, r.to_subtype) for r in row], [(None, None)])

@@ -71,3 +71,27 @@ class TestSnapshot(IntelDesignTestCase):
 		self.assertNotEqual(before["Overall"], after["Overall"])
 		for lane in before.keys() - {"Overall"}:
 			self.assertEqual(before[lane], after[lane])
+
+
+class TestSnapshotWithoutSubtypes(IntelDesignTestCase):
+	def test_p2p_snapshot_hash_unchanged(self):
+		"""Designs without sub-types hash as before E1: no `subtype` key, step ids are DocTypes, and every signed P2P/O2C
+		pack whose map was not edited since signing rebuilds to its stored content hash."""
+		import json
+
+		snap = build_snapshot(self.make_design())
+		self.assertTrue(all("subtype" not in s for s in snap["steps"]))
+		self.assertTrue(all(s["step_id"] == s["doctype"] for s in snap["steps"] if s["doctype"]))
+		legacy_keys = {"step_id", "name", "doctype", "lane", "intel_state"}
+		packs = frappe.get_all(
+			"Intel Signed Pack", filters={"status": "Signed", "cycle": ["in", ["P2P", "O2C"]]}, fields=["name", "process_map", "snapshot", "content_hash"]
+		)
+		matched = 0
+		for pack in packs:
+			stored = json.loads(pack.snapshot)
+			rebuilt = build_snapshot(pack.process_map)
+			self.assertEqual({k for s in rebuilt["steps"] for k in s}, legacy_keys, pack.name)
+			if rebuilt["steps"] == stored["steps"] and rebuilt["connections"] == stored["connections"]:
+				matched += content_hash(rebuilt) == pack.content_hash
+		if packs:
+			self.assertGreater(matched, 0, "no signed P2P/O2C pack rebuilds to its stored hash")

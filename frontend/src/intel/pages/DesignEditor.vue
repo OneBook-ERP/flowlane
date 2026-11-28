@@ -16,6 +16,7 @@ import ScopePanel from '@/intel/components/ScopePanel.vue'
 import ProposalsPanel from '@/intel/components/ProposalsPanel.vue'
 import SubmitForReviewDialog from '@/intel/components/SubmitForReviewDialog.vue'
 import { useRouter } from 'vue-router'
+import { nodeDoctype } from '@/intel/diagram/nodeLabel.js'
 
 const props = defineProps({ map: { type: String, required: true } })
 
@@ -49,7 +50,8 @@ const flagFn = (node) => node.intel_state === 'Configured'
 const selectedNode = computed(() => graph.value?.nodes.find((n) => n.id === selectedId.value) || null)
 const focusStep = computed(() => selectedNode.value?.step || null)
 const lanes = computed(() => graph.value?.lanes || [])
-const doctypes = computed(() => (graph.value?.nodes || []).map((n) => n.id).filter((id) => !id.startsWith('manual:') && id !== '__new__'))
+// role rows are per DocType: two sub-typed steps (Stock Entry·Transfer, Stock Entry·Manufacture) share one
+const doctypes = computed(() => [...new Set((graph.value?.nodes || []).map((n) => n.id).filter((id) => !id.startsWith('manual:') && id !== '__new__').map(nodeDoctype))])
 
 const TABS = computed(() => [
   { key: 'variants', label: 'Variants' },

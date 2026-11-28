@@ -273,3 +273,107 @@ class TestSharedMembers(CaseTestCase):
 	def setUp(self):
 		super().setUp()
 		self.graphs = {}
+
+
+class SubtypeCaseTestCase(CaseTestCase):
+	"""Test-only manufacturing cycle ZTMFG (Work Order anchor, Stock Entry·Material Transfer for Manufacture and
+	Stock Entry·Manufacture nodes); documents are bare rows, links are inserted directly. Everything rolls back."""
+
+	def setUp(self):
+		super().setUp()
+		from flowlane.intel import test_nodes as tn
+
+		self.tn = tn
+		self.wo_se = tn.make_mfg_cycle()
+		self.se_se = frappe.db.get_value("Intel Transition", {"from_doctype": tn.SE, "to_doctype": tn.SE, "kind": "Mapper"})
+
+	def mfg_chain(self, purposes=("Material Transfer for Manufacture", "Manufacture"), base=None):
+		tn = self.tn
+		wo = tn.raw_doc(tn.WO, TEST_COMPANY)
+		ses = [tn.raw_doc(tn.SE, TEST_COMPANY, purpose=p, work_order=wo) for p in purposes]
+		self.link(tn.WO, wo, tn.SE, ses[0], self.wo_se)
+		for a, b in zip(ses, ses[1:]):
+			self.link(tn.SE, a, tn.SE, b, self.se_se)
+		base = base or add_to_date(now_datetime(), hours=-10)
+		for i, (doctype, name) in enumerate([(tn.WO, wo)] + [(tn.SE, s) for s in ses]):
+			self.event(doctype, name, "Created", ts=add_to_date(base, hours=2 * i))
+			self.event(doctype, name, "Submitted", ts=add_to_date(base, hours=2 * i + 1))
+		return {"wo": wo, "ses": ses}
+
+	def link(self, from_dt, from_name, to_dt, to_name, transition):
+		frappe.get_doc(
+			{"doctype": "Intel Doc Link", "from_doctype": from_dt, "from_name": from_name, "to_doctype": to_dt, "to_name": to_name, "transition": transition, "company": TEST_COMPANY}
+		).insert(ignore_permissions=True)
+
+	def mfg_snapshot(self, connections=None):
+		tn = self.tn
+		steps = [
+			{"step_id": tn.WO, "doctype": tn.WO, "lane": "Manufacturing", "name": tn.WO, "intel_state": None},
+			{"step_id": tn.SE_MTFM, "doctype": tn.SE, "subtype": tn.MTFM, "lane": "Stock", "name": "x", "intel_state": None},
+			{"step_id": tn.SE_MFG, "doctype": tn.SE, "subtype": tn.MANUFACTURE, "lane": "Manufacturing", "name": "y", "intel_state": None},
+		]
+		default = [{**conn(tn.WO, tn.SE_MTFM), "label": None}, {**conn(tn.SE_MTFM, tn.SE_MFG), "label": None}]
+		return {"cycle": tn.MFG, "company": TEST_COMPANY, "steps": steps, "connections": default if connections is None else connections, "rules": [], "roles": [], "gates": [], "gaps": [], "scope": []}
+
+	def make_mfg_pack(self, snap=None) -> str:
+		frappe.flags.intel_pack_write = True
+		self.addCleanup(setattr, frappe.flags, "intel_pack_write", None)
+		return frappe.get_doc(
+			{
+				"doctype": "Intel Signed Pack",
+				"process_map": self.map,
+				"cycle": self.tn.MFG,
+				"company": TEST_COMPANY,
+				"version": "1.0",
+				"status": "Signed",
+				"effective_from": add_to_date(now_datetime(), days=-30),
+				"snapshot": json.dumps(snap or self.mfg_snapshot()),
+			}
+		).insert(ignore_permissions=True).name
+
+	def mfg_case(self, chain):
+		return frappe.get_doc("Intel Case", {"cycle": self.tn.MFG, "anchor_doctype": self.tn.WO, "anchor_name": chain["wo"]})
+
+
+class TestSubtypeCases(SubtypeCaseTestCase):
+	def test_two_subtypes_one_chain(self):
+		tn = self.tn
+		chain = self.mfg_chain()
+		repack = tn.raw_doc(tn.SE, TEST_COMPANY, purpose="Repack")  # unlisted sub-type: never a member
+		self.link(tn.SE, chain["ses"][1], tn.SE, repack, self.se_se)
+		self.make_mfg_pack()
+		cases.build_cases(tn.MFG, company=TEST_COMPANY)
+		case = self.mfg_case(chain)
+		graph = cases.Graph(tn.MFG)
+		docs = graph.component((tn.WO, chain["wo"]))
+		self.assertEqual(sorted(n for _, n in docs), sorted([chain["wo"], *chain["ses"]]))
+		self.assertEqual([graph.node(d) for d in docs if d[0] == tn.SE], [tn.SE_MTFM if d[1] == chain["ses"][0] else tn.SE_MFG for d in docs if d[0] == tn.SE])
+		used = {(a, b, k) for a, b, k, *_ in graph.used(docs)}
+		self.assertEqual(used, {(cases.NEW, tn.WO, "Manual"), (tn.WO, tn.SE_MTFM, "Mapper"), (tn.SE_MTFM, tn.SE_MFG, "Mapper")})
+		self.assertIn("Stock Entry · Material Transfer for Manufacture > Stock Entry · Manufacture [Mapper]", case.path_signature)
+		checks.run_checks(tn.MFG, company=TEST_COMPANY)
+		case.reload()
+		self.assertTrue(case.path_ok, case.deviations)
+
+	def test_subtype_stats_per_node(self):
+		from flowlane.intel.govern import report
+		from flowlane.intel.govern.stats import compute_stats
+
+		tn = self.tn
+		self.mfg_chain()
+		pack = self.make_mfg_pack()
+		cases.build_cases(tn.MFG, company=TEST_COMPANY)
+		compute_stats(tn.MFG, TEST_COMPANY)
+		edges = frappe.get_all("Intel Edge Stat", filters={"cycle": tn.MFG, "company": TEST_COMPANY}, fields=["from_doctype", "from_subtype", "to_doctype", "to_subtype", "count", "median_hours"])
+		got = {(e.from_doctype, e.from_subtype, e.to_doctype, e.to_subtype): (e.count, e.median_hours) for e in edges}
+		self.assertEqual(got, {(tn.WO, None, tn.SE, tn.MTFM): (1, 1.0), (tn.SE, tn.MTFM, tn.SE, tn.MANUFACTURE): (1, 1.0)})
+		node_rows = frappe.db.get_all("Intel Node Stat", filters={"cycle": tn.MFG, "company": TEST_COMPANY}, fields=["doctype", "subtype", "count"])
+		self.assertEqual(sorted((r.doctype, r.subtype or "", r.count) for r in node_rows), [(tn.SE, tn.MANUFACTURE, 1), (tn.SE, tn.MTFM, 1), (tn.WO, "", 1)])
+		edge_stats, node_stats = report.stat_rows(pack, TEST_COMPANY, cycle=tn.MFG)
+		graph, deviations = report.governance_graph(self.mfg_snapshot(), edge_stats, node_stats, [])
+		by_ends = {(e["from"], e["to"]): e for e in graph["edges"]}
+		self.assertEqual(by_ends[(tn.SE_MTFM, tn.SE_MFG)]["count"], 1)
+		self.assertEqual(by_ends[(tn.WO, tn.SE_MTFM)]["usage"], "used")
+		stat = {n["id"]: n["stat"] for n in graph["nodes"]}
+		self.assertEqual(stat[tn.SE_MFG]["count"], 1)
+		self.assertEqual(deviations, [])

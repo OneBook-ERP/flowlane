@@ -5,6 +5,7 @@ import re
 import frappe
 
 from flowlane.intel.govern.keys import fingerprint
+from flowlane.intel.nodes import discriminator_fields
 
 _IDENT = re.compile(r"^[A-Za-z0-9_]+$")
 LINK_KINDS = ("Mapper", "Payment Reference", "Return", "Amend")
@@ -18,21 +19,35 @@ _FIELDS = ["name", "from_doctype", "to_doctype", "kind", "link_child_doctype", "
 
 
 def mine_links(since: str | None = None) -> dict:
-	"""Write Doc Links for every active, mineable transition. Idempotent; `since` limits to parents modified on/after it."""
+	"""Write Doc Links for every active, mineable transition. Idempotent; `since` limits to parents modified on/after it.
+
+	A DocType some cycle sub-types (Stock Entry.purpose) gets its end's sub-type stored on the link (`from_subtype` /
+	`to_subtype`), read from the documents in the same query; an existing link whose documents changed sub-type is updated.
+	"""
 	stats = {"transitions": 0, "scanned": 0, "created": 0, "existing": 0}
+	fields = discriminator_fields()
 	for (from_dt, to_dt, kind), group in _groups().items():
 		stored = group[0]  # first by name; governance matches by (from, to, kind), so which fingerprint is stored is immaterial
 		stats["transitions"] += len(group)
-		known = set(
-			frappe.get_all("Intel Doc Link", filters={"from_doctype": from_dt, "to_doctype": to_dt}, pluck="fingerprint", limit_page_length=0)
-		)
+		known = _known(from_dt, to_dt)
 		for tr in group:
-			for pair in _pairs(tr, since):
+			for pair in _pairs(tr, since, fields):
 				stats["scanned"] += 1
 				_write_link(stored.name, pair, known, stats)
 		if (from_dt, to_dt) in DIRECT_ONLY:
 			stats["stale"] = stats.get("stale", 0) + _drop_stale(from_dt, to_dt, group)
 	return stats
+
+
+def _known(from_dt: str, to_dt: str) -> dict:
+	"""fingerprint -> (name, from_subtype, to_subtype) of the stored links of a DocType pair."""
+	rows = frappe.get_all(
+		"Intel Doc Link",
+		filters={"from_doctype": from_dt, "to_doctype": to_dt},
+		fields=["name", "fingerprint", "from_subtype", "to_subtype"],
+		limit_page_length=0,
+	)
+	return {r.fingerprint: (r.name, r.from_subtype or None, r.to_subtype or None) for r in rows}
 
 
 def _drop_stale(from_dt: str, to_dt: str, group: list) -> int:
@@ -83,7 +98,7 @@ def _doctype_field(tr) -> str | None:
 	return None
 
 
-def _pairs(tr, since):
+def _pairs(tr, since, subtype_fields: dict | None = None):
 	child, to_dt = tr.link_child_doctype, tr.to_doctype
 	is_child = frappe.get_meta(child).istable
 	conds = [f"c.`{tr.link_field}` is not null", f"c.`{tr.link_field}` != ''", "p.docstatus != 2"]
@@ -105,8 +120,11 @@ def _pairs(tr, since):
 		values["since"] = since
 	join = "c.parent = p.name" if is_child else "c.name = p.name"
 	company = "p.company" if frappe.get_meta(to_dt).has_field("company") else "null"
+	from_sub = _subtype_column("f", tr.from_doctype, subtype_fields)
+	to_sub = _subtype_column("p", to_dt, subtype_fields)
 	rows = frappe.db.sql(
-		f"""select distinct p.name as to_name, c.`{tr.link_field}` as from_name, {company} as company
+		f"""select distinct p.name as to_name, c.`{tr.link_field}` as from_name, {company} as company,
+		{from_sub} as from_subtype, {to_sub} as to_subtype
 		from `tab{child}` c join `tab{to_dt}` p on {join}
 		join `tab{tr.from_doctype}` f on f.name = c.`{tr.link_field}`
 		where {" and ".join(conds)}""",
@@ -118,12 +136,24 @@ def _pairs(tr, since):
 	return rows
 
 
-def _write_link(transition: str, pair, known: set, stats: dict) -> None:
+def _subtype_column(alias: str, doctype: str, subtype_fields: dict | None) -> str:
+	field = (subtype_fields or {}).get(doctype)
+	if field and _IDENT.match(field) and frappe.get_meta(doctype).has_field(field):
+		return f"{alias}.`{field}`"
+	return "null"
+
+
+def _write_link(transition: str, pair, known: dict, stats: dict) -> None:
 	fp = fingerprint(pair["from_dt"], pair["from_name"], pair["to_dt"], pair["to_name"])
+	subtypes = (pair.get("from_subtype") or None, pair.get("to_subtype") or None)
 	if fp in known:
 		stats["existing"] += 1
+		name, *stored = known[fp]
+		if tuple(stored) != subtypes and name:
+			frappe.db.set_value("Intel Doc Link", name, {"from_subtype": subtypes[0], "to_subtype": subtypes[1]}, update_modified=False)
+			known[fp] = (name, *subtypes)
 		return
-	known.add(fp)
+	known[fp] = (None, *subtypes)
 	try:
 		frappe.get_doc(
 			{
@@ -134,6 +164,8 @@ def _write_link(transition: str, pair, known: set, stats: dict) -> None:
 				"to_name": pair["to_name"],
 				"transition": transition,
 				"company": pair["company"],
+				"from_subtype": subtypes[0],
+				"to_subtype": subtypes[1],
 			}
 		).insert(ignore_permissions=True)
 		stats["created"] += 1

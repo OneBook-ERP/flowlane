@@ -5,6 +5,7 @@ import json
 import frappe
 from frappe.utils.synchronization import filelock
 
+from flowlane.intel import nodes
 from flowlane.intel.catalog.variants import resolve_variant_steps
 from flowlane.intel.design.guard import intel_write
 from flowlane.intel.design.hierarchy import ensure_design_parent
@@ -83,16 +84,18 @@ def _default_variant(cycle: str) -> str:
 
 
 def apply_variants(map: str, variant_names: list[str]) -> dict:
+	"""Steps are cycle nodes (step_id = node id: the DocType, or DocType·sub-type); loops on one node are skipped."""
 	cycle = frappe.db.get_value("Flowlane Process Map", map, "intel_cycle")
-	hints = _lane_hints(cycle)
+	index = nodes.NodeIndex(cycle)
+	hints = _lane_hints(cycle, index)
 	counts = {"added_steps": 0, "added_connections": 0}
 	with intel_write():
 		for variant_name, is_default in _default_first(cycle, variant_names):
-			for step in resolve_variant_steps(variant_name, cycle):
-				if step["from_doctype"] == step["to_doctype"]:
+			for step in resolve_variant_steps(variant_name, cycle, index):
+				if step["from_node"] == step["to_node"]:
 					continue
-				source, created_a = _ensure_step(map, step["from_doctype"], hints)
-				target, created_b = _ensure_step(map, step["to_doctype"], hints)
+				source, created_a = _ensure_step(map, step["from_node"], hints)
+				target, created_b = _ensure_step(map, step["to_node"], hints)
 				counts["added_steps"] += created_a + created_b
 				counts["added_connections"] += _ensure_connection(
 					source, target, step, frappe.db.get_value("Intel Variant", {"cycle": cycle, "variant_name": variant_name}), variant_name, is_default
@@ -108,27 +111,33 @@ def _default_first(cycle: str, variant_names: list[str]) -> list[tuple[str, bool
 	return sorted(flagged, key=lambda pair: not pair[1])
 
 
-def _lane_hints(cycle: str) -> dict:
-	rows = frappe.get_all(
-		"Intel Cycle Member", filters={"parent": cycle}, fields=["member_doctype", "default_lane_hint"]
-	)
-	return {row.member_doctype: row.default_lane_hint for row in rows}
+def _lane_hints(cycle: str, index=None) -> dict:
+	"""Lane hint per node id and per DocType (first row of the DocType wins, as before)."""
+	hints: dict = {}
+	for entry in (index or nodes.NodeIndex(cycle)).member_nodes():
+		hints.setdefault(entry["id"], entry["lane_hint"])
+		hints.setdefault(entry["doctype"], entry["lane_hint"])
+	return hints
 
 
-def _ensure_step(map: str, doctype: str, hints: dict) -> tuple[str, int]:
-	step_id = START_ID if doctype == NEW else doctype
+def _ensure_step(map: str, node: str, hints: dict) -> tuple[str, int]:
+	"""`node` is a cycle node id (DocType, DocType·sub-type) or __new__."""
+	step_id = START_ID if node == NEW else node
 	name = frappe.db.get_value("Flowlane Map Step", {"process_map": map, "step_id": step_id})
 	if name:
 		return name, 0
-	is_start = doctype == NEW
-	lane = _ensure_lane(START_LANE if is_start else lane_for(doctype, hints.get(doctype))["lane"])
+	is_start = node == NEW
+	doctype, subtype = (None, None) if is_start else nodes.split(node)
+	hint = hints.get(node, hints.get(doctype))
+	lane = _ensure_lane(START_LANE if is_start else lane_for(doctype, hint)["lane"])
 	doc = frappe.get_doc(
 		{
 			"doctype": "Flowlane Map Step",
 			"process_map": map,
 			"step_id": step_id,
-			"step_name": "Start" if is_start else doctype,
-			"erpnext_doctype": None if is_start else doctype,
+			"step_name": "Start" if is_start else nodes.label(node),
+			"erpnext_doctype": doctype,
+			"intel_subtype": subtype,
 			"node_type": "Start/End" if is_start else "Process/Task",
 			"lane_role": lane,
 			"sequence": frappe.db.count("Flowlane Map Step", {"process_map": map}) + 1,
@@ -191,16 +200,25 @@ def suggest_rules_and_roles(map: str) -> dict:
 
 
 def _map_doctypes(map: str) -> list[str]:
-	return frappe.get_all(
+	"""Distinct DocTypes of the map's steps (two sub-typed steps share one DocType's workflow and permissions)."""
+	rows = frappe.get_all(
 		"Flowlane Map Step",
 		filters={"process_map": map, "erpnext_doctype": ["is", "set"]},
 		pluck="erpnext_doctype",
 		order_by="sequence asc",
 	)
+	return list(dict.fromkeys(rows))
 
 
 def _step_for(map: str, doctype: str) -> str | None:
-	return frappe.db.get_value("Flowlane Map Step", {"process_map": map, "step_id": doctype})
+	"""The DocType's plain step; else (sub-typed only) its first step: DocType-level rules attach there."""
+	name = frappe.db.get_value("Flowlane Map Step", {"process_map": map, "step_id": doctype})
+	if name or doctype == START_ID:
+		return name
+	rows = frappe.get_all(
+		"Flowlane Map Step", filters={"process_map": map, "erpnext_doctype": doctype}, pluck="name", order_by="sequence asc", limit=1
+	)
+	return rows[0] if rows else None
 
 
 def _suggest_workflow_rules(map: str, doctypes: list[str]) -> int:

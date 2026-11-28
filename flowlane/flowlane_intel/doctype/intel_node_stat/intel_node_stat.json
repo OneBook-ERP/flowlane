@@ -6,7 +6,7 @@
  "engine": "InnoDB",
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-28 10:00:00.000000",
+ "modified": "2026-11-28 20:00:00",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "owner": "Administrator",
@@ -20,6 +20,7 @@
   "company",
   "period",
   "doctype",
+  "subtype",
   "count",
   "waiting",
   "rework_count"
@@ -59,6 +60,11 @@
    "label": "Doctype",
    "options": "DocType",
    "in_list_view": 1
+  },
+  {
+   "fieldname": "subtype",
+   "fieldtype": "Data",
+   "label": "Sub-type"
   },
   {
    "fieldname": "count",

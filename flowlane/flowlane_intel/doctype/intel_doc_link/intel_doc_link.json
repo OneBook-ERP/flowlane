@@ -6,7 +6,7 @@
  "engine": "InnoDB",
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-27 12:00:00.000000",
+ "modified": "2026-11-28 20:00:00",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "owner": "Administrator",
@@ -19,6 +19,8 @@
   "from_name",
   "to_doctype",
   "to_name",
+  "from_subtype",
+  "to_subtype",
   "transition",
   "company",
   "fingerprint"
@@ -49,6 +51,16 @@
    "fieldtype": "Data",
    "label": "To Name",
    "in_list_view": 1
+  },
+  {
+   "fieldname": "from_subtype",
+   "fieldtype": "Data",
+   "label": "From Sub-type"
+  },
+  {
+   "fieldname": "to_subtype",
+   "fieldtype": "Data",
+   "label": "To Sub-type"
   },
   {
    "fieldname": "transition",

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 import frappe
 
 from flowlane.intel.govern.keys import fingerprint
-from flowlane.intel.nodes import NodeIndex
+from flowlane.intel.nodes import NodeIndex, label
 
 NEW = "__new__"
 CASE = "Intel Case"
@@ -31,10 +31,15 @@ class CaseCtx:
 	anchor_doctype: str
 	anchor_name: str
 	docs: list = field(default_factory=list)  # [(doctype, name)]
-	used: list = field(default_factory=list)  # [(from_doctype, to_doctype, kind, from_name, to_name)]; from_doctype == NEW for entries
+	used: list = field(default_factory=list)  # [(from node, to node, kind, from_name, to_name)]; from node == NEW for entries
+	# node id = the DocType, or DocType·sub-type for a sub-typed member (nodes.py)
 	pack: str | None = None
 	notes: list = field(default_factory=list)
 	anchored: object = None  # anchor creation timestamp: selects the pack in force
+	node_of: dict = field(default_factory=dict)  # {(doctype, name): node id} for sub-typed documents only
+
+	def node(self, doc: tuple) -> str:
+		return self.node_of.get(doc, doc[0])
 
 
 class Membership:
@@ -203,10 +208,19 @@ class Graph:
 		changed.update((e.ref_doctype, e.ref_name) for e in events)
 		return {d for d in changed if self.belongs(d)}
 
+	def node(self, doc: tuple) -> str:
+		return self.membership.node(doc)
+
+	def node_map(self, docs) -> dict:
+		"""{(doctype, name): node id} of the sub-typed documents among `docs`."""
+		return {d: self.membership.node_of[d] for d in docs if d in self.membership.node_of}
+
 	def used(self, docs: list) -> list:
+		"""Transitions inside the case as (from node, to node, kind, from_name, to_name): the path pair is node-level (R18)."""
 		inside = set(docs)
-		used = [(a[0], b[0], kind, a[1], b[1]) for a in docs for (b, kind) in self.out.get(a, ()) if b in inside]
-		used += [(NEW, d[0], "Manual", "", d[1]) for d in docs if d not in self.inbound and d not in self.cancelled]
+		node = self.node
+		used = [(node(a), node(b), kind, a[1], b[1]) for a in docs for (b, kind) in self.out.get(a, ()) if b in inside]
+		used += [(NEW, node(d), "Manual", "", d[1]) for d in docs if d not in self.inbound and d not in self.cancelled]
 		return sorted(used)
 
 
@@ -270,7 +284,7 @@ def _anchor_cases(graph: Graph, changed, covered: set, company=None):
 			continue
 		docs = graph.component(start)
 		covered.update(docs)
-		ctx = CaseCtx(None, row.get("company"), start[0], start[1], docs, graph.used(docs))
+		ctx = CaseCtx(None, row.get("company"), start[0], start[1], docs, graph.used(docs), node_of=graph.node_map(docs))
 		ctx.anchored = row.creation
 		yield ctx
 
@@ -291,7 +305,7 @@ def _orphan_cases(cycle: str, graph: Graph, changed, covered: set, company=None)
 		covered.update(docs)
 		if changed is not None:
 			doctype, row = _orphan_key(cycle, doctype, row, docs)
-		ctx = CaseCtx(None, row.get("company"), doctype, row.name, docs, graph.used(docs))
+		ctx = CaseCtx(None, row.get("company"), doctype, row.name, docs, graph.used(docs), node_of=graph.node_map(docs))
 		ctx.anchored = row.creation
 		yield ctx
 
@@ -359,8 +373,9 @@ def _upsert(cycle: str, ctx: CaseCtx, stats: dict) -> None:
 
 
 def signature(used: list) -> str:
-	"""Distinct transitions of the case as text: `(new) > Purchase Order | Material Request > Purchase Order [Mapper]`."""
-	parts = {f"{'(new)' if a == NEW else a} > {b}" + ("" if a == NEW else f" [{kind}]") for a, b, kind, *_ in used}
+	"""Distinct transitions of the case as text: `(new) > Purchase Order | Material Request > Purchase Order [Mapper]`
+	(a sub-typed node reads `Stock Entry · Manufacture`)."""
+	parts = {f"{'(new)' if a == NEW else label(a)} > {label(b)}" + ("" if a == NEW else f" [{kind}]") for a, b, kind, *_ in used}
 	return " | ".join(sorted(parts))
 
 
@@ -389,4 +404,4 @@ def case_ctx(graph: Graph, case) -> CaseCtx:
 	"""Rebuild the in-memory context of a stored case."""
 	start = (case.anchor_doctype, case.anchor_name)
 	docs = graph.component(start)
-	return CaseCtx(case.name, case.company, start[0], start[1], docs, graph.used(docs), case.pack)
+	return CaseCtx(case.name, case.company, start[0], start[1], docs, graph.used(docs), case.pack, node_of=graph.node_map(docs))

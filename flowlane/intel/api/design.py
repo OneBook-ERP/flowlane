@@ -4,6 +4,7 @@ import json
 
 import frappe
 
+from flowlane.intel import nodes as cycle_nodes
 from flowlane.intel.design import clone as clone_module
 from flowlane.intel.design import generate, regen
 from flowlane.intel.design.guard import intel_write
@@ -137,7 +138,7 @@ def _graph(m, gaps: list[dict]) -> dict:
 	steps = frappe.get_all(
 		"Flowlane Map Step",
 		filters={"process_map": m.name},
-		fields=["name", "step_id", "step_name", "erpnext_doctype", "lane_role", "intel_state", "sequence"],
+		fields=["name", "step_id", "step_name", "erpnext_doctype", "intel_subtype", "lane_role", "intel_state", "sequence"],
 		order_by="sequence asc",
 	)
 	node_ids = _unique_node_ids(steps)
@@ -164,7 +165,7 @@ def _node_id(step) -> str:
 		return generate.NEW
 	if step.intel_state == "Manual" or not step.erpnext_doctype:
 		return f"manual:{step.step_id}"
-	return step.erpnext_doctype
+	return cycle_nodes.node_id(step.erpnext_doctype, step.intel_subtype)
 
 
 def _unique_node_ids(steps: list) -> dict:
@@ -201,6 +202,7 @@ def _node(step, node_id: str, gap_count: int) -> dict:
 		"step": step.name,
 		"intel_state": "Gap" if gap_count else step.intel_state,
 		"gap_count": gap_count,
+		**({"subtype": step.intel_subtype} if step.intel_subtype else {}),
 	}
 
 
@@ -277,7 +279,9 @@ def _transition_source(transition) -> str:
 
 
 def _add_gate(edge: dict, gates: list) -> None:
-	gate = next((g for g in gates if g["from"] == edge["from"] and g["to"] == edge["to"]), None)
+	"""Gates are DocType-level: a sub-typed node matches by its DocType."""
+	ends = (cycle_nodes.split(edge["from"])[0], cycle_nodes.split(edge["to"])[0])
+	gate = next((g for g in gates if (g["from"], g["to"]) == ends), None)
 	edge["gate"] = gate
 	edge["blocked"] = bool(gate) and gate["open"] is False
 
@@ -457,8 +461,9 @@ def _max_sequence(map: str) -> int:
 	return rows[0] or 0 if rows else 0
 
 
-def _step_for(map: str, doctype: str) -> str | None:
-	step_id = generate.START_ID if doctype == generate.NEW else doctype
+def _step_for(map: str, node: str) -> str | None:
+	"""`node` is a step's node id (DocType, DocType·sub-type) or __new__."""
+	step_id = generate.START_ID if node == generate.NEW else node
 	return frappe.db.get_value("Flowlane Map Step", {"process_map": map, "step_id": step_id})
 
 

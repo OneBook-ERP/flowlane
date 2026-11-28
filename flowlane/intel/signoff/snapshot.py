@@ -18,7 +18,7 @@ def build_snapshot(map: str) -> dict:
 	step_rows = frappe.get_all(
 		"Flowlane Map Step",
 		filters={"process_map": map},
-		fields=["name", "step_id", "step_name", "erpnext_doctype", "lane_role", "intel_state"],
+		fields=["name", "step_id", "step_name", "erpnext_doctype", "intel_subtype", "lane_role", "intel_state"],
 	)
 	step_ids = {s.name: s.step_id for s in step_rows}
 	snap = {
@@ -49,13 +49,18 @@ def _gates(cycle: str) -> list[dict]:
 
 
 def _step(s) -> dict:
-	return {
+	"""A sub-typed step (step_id = node id "Stock Entry·Manufacture") adds `subtype`; plain steps carry no such key,
+	so designs without sub-types hash exactly as before."""
+	out = {
 		"step_id": s.step_id,
 		"name": s.step_name,
 		"doctype": s.erpnext_doctype,
 		"lane": s.lane_role,
 		"intel_state": s.intel_state,
 	}
+	if s.intel_subtype:
+		out["subtype"] = s.intel_subtype
+	return out
 
 
 def _connections(step_ids: dict) -> list[dict]:

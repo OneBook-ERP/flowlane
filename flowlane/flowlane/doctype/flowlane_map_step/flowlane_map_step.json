@@ -28,6 +28,7 @@
   "connections",
   "pain_points",
   "intel_state",
+  "intel_subtype",
   "intel_managed"
  ],
  "fields": [
@@ -161,6 +162,14 @@
    "depends_on": "eval:doc.intel_managed"
   },
   {
+   "fieldname": "intel_subtype",
+   "fieldtype": "Data",
+   "label": "Intel Sub-type",
+   "read_only": 1,
+   "depends_on": "eval:doc.intel_managed",
+   "description": "Discriminator value of a sub-typed Process Intel step (e.g. Stock Entry purpose Manufacture)"
+  },
+  {
    "fieldname": "intel_managed",
    "fieldtype": "Check",
    "label": "Intel Managed",
@@ -171,7 +180,7 @@
  "index_web_pages_for_search": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-07-17 00:00:00",
+ "modified": "2026-11-28 20:00:00",
  "modified_by": "Administrator",
  "module": "Flowlane",
  "name": "Flowlane Map Step",

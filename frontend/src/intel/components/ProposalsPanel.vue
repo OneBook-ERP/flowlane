@@ -2,6 +2,7 @@
 // Regenerate proposals: tick what to apply, nothing happens on its own.
 import { ref, watch } from 'vue'
 import { Button } from 'frappe-ui'
+import { nodeLabel } from '@/intel/diagram/nodeLabel.js'
 
 const props = defineProps({ proposals: { type: Array, required: true }, busy: Boolean, canWrite: Boolean })
 const emit = defineEmits(['apply'])
@@ -22,7 +23,7 @@ const toggle = (id) => (ticked.value = ticked.value.includes(id) ? ticked.value.
             <input type="checkbox" class="mt-1" :checked="ticked.includes(p.id)" @change="toggle(p.id)" />
             <span>
               <span class="font-medium">{{ ACTIONS[p.action] || p.action }}</span>
-              <span class="block text-gray-800">{{ p.from === '__new__' ? 'New' : p.from }} → {{ p.to }}</span>
+              <span class="block text-gray-800">{{ nodeLabel(p.from === 'START' ? '__new__' : p.from) }} → {{ nodeLabel(p.to) }}</span>
               <span class="block text-xs text-gray-500">{{ p.reason }}</span>
             </span>
           </label>

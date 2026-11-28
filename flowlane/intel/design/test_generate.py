@@ -108,3 +108,59 @@ class TestGenerate(IntelDesignTestCase):
 		new = generate_tobe(CYCLE, COMPANY)
 		self.assertNotEqual(new, self.map)
 		self.assertEqual(frappe.db.get_value("Flowlane Process Map", new, "version_label"), f"{COMPANY} (2)")
+
+
+class TestSubtypeDesign(IntelDesignTestCase):
+	"""Sub-typed steps through design, regen, snapshot and the pack graph (test cycle ZTMFG, rolled back)."""
+
+	def setUp(self):
+		from flowlane.intel import test_nodes as tn
+		from flowlane.intel.design.testing import company_maps, delete_maps, ensure_test_company
+
+		self.tn = tn
+		ensure_test_company()
+		self.addCleanup(frappe.db.rollback)
+		tn.make_mfg_cycle()
+		delete_maps(company_maps(tn.MFG))
+		self.map = generate_tobe(tn.MFG, COMPANY)
+
+	def steps(self):
+		return frappe.get_all(
+			"Flowlane Map Step", filters={"process_map": self.map}, fields=["step_id", "step_name", "erpnext_doctype", "intel_subtype", "lane_role"], order_by="sequence asc"
+		)
+
+	def test_subtyped_steps_and_connections(self):
+		tn = self.tn
+		got = [(s.step_id, s.step_name, s.erpnext_doctype, s.intel_subtype, s.lane_role) for s in self.steps()]
+		self.assertEqual(
+			got,
+			[
+				(tn.WO, tn.WO, tn.WO, None, "Manufacturing"),
+				(tn.SE_MTFM, "Stock Entry · Material Transfer for Manufacture", tn.SE, tn.MTFM, "Stock"),
+				(tn.SE_MFG, "Stock Entry · Manufacture", tn.SE, tn.MANUFACTURE, "Manufacturing"),
+			],
+		)
+		from flowlane.intel.signoff.snapshot import build_snapshot
+
+		snap = build_snapshot(self.map)
+		self.assertEqual({s["step_id"]: s.get("subtype") for s in snap["steps"]}, {tn.WO: None, tn.SE_MTFM: tn.MTFM, tn.SE_MFG: tn.MANUFACTURE})
+		self.assertNotIn("subtype", next(s for s in snap["steps"] if s["step_id"] == tn.WO))
+		self.assertEqual({(c["from"], c["to"], c["kind"]) for c in snap["connections"]}, {(tn.WO, tn.SE_MTFM, "Mapper"), (tn.SE_MTFM, tn.SE_MFG, "Mapper")})
+
+	def test_regen_and_graphs_use_node_ids(self):
+		from flowlane.intel.api import design as design_api
+		from flowlane.intel.api import pack as pack_api
+		from flowlane.intel.design import regen
+		from flowlane.intel.signoff.snapshot import build_snapshot
+
+		tn = self.tn
+		self.assertEqual([p for p in regen.compute_proposals(self.map) if p["action"] == "add_connection"], [])
+		apply_variants(self.map, ["Standard"])  # idempotent: nothing duplicated
+		self.assertEqual(len(self.steps()), 3)
+		m = frappe.db.get_value("Flowlane Process Map", self.map, ["name", "intel_cycle", "intel_variants"], as_dict=True)
+		for graph in (design_api._graph(m, []), pack_api.snapshot_graph(build_snapshot(self.map))):
+			ids = {n["id"]: n for n in graph["nodes"]}
+			self.assertEqual(set(ids), {tn.WO, tn.SE_MTFM, tn.SE_MFG})
+			self.assertEqual(ids[tn.SE_MFG]["label"], "Stock Entry · Manufacture")
+			self.assertEqual(ids[tn.SE_MFG]["subtype"], tn.MANUFACTURE)
+			self.assertEqual({(e["from"], e["to"]) for e in graph["edges"]}, {(tn.WO, tn.SE_MTFM), (tn.SE_MTFM, tn.SE_MFG)})

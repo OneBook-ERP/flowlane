@@ -1,4 +1,5 @@
 import frappe
+import frappe.utils
 from frappe.tests import IntegrationTestCase
 
 from flowlane.intel import nodes
@@ -136,3 +137,65 @@ class TestNodes(IntegrationTestCase):
 			index.member_filters("Stock Entry")
 			index.doc_node("Stock Entry", {"purpose": "Material Transfer"})
 			index.member_nodes()
+
+
+MFG = "ZTMFG"
+WO, SE = "Work Order", "Stock Entry"
+MTFM, MANUFACTURE = "Material Transfer for Manufacture", "Manufacture"
+SE_MTFM, SE_MFG = f"{SE}·{MTFM}", f"{SE}·{MANUFACTURE}"
+WO_SE_METHOD = "flowlane.intel.test_nodes.make_stock_entry"
+
+
+def make_mfg_cycle() -> str:
+	"""Test-only manufacturing cycle (never committed): Work Order anchor, Stock Entry split by purpose, with a
+	fixture Work Order -> Stock Entry transition (the real one is a header link, Plan 6 Task 3)."""
+	for name in frappe.get_all("Intel Variant", filters={"cycle": MFG}, pluck="name"):
+		frappe.delete_doc("Intel Variant", name, force=True)
+	if frappe.db.exists("Intel Cycle", MFG):
+		frappe.delete_doc("Intel Cycle", MFG, force=True)
+	wo_se = wo_se_transition()
+	frappe.get_doc(
+		{
+			"doctype": "Intel Cycle",
+			"cycle_name": MFG,
+			"title": "Manufacturing test",
+			"anchor_doctype": WO,
+			"members": [
+				{"member_doctype": WO, "default_lane_hint": "Manufacturing", "is_start": 1},
+				{"member_doctype": SE, "default_lane_hint": "Stock", "discriminator_field": "purpose", "discriminator_values": MTFM},
+				{"member_doctype": SE, "default_lane_hint": "Manufacturing", "is_end": 1, "discriminator_field": "purpose", "discriminator_values": MANUFACTURE},
+			],
+		}
+	).insert(ignore_permissions=True)
+	frappe.get_doc(
+		{
+			"doctype": "Intel Variant",
+			"cycle": MFG,
+			"variant_name": "Standard",
+			"is_default": 1,
+			"steps": [
+				{"sequence": 1, "from_doctype": WO, "to_doctype": SE, "to_subtype": MTFM, "kind": "Mapper", "method": "test_nodes.make_stock_entry"},
+				{"sequence": 2, "from_doctype": SE, "from_subtype": MTFM, "to_doctype": SE, "to_subtype": MANUFACTURE, "kind": "Mapper"},
+			],
+		}
+	).insert(ignore_permissions=True)
+	return wo_se
+
+
+def wo_se_transition() -> str:
+	fp = "ztmfg-wo-se"
+	if not frappe.db.exists("Intel Transition", fp):
+		frappe.get_doc(
+			{"doctype": "Intel Transition", "fingerprint": fp, "from_doctype": WO, "to_doctype": SE, "kind": "Mapper", "method": WO_SE_METHOD, "active": 1}
+		).insert(ignore_permissions=True)
+	return fp
+
+
+def raw_doc(doctype: str, company: str, **values) -> str:
+	"""Insert a bare transaction row (no controller, no validation) for link/case fixtures; rolled back by the test."""
+	doc = frappe.new_doc(doctype)
+	now = frappe.utils.now_datetime()
+	doc.update({"company": company, "docstatus": 1, "creation": now, "modified": now, **values})
+	doc.name = f"ZT-{frappe.generate_hash(length=8)}"
+	doc.db_insert()
+	return doc.name

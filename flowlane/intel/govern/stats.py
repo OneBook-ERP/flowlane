@@ -6,6 +6,7 @@ from statistics import median
 import frappe
 from frappe.utils import add_days, now_datetime
 
+from flowlane.intel import nodes
 from flowlane.intel.govern.cases import CASE, Graph, pack_in_force
 
 EDGE, NODE = "Intel Edge Stat", "Intel Node Stat"
@@ -15,17 +16,18 @@ WAITING_DAYS = 3
 def compute_stats(cycle: str, company: str | None = None, exact_only: bool = False) -> dict:
 	"""Edge: count + median/p90 hours from upstream Submitted (fallback Created) to downstream Created.
 	Node: documents created in the month, waiting (submitted, no outbound link, older than 3 days; only doctypes that
-	have outbound links at all) and rework (Amended events). Period/pack come from the document's creation event."""
-	members = sorted(set(frappe.get_all("Intel Cycle Member", filters={"parent": cycle}, pluck="member_doctype")))
+	have outbound links at all) and rework (Amended events). Period/pack come from the document's creation event.
+	Rows are per node: a sub-typed document (Stock Entry·Manufacture) counts under its sub-type (`subtype` columns)."""
+	graph = Graph(cycle)
+	members = sorted(graph.membership.index.doctypes)
 	companies = [company] if company else sorted({c for c in frappe.get_all("Company", pluck="name")})
 	events = _events(members, exact_only)
 	out = {"edges": 0, "nodes": 0}
-	graph = Graph(cycle)
 	for comp in companies:
 		_clear(cycle, comp)
 		docs = _case_docs(graph, cycle, comp)
-		out["edges"] += _edges(cycle, comp, members, events, docs)
-		out["nodes"] += _nodes(cycle, comp, members, events, docs)
+		out["edges"] += _edges(cycle, comp, members, events, docs, graph.node)
+		out["nodes"] += _nodes(cycle, comp, members, events, docs, graph.node)
 	return out
 
 
@@ -65,7 +67,7 @@ def _period(ts) -> str:
 	return ts.strftime("%Y-%m")
 
 
-def _edges(cycle: str, company: str, members: list, events: dict, docs: set) -> int:
+def _edges(cycle: str, company: str, members: list, events: dict, docs: set, node_of) -> int:
 	links = frappe.get_all(
 		"Intel Doc Link",
 		filters={"company": company, "from_doctype": ["in", members], "to_doctype": ["in", members]},
@@ -83,9 +85,11 @@ def _edges(cycle: str, company: str, members: list, events: dict, docs: set) -> 
 		start = up.get("Submitted") or _created(up)
 		hours = max((down - start).total_seconds() / 3600, 0) if start else None
 		pack = pack_in_force(cycle, company, down)
-		groups[(pack, _period(down), link.from_doctype, link.to_doctype)].append(hours)
+		a, b = node_of((link.from_doctype, link.from_name)), node_of((link.to_doctype, link.to_name))
+		groups[(pack, _period(down), a, b)].append(hours)
 	for (pack, period, a, b), hours in groups.items():
 		known = sorted(h for h in hours if h is not None)
+		(from_dt, from_sub), (to_dt, to_sub) = nodes.split(a), nodes.split(b)
 		frappe.get_doc(
 			{
 				"doctype": EDGE,
@@ -93,8 +97,10 @@ def _edges(cycle: str, company: str, members: list, events: dict, docs: set) -> 
 				"cycle": cycle,
 				"company": company,
 				"period": period,
-				"from_doctype": a,
-				"to_doctype": b,
+				"from_doctype": from_dt,
+				"from_subtype": from_sub,
+				"to_doctype": to_dt,
+				"to_subtype": to_sub,
 				"count": len(hours),
 				"median_hours": round(median(known), 2) if known else None,
 				"p90_hours": round(_percentile(known, 0.9), 2) if known else None,
@@ -110,7 +116,7 @@ def _percentile(values: list, q: float) -> float:
 	return values[low] + (values[high] - values[low]) * (pos - low)
 
 
-def _nodes(cycle: str, company: str, members: list, events: dict, docs: set) -> int:
+def _nodes(cycle: str, company: str, members: list, events: dict, docs: set, node_of) -> int:
 	in_cycle = {"company": company, "to_doctype": ["in", list(members) or [""]]}  # only hand-offs inside this cycle count
 	has_outbound = set(frappe.get_all("Intel Doc Link", filters=in_cycle, pluck="from_doctype"))
 	linked_from = set(frappe.db.get_all("Intel Doc Link", filters=in_cycle, fields=["from_doctype", "from_name"], as_list=True))
@@ -125,7 +131,7 @@ def _nodes(cycle: str, company: str, members: list, events: dict, docs: set) -> 
 			created = _created(ev)
 			if not created:
 				continue
-			g = groups[(pack_in_force(cycle, company, created), _period(created), doctype)]
+			g = groups[(pack_in_force(cycle, company, created), _period(created), node_of((doctype, name)))]
 			g["count"] += 1
 			g["rework"] += "Amended" in ev and 1 or 0
 			submitted = ev.get("Submitted")
@@ -133,10 +139,10 @@ def _nodes(cycle: str, company: str, members: list, events: dict, docs: set) -> 
 				g["waiting"] += 1
 	# the Node Stat field is literally named "doctype", which collides with Document.doctype: insert rows directly
 	now = now_datetime()
-	cols = ["name", "creation", "modified", "modified_by", "owner", "pack", "cycle", "company", "period", "doctype", "count", "waiting", "rework_count"]
+	cols = ["name", "creation", "modified", "modified_by", "owner", "pack", "cycle", "company", "period", "doctype", "subtype", "count", "waiting", "rework_count"]
 	rows = [
-		[frappe.generate_hash(length=10), now, now, "Administrator", "Administrator", pack, cycle, company, period, doctype, g["count"], g["waiting"], g["rework"]]
-		for (pack, period, doctype), g in groups.items()
+		[frappe.generate_hash(length=10), now, now, "Administrator", "Administrator", pack, cycle, company, period, *nodes.split(node), g["count"], g["waiting"], g["rework"]]
+		for (pack, period, node), g in groups.items()
 	]
 	if rows:
 		frappe.db.bulk_insert(NODE, cols, rows)

@@ -8,6 +8,7 @@ import frappe
 from frappe.utils import add_days, getdate
 from pypika.functions import Count
 
+from flowlane.intel import nodes
 from flowlane.intel.api import pack as pack_api
 from flowlane.intel.govern.cases import NEW
 
@@ -92,14 +93,15 @@ TRANSITION = re.compile(r"^(.+?) -> (.+?) \(([^)]+)\)$")
 
 
 def path_deviations(pack, p_from=None, p_to=None) -> list:
-	"""Not-designed transitions of the pack's live Path exceptions grouped by (from, to): `check_paths` is the single judge of 'not designed'."""
+	"""Not-designed transitions of the pack's live Path exceptions grouped by (from node, to node): `check_paths` is the single
+	judge of 'not designed'. `from_doctype` / `to_doctype` hold node ids (the DocType, or DocType·sub-type)."""
 	q, E = _exception_query(pack, "Path", None, False, p_from, p_to)
 	groups: Counter = Counter()
 	for label, n in q.select(E.transition, Count("*")).groupby(E.transition).run():
 		m = TRANSITION.match(label or "")
 		if m:
 			a, b, _ = m.groups()
-			groups[(NEW if a == "(new)" else a, b)] += n
+			groups[(NEW if a == "(new)" else nodes.from_label(a), nodes.from_label(b))] += n
 	return [{"from_doctype": a, "to_doctype": b, "count": n} for (a, b), n in sorted(groups.items())]
 
 
@@ -128,9 +130,10 @@ def _filtered(doctype, filters, months):
 
 
 def _edges(rows) -> list:
+	"""Summed per (from node, to node); sub-type keys appear only on sub-typed ends."""
 	groups = defaultdict(list)
 	for r in rows:
-		groups[(r.from_doctype, r.to_doctype)].append(r)
+		groups[(nodes.node_id(r.from_doctype, r.get("from_subtype")), nodes.node_id(r.to_doctype, r.get("to_subtype")))].append(r)
 	out = []
 	for (a, b), g in groups.items():
 		count = sum(r.count for r in g)
@@ -138,8 +141,7 @@ def _edges(rows) -> list:
 		weight = sum(r.count for r in timed)
 		out.append(
 			{
-				"from_doctype": a,
-				"to_doctype": b,
+				**_ends(a, b),
 				"count": count,
 				"median_hours": round(sum(r.median_hours * r.count for r in timed) / weight, 2) if weight else None,
 				"p90_hours": max((r.p90_hours or 0 for r in timed), default=None),
@@ -148,75 +150,101 @@ def _edges(rows) -> list:
 	return sorted(out, key=lambda e: -e["count"])
 
 
+def _ends(a: str, b: str) -> dict:
+	(from_dt, from_sub), (to_dt, to_sub) = nodes.split(a), nodes.split(b)
+	out = {"from_doctype": from_dt, "to_doctype": to_dt}
+	if from_sub or to_sub:
+		out.update(from_subtype=from_sub, to_subtype=to_sub, **{"from": a, "to": b})
+	return out
+
+
+def edge_node(stat: dict) -> tuple[str, str]:
+	"""(from node, to node) of an edge stat row."""
+	return stat.get("from") or stat["from_doctype"], stat.get("to") or stat["to_doctype"]
+
+
 def _nodes(rows) -> list:
 	groups = defaultdict(lambda: {"count": 0, "waiting": 0, "rework_count": 0})
 	for r in rows:
-		g = groups[r["doctype"]]
+		g = groups[nodes.node_id(r["doctype"], r.get("subtype"))]
 		g["count"] += r.count
 		g["waiting"] += r.waiting
 		g["rework_count"] += r.rework_count
-	return [{"doctype": d, **g} for d, g in sorted(groups.items())]
+	return [_node_stat(node, g) for node, g in sorted(groups.items())]
+
+
+def _node_stat(node: str, g: dict) -> dict:
+	doctype, subtype = nodes.split(node)
+	return {"doctype": doctype, **({"subtype": subtype, "node": node} if subtype else {}), **g}
 
 
 # ----------------------------------------------------------------- graph
 
 
 def governance_graph(snap: dict, edge_stats: list, node_stats: list, path_devs: list | None = None) -> tuple[dict, list]:
-	"""Signed snapshot graph (same shape as get_pack's) + mined stats on designed edges + deviation edges from Path exceptions."""
+	"""Signed snapshot graph (same shape as get_pack's) + mined stats on designed edges + deviation edges from Path exceptions.
+
+	Everything is matched by design node (DocType, or DocType·sub-type): `key_of` maps a graph node id to its design node,
+	`graph_node` the other way (first graph node per design node). A graph node's `doctype` holds its design node.
+	"""
 	graph = pack_api.snapshot_graph(snap)
-	node_doctype = {n["id"]: _doctype_of(n, snap) for n in graph["nodes"]}
-	doctype_node = {}
-	for node_id, doctype in node_doctype.items():
-		if doctype:
-			doctype_node.setdefault(doctype, node_id)
-	if NEW in node_doctype:  # the design's Start step stands for documents created from nothing
-		node_doctype[NEW] = NEW
-		doctype_node[NEW] = NEW
-	stats = {(e["from_doctype"], e["to_doctype"]): e for e in edge_stats}
+	key_of = {n["id"]: _design_node(n, snap) for n in graph["nodes"]}
+	graph_node = {}
+	for node_id, key in key_of.items():
+		if key:
+			graph_node.setdefault(key, node_id)
+	if NEW in key_of:  # the design's Start step stands for documents created from nothing
+		key_of[NEW] = NEW
+		graph_node[NEW] = NEW
+	stats = {edge_node(e): e for e in edge_stats}
 	designed = set()
 	for edge in graph["edges"]:
-		pair = (node_doctype.get(edge["from"]), node_doctype.get(edge["to"]))
+		pair = (key_of.get(edge["from"]), key_of.get(edge["to"]))
 		designed.add(pair)
 		stat = stats.get(pair, {})
 		edge.update(count=stat.get("count", 0), median_hours=stat.get("median_hours"), usage="used" if stat else "unused")
-	deviations = _deviation_edges(graph, path_devs or [], stats, designed, doctype_node, node_doctype)
-	node_by_doctype = {n["doctype"]: n for n in node_stats}
+	deviations = _deviation_edges(graph, path_devs or [], stats, designed, graph_node, key_of)
+	stat_by_node = {n.get("node") or n["doctype"]: n for n in node_stats}
 	for node in graph["nodes"]:
-		node["doctype"] = node_doctype.get(node["id"])
-		node["stat"] = node_by_doctype.get(node["doctype"])
+		node["doctype"] = key_of.get(node["id"])
+		node["stat"] = stat_by_node.get(node["doctype"])
 	return graph, deviations
 
 
-def _doctype_of(node: dict, snap: dict) -> str | None:
+def _design_node(node: dict, snap: dict) -> str | None:
+	"""The design node a graph node stands for (DocType, or DocType·sub-type); None for manual steps."""
 	step = next((s for s in snap["steps"] if s["step_id"] == node["step"]), None)
-	return step["doctype"] if step and step["doctype"] and step["intel_state"] != "Manual" else None
+	if not (step and step["doctype"] and step["intel_state"] != "Manual"):
+		return None
+	return nodes.node_id(step["doctype"], step.get("subtype"))
 
 
-def _deviation_edges(graph, path_devs, stats, designed, doctype_node, node_doctype) -> list:
+def _deviation_edges(graph, path_devs, stats, designed, graph_node, key_of) -> list:
 	out = []
 	for dev in path_devs:
 		pair = (dev["from_doctype"], dev["to_doctype"])
 		if pair in designed or pair[0] == pair[1]:
 			continue
-		for doctype in pair:
-			if doctype not in doctype_node:
-				_add_outside_node(graph, doctype, doctype_node, node_doctype)
+		for key in pair:
+			if key not in graph_node:
+				_add_outside_node(graph, key, graph_node, key_of)
 		median_hours = stats.get(pair, {}).get("median_hours")
-		edge = _deviation_edge(len(graph["edges"]), doctype_node[pair[0]], doctype_node[pair[1]], dev["count"], median_hours)
+		edge = _deviation_edge(len(graph["edges"]), graph_node[pair[0]], graph_node[pair[1]], dev["count"], median_hours)
 		graph["edges"].append(edge)
-		out.append({"from": pair[0], "to": pair[1], "count": dev["count"], "transition": f"{pair[0]} -> {pair[1]}", "median_hours": median_hours})
+		transition = f"{nodes.label(pair[0])} -> {nodes.label(pair[1])}"
+		out.append({"from": pair[0], "to": pair[1], "count": dev["count"], "transition": transition, "median_hours": median_hours})
 	return out
 
 
-def _add_outside_node(graph, doctype, doctype_node, node_doctype) -> None:
-	label = "New" if doctype == NEW else doctype
-	node = pack_api._node({"step_id": doctype, "name": label, "lane": OUTSIDE, "intel_state": "Deviation"}, doctype, 0)
+def _add_outside_node(graph, key, graph_node, key_of) -> None:
+	label = "New" if key == NEW else nodes.label(key)
+	node = pack_api._node({"step_id": key, "name": label, "lane": OUTSIDE, "intel_state": "Deviation"}, key, 0)
 	node["label"] = label
 	graph["nodes"].append(node)
 	if OUTSIDE not in graph["lanes"]:
 		graph["lanes"].append(OUTSIDE)
-	doctype_node[doctype] = node["id"]
-	node_doctype[node["id"]] = doctype
+	graph_node[key] = node["id"]
+	key_of[node["id"]] = key
 
 
 def _deviation_edge(index: int, from_id: str, to_id: str, count: int, median_hours) -> dict:

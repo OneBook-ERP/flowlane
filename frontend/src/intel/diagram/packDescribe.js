@@ -1,3 +1,4 @@
+import { nodeLabel } from './nodeLabel.js'
 // One-line, plain-language description of a snapshot row, for the diff view.
 export const SECTION_LABELS = {
   steps: 'Steps',
@@ -10,7 +11,7 @@ export const SECTION_LABELS = {
 
 export function describeRow(section, row) {
   if (section === 'steps') return `${row.name} (${row.lane})`
-  if (section === 'connections') return `${row.from} → ${row.to}${row.variant ? ` [${row.variant}]` : ''}`
+  if (section === 'connections') return `${nodeLabel(row.from)} → ${nodeLabel(row.to)}${row.variant ? ` [${row.variant}]` : ''}`
   if (section === 'rules') return row.plain_text || row.rule_type || 'rule'
   if (section === 'roles') return `${row.lane}: ${row.action} ${row.doctype_name}`
   if (section === 'gaps') return `${row.title} (${row.gap_type})`

@@ -5,6 +5,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { layoutCycle } from './layoutCycle.js'
 import { edgeStyle } from './edgeStyle.js'
+import { nodeLabel } from './nodeLabel.js'
 
 const props = defineProps({
   graph: { type: Object, required: true },
@@ -85,7 +86,7 @@ const edges = computed(() =>
       to: full.to,
       style,
       partial: source.some((s) => s.partial_allowed),
-      title: `${full.from} → ${full.to}${e.count > 1 ? ` (${e.count} routes)` : ''}${full.gate ? ` · gate: ${full.gate.plain_label}` : ''}`,
+      title: `${nodeLabel(full.from)} → ${nodeLabel(full.to)}${e.count > 1 ? ` (${e.count} routes)` : ''}${full.gate ? ` · gate: ${full.gate.plain_label}` : ''}`,
     }
   }).filter((e) => e.style.visible)
 )

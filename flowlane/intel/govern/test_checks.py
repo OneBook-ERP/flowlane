@@ -4,10 +4,10 @@ from unittest.mock import patch
 import frappe
 from frappe.utils import add_to_date, now_datetime
 
-from flowlane.intel.govern import checks
+from flowlane.intel.govern import cases, checks
 from flowlane.intel.design.testing import TEST_COMPANY
 from flowlane.intel.govern.test_cases import (
-	MR, OTHER, PI, PO, USER, CaseTestCase, approval_rule, conn, snapshot,
+	MR, OTHER, PI, PO, USER, CaseTestCase, SubtypeCaseTestCase, approval_rule, conn, snapshot,
 )
 
 
@@ -195,3 +195,41 @@ class TestChecks(CaseTestCase):
 		self.assertEqual(row.fingerprint, exception_fingerprint(*args, "P2P"))
 		self.assertNotEqual(row.fingerprint, exception_fingerprint(*args, "O2C"))
 		self.assertTrue(chain)
+
+
+class TestSubtypeChecks(SubtypeCaseTestCase):
+	def test_check_paths_by_subtype(self):
+		"""Backflush without transfer (WO -> SE·Manufacture) is a path deviation when only WO -> SE·Transfer is designed."""
+		from flowlane.intel.govern import report
+
+		tn = self.tn
+		designed = self.mfg_chain()
+		backflush = self.mfg_chain(purposes=("Manufacture",))
+		pack = self.make_mfg_pack()
+		cases.build_cases(tn.MFG, company=TEST_COMPANY)
+		checks.run_checks(tn.MFG, company=TEST_COMPANY)
+		self.assertTrue(self.mfg_case(designed).path_ok)
+		case = self.mfg_case(backflush)
+		self.assertFalse(case.path_ok)
+		paths = frappe.get_all("Intel Exception", filters={"case": case.name, "exception_type": "Path"}, fields=["ref_doctype", "ref_name", "transition", "expected"])
+		self.assertEqual(len(paths), 1)
+		self.assertEqual((paths[0].ref_doctype, paths[0].ref_name), (tn.SE, backflush["ses"][0]))
+		self.assertEqual(paths[0].transition, "Work Order -> Stock Entry · Manufacture (Mapper)")
+		self.assertIn("Stock Entry · Material Transfer for Manufacture -> Stock Entry · Manufacture (Mapper)", paths[0].expected)
+		devs = report.path_deviations(pack)
+		self.assertEqual(devs, [{"from_doctype": tn.WO, "to_doctype": tn.SE_MFG, "count": 1}])
+		graph, deviations = report.governance_graph(self.mfg_snapshot(), [], [], devs)
+		self.assertEqual([(d["from"], d["to"]) for d in deviations], [(tn.WO, tn.SE_MFG)])
+		self.assertEqual(sum(1 for n in graph["nodes"] if n["id"] == tn.SE_MFG), 1)  # the designed node, not an outside one
+
+	def test_subtype_step_rule_binds_its_subtype(self):
+		tn = self.tn
+		chain = self.mfg_chain()
+		rule = {"rule_type": "Approval", "machine_checkable": 1, "rule_field": "docstatus", "rule_op": ">=", "rule_value": "0", "approving_lane": "Quality", "plain_text": "QC", "source": "Manual", "step_id": tn.SE_MFG, "approval_state": "Approved"}
+		snap = self.mfg_snapshot()
+		snap["rules"] = [rule]
+		self.make_mfg_pack(snap)
+		cases.build_cases(tn.MFG, company=TEST_COMPANY)
+		checks.run_checks(tn.MFG, company=TEST_COMPANY)
+		refs = frappe.get_all("Intel Exception", filters={"case": self.mfg_case(chain).name, "exception_type": "Approval"}, pluck="ref_name")
+		self.assertEqual(refs, [chain["ses"][1]])  # only the Manufacture entry, not the transfer
