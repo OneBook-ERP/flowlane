@@ -17,7 +17,7 @@ class TestGenerateSmall(IntegrationTestCase):
 		for name, abbr in zip(TEST_COMPANIES, ("TIC", "TIC2"), strict=True):
 			ensure_test_company(name, abbr)
 		frappe.db.set_default(generate.MARKER.format(frappe.scrub(TEST_COMPANIES[0])), "")
-		cls.truth = generate.run(TEST_COMPANIES, months=1, p2p_per_company=N, o2c_per_company=N * 3, seed=7, commit=False, design=False, write_file=False)
+		cls.truth = generate.run(TEST_COMPANIES, months=1, p2p_per_company=N, o2c_per_company=N * 3, seed=7, commit=False, design=False, write_file=False, cycles=("P2P", "O2C"))
 
 	@classmethod
 	def tearDownClass(cls):
@@ -89,3 +89,75 @@ class TestGenerateSmall(IntegrationTestCase):
 		self.assertEqual(frappe.db.count("Purchase Order", {"company": ["in", TEST_COMPANIES], "supplier": ["in", masters.SUPPLIERS]}), 0)
 		self.assertEqual(frappe.db.count("Intel Event", {"company": ["in", TEST_COMPANIES], "user": ["like", f"%@{masters.DOMAIN}"]}), 0)
 		self.assertEqual(frappe.db.count("Sales Order", {"company": ["in", TEST_COMPANIES], "customer": masters.O2C_CUSTOMER}), 0)
+
+
+M, I = 10, 20
+
+
+class TestGenerateMfgInv(IntegrationTestCase):
+	"""MFG and INV on top of an existing P2P/O2C run, on the test companies only (rolled back)."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		for name, abbr in zip(TEST_COMPANIES, ("TIC", "TIC2"), strict=True):
+			ensure_test_company(name, abbr)
+		kw = {"months": 1, "seed": 7, "commit": False, "design": False, "write_file": False, "p2p_per_company": 4, "o2c_per_company": 4}
+		generate.run(TEST_COMPANIES, cycles=("P2P", "O2C"), **kw)
+		cls.before = {c: (frappe.db.count("Purchase Order", {"company": c}), frappe.db.count("Sales Order", {"company": c})) for c in TEST_COMPANIES}
+		cls.truth = generate.run(TEST_COMPANIES, cycles=("MFG", "INV"), mfg_per_company=M, inv_per_company=I, **kw)
+
+	@classmethod
+	def tearDownClass(cls):
+		frappe.set_user("Administrator")
+		frappe.db.rollback()
+		frappe.clear_cache()
+		super().tearDownClass()
+
+	def test_does_not_duplicate_p2p_o2c(self):
+		for c in TEST_COMPANIES:
+			self.assertEqual(self.before[c], (frappe.db.count("Purchase Order", {"company": c}), frappe.db.count("Sales Order", {"company": c})))
+
+	def test_trading_work_orders_follow_the_planted_mix(self):
+		t = self.truth["companies"][TEST_COMPANIES[0]]["mfg"]
+		self.assertEqual(t["chains"], M)
+		self.assertEqual(t["starts"], {"standard": 7, "backflush": 2, "direct": 1})
+		self.assertEqual(frappe.db.count("Work Order", {"company": TEST_COMPANIES[0], "docstatus": 1, "status": "Completed"}), M)
+		self.assertEqual(len(t["role_violation_ses"]), 1)  # scaled from 3 per 80
+		for wo in t["backflush_wos"]:
+			self.assertEqual(frappe.db.get_value("Work Order", wo, "skip_transfer"), 1)
+			self.assertFalse(frappe.db.exists("Stock Entry", {"work_order": wo, "purpose": "Material Transfer for Manufacture"}))
+			self.assertTrue(frappe.db.exists("Stock Entry", {"work_order": wo, "purpose": "Manufacture", "docstatus": 1}))
+		for wo in t["direct_wos"]:
+			self.assertFalse(any(frappe.db.get_value("Work Order", wo, ["production_plan", "sales_order", "material_request"])))
+
+	def test_planted_manufacture_role_violation_is_real(self):
+		t = self.truth["companies"][TEST_COMPANIES[0]]["mfg"]
+		ravi = masters.user_email("Ravi")
+		for se in t["role_violation_ses"]:
+			self.assertEqual(frappe.db.get_value("Stock Entry", se, "purpose"), "Manufacture")
+			ev = frappe.db.get_value("Intel Event", {"ref_name": se, "event": "Submitted"}, ["user", "lane"], as_dict=True)
+			self.assertEqual((ev.user, ev.lane), (ravi, "Purchase"))
+
+	def test_retail_is_all_standard(self):
+		t = self.truth["companies"][TEST_COMPANIES[1]]["mfg"]
+		self.assertEqual(t["starts"], {"standard": M, "backflush": 0, "direct": 0})
+		self.assertEqual(t["role_violation_ses"], [])
+
+	def test_inventory_mix_and_documents(self):
+		for company in TEST_COMPANIES:
+			t = self.truth["companies"][company]["inv"]
+			self.assertEqual(t["kinds"], {"requested": 12, "direct": 5, "issue": 2, "recon": 1})
+			for se in t["requested_transfer_ses"]:
+				self.assertTrue(frappe.db.get_value("Stock Entry Detail", {"parent": se}, "material_request"))
+			for se in t["direct_transfer_ses"]:
+				self.assertFalse(frappe.db.get_value("Stock Entry Detail", {"parent": se}, "material_request"))
+			self.assertEqual(len(t["reconciliations"]), 1)
+			self.assertEqual(t["orphans"], 1)
+			self.assertEqual(t["cases"], 12 + 5 + 2 + len(t["receipts"]) + 1)
+
+	def test_z_reset_removes_demo_documents(self):
+		generate.reset(TEST_COMPANIES, commit=False)
+		self.assertEqual(frappe.db.count("Work Order", {"company": ["in", TEST_COMPANIES]}), 0)
+		self.assertEqual(frappe.db.count("Stock Entry", {"company": ["in", TEST_COMPANIES]}), 0)

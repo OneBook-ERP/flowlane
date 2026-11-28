@@ -73,13 +73,18 @@ def run(
 	commit=True,
 	design=True,
 	write_file=True,
-	cycles=("P2P", "O2C"),
+	cycles=("P2P", "O2C", "MFG", "INV"),
 	o2c_per_company=150,
+	mfg_per_company=80,
+	inv_per_company=120,
 ):
 	"""Generate the demo data (idempotent per company, cycle and seed); returns the ground truth.
 
 	`cycles` selects what to build: `run(cycles=("O2C",))` leaves existing P2P documents, truth and packs untouched.
+	Manufacturing runs before inventory: the inventory truth counts every Material Receipt (incl. the raw-material stock-up).
 	"""
+	from flowlane.intel.demo import generate_mfg as gm
+
 	start = masters.window_start(months)
 	truth = ground_truth.load() if write_file else {}
 	truth.setdefault("companies", {})
@@ -90,7 +95,7 @@ def run(
 		masters.ensure_masters()
 		masters.ensure_po_workflow()
 		_commit(commit)
-		for company, p2p, o2c in zip(companies, (TRADING, RETAIL), (TRADING_O2C, RETAIL_O2C), strict=False):
+		for company, p2p, o2c, mfg in zip(companies, (TRADING, RETAIL), (TRADING_O2C, RETAIL_O2C), (gm.TRADING_MFG, gm.RETAIL_MFG), strict=False):
 			entry = truth["companies"].setdefault(company, {})
 			save = lambda: write_file and ground_truth.save(truth)  # noqa: E731
 			if "P2P" in cycles:
@@ -104,6 +109,18 @@ def run(
 				save()
 				if design:
 					entry["o2c"]["design"] = _design(company, TRADING_O2C_VARIANTS if o2c is TRADING_O2C else RETAIL_O2C_VARIANTS, start, commit, "O2C")
+					save()
+			if "MFG" in cycles:
+				entry["mfg"] = gm.mfg_truth(company, mfg, mfg_per_company, seed, users, start, commit, entry.get("mfg"))
+				save()
+				if design:
+					entry["mfg"]["design"] = _design(company, gm.TRADING_MFG_VARIANTS if mfg is gm.TRADING_MFG else gm.RETAIL_MFG_VARIANTS, start, commit, "MFG")
+					save()
+			if "INV" in cycles:
+				entry["inv"] = gm.inv_truth(company, gm.INV_PROFILE, inv_per_company, seed, users, start, commit, entry.get("inv"))
+				save()
+				if design:
+					entry["inv"]["design"] = _design(company, gm.TRADING_INV_VARIANTS if mfg is gm.TRADING_MFG else gm.RETAIL_INV_VARIANTS, start, commit, "INV")
 					save()
 	return truth
 
@@ -578,8 +595,8 @@ def reset(companies=("Demo Trading Co", "Demo Retail Co"), commit=True) -> dict:
 	removed = {}
 	with _capture_off():
 		for company in companies:
-			removed[company] = {**_reset_o2c(company), **_reset_company(company)}
-			for marker in (MARKER, O2C_MARKER):
+			removed[company] = {**_reset_inventory(company), **_reset_o2c(company), **_reset_company(company)}
+			for marker in (MARKER, O2C_MARKER, "flowlane_intel_demo_mfg_{}", "flowlane_intel_demo_inv_{}"):
 				frappe.db.set_default(marker.format(frappe.scrub(company)), "")
 				frappe.db.sql("delete from `tabDefaultValue` where defkey=%s and defvalue=''", marker.format(frappe.scrub(company)))
 			_commit(commit)
@@ -617,6 +634,18 @@ def _remove(doctype: str, names: list[str]) -> None:
 			doc.cancel()
 	for name in names:
 		frappe.delete_doc(doctype, name, force=True, ignore_permissions=True)
+
+
+def _reset_inventory(company: str) -> dict:
+	"""Manufacturing and inventory documents first: stock entries before the work orders and requests they came from."""
+	from flowlane.intel.demo import generate_mfg as gm
+
+	counts = {}
+	for doctype in ("Stock Reconciliation", "Stock Entry", "Work Order", "Production Plan", "Material Request"):
+		names = gm.demo_docs(company, doctype)
+		_remove(doctype, names)
+		counts[f"MFG/INV {doctype}"] = len(names)
+	return counts
 
 
 def _reset_o2c(company: str) -> dict:

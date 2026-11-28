@@ -26,6 +26,8 @@ USERS = {
 	# O2C: Sana does the normal sales work (Sales lane). Neha stays unmapped (ruling R24), so O2C role exceptions are
 	# Ravi's planted Sales Orders plus the P2P-sourced Sales Orders Neha made for purchasing (see ground_truth).
 	"Sana": (("Sales User",), "Sales"),
+	# Manufacturing: Mohan plans and runs the work orders (Manufacturing lane).
+	"Mohan": (("Manufacturing User", "Manufacturing Manager"), "Manufacturing"),
 }
 
 
