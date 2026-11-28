@@ -3,9 +3,10 @@ import json
 import frappe
 from frappe.utils import add_to_date, now_datetime
 
+from flowlane.intel.demo import chains
 from flowlane.intel.design.testing import TEST_COMPANY
-from flowlane.intel.govern import job
-from flowlane.intel.govern.test_cases import PO, CaseTestCase
+from flowlane.intel.govern import cases, checks, job
+from flowlane.intel.govern.test_cases import PE, PI, PO, CaseTestCase
 
 
 class TestJob(CaseTestCase):
@@ -30,6 +31,33 @@ class TestJob(CaseTestCase):
 		self.assertFalse(summary["full"])
 		self.assertTrue(summary["since"])
 		self.assertEqual(frappe.db.count("Intel Case", {"company": TEST_COMPANY}), cases)
+
+	def test_incremental_run_folds_a_downstream_only_change_into_its_case(self):
+		chain = self.chain(stages=("mr", "po", "pr", "pi"))
+		self.make_pack()
+		job.run_mining(full=True)
+		case = self.case_of(chain)
+		self.assertNotIn("Payment Entry", case.path_signature)
+		modified = case.modified
+		pe = chains.make_payment(PI, chain["pi"], now_datetime())
+		self.event(PE, pe, "Created", "intel-case-test@example.com", "Stock")  # Stock may not create payments
+		summary = job.run_mining()["cycles"]["P2P"]
+		self.assertEqual(summary["cases"]["cases"], 1)  # only the case of the changed chain
+		self.assertEqual(summary["checks"]["cases"], 1)
+		case = self.case_of(chain)
+		self.assertIn("Purchase Invoice > Payment Entry", case.path_signature)
+		self.assertTrue([e for e in self.exceptions("Role") if e.ref_name == pe])
+		self.assertGreater(case.modified, modified)
+		again = job.run_mining()["cycles"]["P2P"]
+		self.assertEqual(again["checks"]["cases"], 1 if again["cases"]["cases"] else 0)  # a check never counts as a rebuild
+
+	def test_check_verdicts_do_not_touch_modified(self):
+		chain = self.chain(stages=("mr", "po"))
+		self.make_pack()
+		cases.build_cases("P2P", company=TEST_COMPANY)
+		before = self.case_of(chain).modified
+		checks.run_checks("P2P", company=TEST_COMPANY)
+		self.assertEqual(self.case_of(chain).modified, before)
 
 	def test_scheduled_mine_respects_schedule(self):
 		calls = []

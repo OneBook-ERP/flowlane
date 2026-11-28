@@ -49,9 +49,11 @@ def run_mining(full: bool = False) -> dict:
 	summary["links"] = mine_links(since)
 	summary["cycles"] = {}
 	for cycle in frappe.get_all("Intel Cycle", pluck="name"):
+		built = build_cases(cycle, since)
+		touched = built.pop("touched")
 		summary["cycles"][cycle] = {
-			"cases": build_cases(cycle, since),
-			"checks": run_checks(cycle, since),
+			"cases": built,
+			"checks": run_checks(cycle, since, cases=touched if since else None),
 			"stats": compute_stats(cycle),
 		}
 	summary["duration_seconds"] = round(time.monotonic() - t0, 2)

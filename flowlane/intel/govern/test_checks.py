@@ -182,3 +182,16 @@ class TestChecks(CaseTestCase):
 		self.build()
 		self.build()
 		self.assertEqual(len(self.exceptions("Role")), 1)
+
+	def test_fingerprint_includes_the_cycle(self):
+		from flowlane.flowlane_intel.doctype.intel_exception.intel_exception import exception_fingerprint
+
+		chain = self.chain(stages=("mr", "po", "pi"))
+		self.make_pack()
+		self.build()
+		row = frappe.get_doc("Intel Exception", self.exceptions("Path")[0].name)
+		self.assertEqual(row.cycle, "P2P")
+		args = (row.exception_type, row.ref_doctype, row.ref_name, row.transition)
+		self.assertEqual(row.fingerprint, exception_fingerprint(*args, "P2P"))
+		self.assertNotEqual(row.fingerprint, exception_fingerprint(*args, "O2C"))
+		self.assertTrue(chain)

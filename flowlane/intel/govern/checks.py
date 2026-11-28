@@ -19,7 +19,7 @@ import frappe
 import frappe.utils
 
 from flowlane.intel.govern.cases import CASE, NEW, Graph, case_ctx
-from flowlane.intel.govern.keys import fingerprint
+from flowlane.flowlane_intel.doctype.intel_exception.intel_exception import exception_fingerprint
 from flowlane.intel.graph import site_config
 
 EXCEPTION = "Intel Exception"
@@ -30,12 +30,15 @@ OPS = {">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le,
 START_IDS = ("START", NEW)
 
 
-def run_checks(cycle: str, since: str | None = None, company: str | None = None) -> dict:
+def run_checks(cycle: str, since: str | None = None, company: str | None = None, cases: list | None = None) -> dict:
+	"""Check the measured cases of the cycle: those named in `cases`, else those (re)built on/after `since` (verdicts never touch `modified`), else all."""
 	graph = Graph(cycle)
 	filters = {"cycle": cycle, "status": "Measured"}
 	if company:
 		filters["company"] = company
-	if since:
+	if cases is not None:
+		filters["name"] = ["in", cases or [""]]
+	elif since:
 		filters["modified"] = [">=", since]
 	stats = {"cases": 0, "conforming": 0, "exceptions_new": 0, "exceptions_existing": 0, "stale": 0, "by_type": {}}
 	snapshots: dict = {}
@@ -71,13 +74,17 @@ def _check_case(case, ctx, snapshot: dict, stats: dict, produced: set) -> None:
 		produced.add(fp)
 		stats["exceptions_new" if created else "exceptions_existing"] += 1
 		stats["by_type"][exc["exception_type"]] = stats["by_type"].get(exc["exception_type"], 0) + 1
-	case.path_ok, case.roles_ok, case.approvals_ok = (int(not paths), int(not roles), int(not approvals))
-	case.conforms = int(not found)
-	case.deviations = json.dumps([{k: e[k] for k in ("exception_type", "ref_doctype", "ref_name", "actual")} for e in found])
-	case.notes = "\n".join(dict.fromkeys(approval_notes(snapshot) + ctx.notes)) or None
-	case.save(ignore_permissions=True)
+	verdict = {
+		"path_ok": int(not paths),
+		"roles_ok": int(not roles),
+		"approvals_ok": int(not approvals),
+		"conforms": int(not found),
+		"deviations": json.dumps([{k: e[k] for k in ("exception_type", "ref_doctype", "ref_name", "actual")} for e in found]),
+		"notes": "\n".join(dict.fromkeys(approval_notes(snapshot) + ctx.notes)) or None,
+	}
+	frappe.db.set_value(CASE, case.name, verdict, update_modified=False)  # `modified` marks "rebuilt", so the next run does not recheck this case
 	stats["cases"] += 1
-	stats["conforming"] += case.conforms
+	stats["conforming"] += verdict["conforms"]
 
 
 def _mark_stale(case_names: list, produced: set) -> int:
@@ -307,9 +314,9 @@ def _exc(case, kind: str, ref_doctype: str, ref_name: str, transition: str, expe
 
 def _upsert_exception(case, exc: dict) -> tuple[str, bool]:
 	"""Insert, or refresh the descriptive fields of, the exception with this fingerprint. Returns (fingerprint, inserted)."""
-	fp = fingerprint(exc["exception_type"], exc["ref_doctype"], exc["ref_name"], exc["transition"] or exc["expected"])  # as the doctype's validate()
+	fp = exception_fingerprint(exc["exception_type"], exc["ref_doctype"], exc["ref_name"], exc["transition"] or exc["expected"], case.cycle)  # as the doctype's validate()
 	fields = {k: exc[k] for k in ("transition", "expected", "actual", "user", "lane", "ts")}
-	fields.update(case=case.name, pack=case.pack, company=case.company, stale=0)  # the row follows the latest case that saw it
+	fields.update(case=case.name, cycle=case.cycle, pack=case.pack, company=case.company, stale=0)  # the row follows the latest case that saw it
 	name = frappe.db.get_value(EXCEPTION, {"fingerprint": fp})
 	if name:
 		frappe.db.set_value(EXCEPTION, name, fields, update_modified=False)  # never status/justification/reviewed_*

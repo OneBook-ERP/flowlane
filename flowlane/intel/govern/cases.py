@@ -110,6 +110,43 @@ class Graph:
 					queue.append(nxt)
 		return False
 
+	def anchors_of(self, start: tuple) -> set:
+		"""Anchor-type documents connected to `start` without passing through another anchor: a superset of the cases that contain it."""
+		found, seen, queue = set(), {start}, [start]
+		while queue:
+			node = queue.pop()
+			if node[0] == self.anchor_doctype:
+				found.add(node)
+				if node != start:
+					continue
+			for nxt in self.adj.get(node, ()):
+				if nxt not in seen:
+					seen.add(nxt)
+					queue.append(nxt)
+		return found
+
+	def changed_docs(self, since: str, company: str | None = None) -> set:
+		"""Member documents modified on/after `since`, plus the ends of new Doc Links and the subjects of new Events."""
+		changed: set = set()
+		for doctype in self.members:
+			meta = frappe.get_meta(doctype)
+			filters = {"modified": [">=", since]}
+			if company and meta.has_field("company"):
+				filters["company"] = company
+			changed.update((doctype, n) for n in frappe.get_all(doctype, filters=filters, pluck="name", limit_page_length=0))
+		members = list(self.members)
+		links = frappe.get_all(
+			"Intel Doc Link",
+			filters={"creation": [">=", since], "from_doctype": ["in", members], "to_doctype": ["in", members]},
+			fields=["from_doctype", "from_name", "to_doctype", "to_name"],
+			limit_page_length=0,
+		)
+		for r in links:
+			changed.update(((r.from_doctype, r.from_name), (r.to_doctype, r.to_name)))
+		events = frappe.get_all("Intel Event", filters={"creation": [">=", since], "ref_doctype": ["in", members]}, fields=["ref_doctype", "ref_name"], limit_page_length=0)
+		changed.update((e.ref_doctype, e.ref_name) for e in events)
+		return changed
+
 	def used(self, docs: list) -> list:
 		inside = set(docs)
 		used = [(a[0], b[0], kind, a[1], b[1]) for a in docs for (b, kind) in self.out.get(a, ()) if b in inside]
@@ -118,29 +155,44 @@ class Graph:
 
 
 def build_cases(cycle: str, since: str | None = None, company: str | None = None) -> dict:
-	"""Upsert an Intel Case per anchor (and per orphan member document). `since` limits to anchors modified on/after it; `company` restricts to one company."""
+	"""Upsert an Intel Case per anchor (and per orphan member document).
+
+	With `since`, only the cases that contain a document modified on/after it, or a Doc Link / Event created on/after it, are
+	rebuilt (a downstream-only change reaches its anchor through the links). `company` restricts to one company.
+	`touched` in the result lists the names of the cases written.
+	"""
 	graph = Graph(cycle)
-	stats = {"cases": 0, "created": 0, "updated": 0, "measured": 0, "unmeasured": 0, "orphans": 0}
+	stats = {"cases": 0, "created": 0, "updated": 0, "measured": 0, "unmeasured": 0, "orphans": 0, "touched": []}
 	covered: set = set()
-	for ctx in _anchor_cases(graph, since, covered, company):
+	changed = graph.changed_docs(since, company) if since else None
+	for ctx in _anchor_cases(graph, changed, covered, company):
 		_upsert(cycle, ctx, stats)
-	for ctx in _orphan_cases(graph, since, covered, company):
+	for ctx in _orphan_cases(cycle, graph, changed, covered, company):
 		stats["orphans"] += 1
 		_upsert(cycle, ctx, stats)
 	return stats
 
 
-def _doc_rows(doctype: str, since: str | None, company: str | None = None) -> list:
+def _doc_info(doctype: str, name: str):
 	meta = frappe.get_meta(doctype)
 	fields = ["name", "creation"] + (["company"] if meta.has_field("company") else [])
-	filters = {"modified": [">=", since]} if since else {}
-	if company and meta.has_field("company"):
-		filters["company"] = company
+	return frappe.db.get_value(doctype, name, fields, as_dict=True)
+
+
+def _doc_rows(doctype: str, company: str | None = None) -> list:
+	meta = frappe.get_meta(doctype)
+	fields = ["name", "creation"] + (["company"] if meta.has_field("company") else [])
+	filters = {"company": company} if company and meta.has_field("company") else {}
 	return frappe.get_all(doctype, filters=filters, fields=fields, order_by="creation asc", limit_page_length=0)
 
 
-def _anchor_cases(graph: Graph, since, covered: set, company=None):
-	for row in _doc_rows(graph.anchor_doctype, since, company):
+def _anchor_cases(graph: Graph, changed, covered: set, company=None):
+	if changed is None:
+		rows = _doc_rows(graph.anchor_doctype, company)
+	else:
+		names = {a[1] for doc in changed for a in graph.anchors_of(doc)}
+		rows = [r for r in (_doc_info(graph.anchor_doctype, n) for n in sorted(names)) if r and (not company or r.get("company") in (None, company))]
+	for row in rows:
 		start = (graph.anchor_doctype, row.name)
 		docs = graph.component(start)
 		covered.update(docs)
@@ -149,18 +201,31 @@ def _anchor_cases(graph: Graph, since, covered: set, company=None):
 		yield ctx
 
 
-def _orphan_cases(graph: Graph, since, covered: set, company=None):
-	for doctype in sorted(graph.members - {graph.anchor_doctype}):
-		for row in _doc_rows(doctype, since, company):
-			start = (doctype, row.name)
-			if start in covered or graph.touches_anchor(start):  # (with `since`, anchors outside the window are not covered)
-				continue
-			docs = graph.component(start)
-			covered.update(docs)
-			company = row.get("company")
-			ctx = CaseCtx(None, company, doctype, row.name, docs, graph.used(docs))
-			ctx.anchored = row.creation
-			yield ctx
+def _orphan_cases(cycle: str, graph: Graph, changed, covered: set, company=None):
+	if changed is None:
+		starts = [(d, r) for d in sorted(graph.members - {graph.anchor_doctype}) for r in _doc_rows(d, company)]
+	else:
+		starts = [(d, _doc_info(d, n)) for d, n in sorted(changed) if d != graph.anchor_doctype]
+		starts = [(d, r) for d, r in starts if r and (not company or r.get("company") in (None, company))]
+	for doctype, row in starts:
+		start = (doctype, row.name)
+		if start in covered or graph.touches_anchor(start):  # (anchors outside the window are not covered)
+			continue
+		docs = graph.component(start)
+		covered.update(docs)
+		if changed is not None:
+			doctype, row = _orphan_key(cycle, doctype, row, docs)
+		ctx = CaseCtx(None, row.get("company"), doctype, row.name, docs, graph.used(docs))
+		ctx.anchored = row.creation
+		yield ctx
+
+
+def _orphan_key(cycle: str, doctype: str, row, docs: list):
+	"""An incremental run may meet an existing orphan case through a different document than the one that keyed it: reuse its key."""
+	for d, n in docs:
+		if frappe.db.exists(CASE, {"fingerprint": fingerprint(cycle, d, n)}):
+			return d, _doc_info(d, n)
+	return doctype, row
 
 
 def pack_in_force(cycle: str, company: str | None, at) -> str | None:
@@ -198,9 +263,10 @@ def _upsert(cycle: str, ctx: CaseCtx, stats: dict) -> None:
 		if not pack:  # unmeasured: no verdicts, no stale flags
 			doc.update({"path_ok": 0, "roles_ok": 0, "approvals_ok": 0, "conforms": 0, "deviations": None})
 		doc.save(ignore_permissions=True)
+		stats["touched"].append(doc.name)
 		stats["updated"] += 1
 	else:
-		frappe.get_doc(
+		doc = frappe.get_doc(
 			{
 				"doctype": CASE,
 				"cycle": cycle,
@@ -210,6 +276,7 @@ def _upsert(cycle: str, ctx: CaseCtx, stats: dict) -> None:
 				**values,
 			}
 		).insert(ignore_permissions=True)
+		stats["touched"].append(doc.name)
 		stats["created"] += 1
 	stats["cases"] += 1
 	stats["measured" if pack else "unmeasured"] += 1
