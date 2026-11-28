@@ -6,7 +6,7 @@
  "engine": "InnoDB",
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-27 00:00:00.000000",
+ "modified": "2026-11-28 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "owner": "Administrator",
@@ -19,6 +19,8 @@
   "sequence",
   "from_doctype",
   "to_doctype",
+  "from_subtype",
+  "to_subtype",
   "kind",
   "method",
   "transition"
@@ -44,6 +46,16 @@
    "label": "To DocType",
    "in_list_view": 1,
    "reqd": 1
+  },
+  {
+   "fieldname": "from_subtype",
+   "fieldtype": "Data",
+   "label": "From Sub-type"
+  },
+  {
+   "fieldname": "to_subtype",
+   "fieldtype": "Data",
+   "label": "To Sub-type"
   },
   {
    "fieldname": "kind",

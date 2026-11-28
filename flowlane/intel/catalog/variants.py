@@ -4,12 +4,16 @@
 
 import frappe
 
+from flowlane.intel import nodes
+
 
 def resolve_variant_steps(variant_name: str, cycle: str | None = None) -> list[dict]:
 	"""Each step plus `available`: an active transition with the same from/to/kind exists.
 
 	Matching is by from/to/kind for every kind (method-agnostic), which is robust to
-	several mapper methods or link specs producing the same edge.
+	several mapper methods or link specs producing the same edge. Transitions are doctype-level, so
+	`from_subtype` / `to_subtype` never change which transition resolves; they ride along on the step
+	(with `from_node` / `to_node` ids), and a sub-type the cycle does not list makes the step unavailable.
 	"""
 	filters = {"variant_name": variant_name}
 	if cycle:
@@ -17,8 +21,10 @@ def resolve_variant_steps(variant_name: str, cycle: str | None = None) -> list[d
 	variant = frappe.get_all("Intel Variant", filters=filters, pluck="name", limit=1)
 	if not variant:
 		frappe.throw(f"Intel Variant {variant_name} not found")
-	steps = frappe.get_doc("Intel Variant", variant[0]).steps
-	return [_resolve(step) for step in sorted(steps, key=lambda s: s.sequence)]
+	doc = frappe.get_doc("Intel Variant", variant[0])
+	steps = sorted(doc.steps, key=lambda s: s.sequence)
+	listed = _listed_nodes(doc.cycle, steps)
+	return [_resolve(step, listed) for step in steps]
 
 
 def variant_available(variant_name: str, cycle: str | None = None) -> bool:
@@ -54,13 +60,28 @@ def find_transition(
 	return (rows[0].name, bool(rows[0].active)) if rows else (None, False)
 
 
-def _resolve(step) -> dict:
+def _listed_nodes(cycle: str, steps: list) -> set | None:
+	"""Node ids the cycle lists, loaded only when some step names a sub-type."""
+	if not any(step.get("from_subtype") or step.get("to_subtype") for step in steps):
+		return None
+	return {entry["id"] for entry in nodes.member_nodes(cycle)} | {nodes.NEW}
+
+
+def _resolve(step, listed: set | None) -> dict:
 	name, active = find_transition(step.from_doctype, step.to_doctype, step.kind, step.get("method"))
+	from_subtype, to_subtype = step.get("from_subtype") or None, step.get("to_subtype") or None
+	from_node = nodes.node_id(step.from_doctype, from_subtype)
+	to_node = nodes.node_id(step.to_doctype, to_subtype)
+	listed_ok = listed is None or ((not from_subtype or from_node in listed) and (not to_subtype or to_node in listed))
 	return {
 		"sequence": step.sequence,
 		"from_doctype": step.from_doctype,
 		"to_doctype": step.to_doctype,
+		"from_subtype": from_subtype,
+		"to_subtype": to_subtype,
+		"from_node": from_node,
+		"to_node": to_node,
 		"kind": step.kind,
 		"transition": name,
-		"available": active,
+		"available": active and listed_ok,
 	}

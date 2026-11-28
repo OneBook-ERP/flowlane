@@ -2,6 +2,7 @@
 
 import frappe
 
+from flowlane.intel import nodes as cycle_nodes
 from flowlane.intel.catalog.variants import resolve_variant_steps
 from flowlane.intel.graph import site_config
 
@@ -21,12 +22,15 @@ EDGE_FIELDS = [
 
 
 def build_cycle_graph(cycle: str) -> dict:
+	"""Nodes are cycle node ids (DocType, or DocType·sub-type); edge rule in flowlane.intel.nodes."""
 	members, notes = _members(cycle)
 	nodes = [_node(m) for m in members] + [_start_node()]
-	node_ids = {n["id"] for n in nodes}
+	node_ids = [n["id"] for n in nodes]
 	gates = site_config.gate_states(cycle)
-	edges, stubs, related = _edges(node_ids, gates)
-	variants = _variants(cycle, edges)
+	variant_steps = _variant_steps(cycle)
+	grouped = cycle_nodes.nodes_by_doctype(node_ids)
+	edges, stubs, related = _edges(grouped, gates, _named_pairs(variant_steps, grouped))
+	variants = [_variant(row, steps, edges, grouped) for row, steps in variant_steps]
 	_tag_edges(edges, variants)
 	return {
 		"cycle": cycle,
@@ -41,28 +45,20 @@ def build_cycle_graph(cycle: str) -> dict:
 
 
 def _members(cycle: str) -> tuple[list, list]:
-	rows = frappe.get_all(
-		"Intel Cycle Member",
-		filters={"parent": cycle},
-		fields=["member_doctype", "default_lane_hint"],
-		order_by="idx asc",
-	)
-	present = [r for r in rows if frappe.db.exists("DocType", r.member_doctype)]
-	notes = [
-		f"{r.member_doctype} is not a DocType on this site; left out of the map"
-		for r in rows
-		if r not in present
-	]
-	return present, notes
+	entries = cycle_nodes.member_nodes(cycle)
+	doctypes = list(dict.fromkeys(e["doctype"] for e in entries))
+	missing = [d for d in doctypes if not frappe.db.exists("DocType", d)]
+	notes = [f"{d} is not a DocType on this site; left out of the map" for d in missing]
+	return [e for e in entries if e["doctype"] not in missing], notes
 
 
-def _node(member) -> dict:
-	doctype = member.member_doctype
-	lane = site_config.lane_for(doctype, member.default_lane_hint)
+def _node(member: dict) -> dict:
+	doctype = member["doctype"]
+	lane = site_config.lane_for(doctype, member["lane_hint"])
 	workflows = site_config.workflows_for(doctype)
-	return {
-		"id": doctype,
-		"label": doctype,
+	node = {
+		"id": member["id"],
+		"label": cycle_nodes.label(member["id"]),
 		"lane": lane["lane"],
 		"lane_source": lane["source"],
 		"roles": lane["roles"],
@@ -70,6 +66,9 @@ def _node(member) -> dict:
 		"workflow": workflows[0] if workflows else None,
 		"missing": False,
 	}
+	if member["subtype"]:
+		node["subtype"] = member["subtype"]
+	return node
 
 
 def _start_node() -> dict:
@@ -93,30 +92,39 @@ def _lanes(nodes: list) -> list[str]:
 	return lanes
 
 
-def _edges(node_ids: set, gates: list) -> tuple[list, list, list]:
+def _edges(grouped: dict, gates: list, named: dict) -> tuple[list, list, list]:
 	rows = frappe.get_all("Intel Transition", filters={"active": 1}, fields=EDGE_FIELDS, order_by="name asc")
 	edges, stubs, related, seen = [], [], [], set()
 	for row in rows:
-		if row.from_doctype not in node_ids:
+		from_nodes = grouped.get(row.from_doctype)
+		if not from_nodes:
 			continue
+		to_nodes = grouped.get(row.to_doctype)
 		if row.kind == "Dashboard":
-			if row.to_doctype in node_ids:
-				related.append({"from": row.from_doctype, "to": row.to_doctype, "kind": row.kind})
-		elif row.to_doctype in node_ids:
-			edges.append(_edge(row, gates))
-		elif (row.from_doctype, row.to_doctype) not in seen:
-			seen.add((row.from_doctype, row.to_doctype))
-			stubs.append({"from": row.from_doctype, "to": row.to_doctype})
+			for from_node, to_node in _pairs(from_nodes, to_nodes or [], row, named):
+				related.append({"from": from_node, "to": to_node, "kind": row.kind})
+		elif to_nodes:
+			edges.extend(_edge(row, gates, *pair) for pair in _pairs(from_nodes, to_nodes, row, named))
+		else:
+			for from_node in from_nodes:
+				if (from_node, row.to_doctype) not in seen:
+					seen.add((from_node, row.to_doctype))
+					stubs.append({"from": from_node, "to": row.to_doctype})
 	return edges, stubs, related
 
 
-def _edge(row, gates: list) -> dict:
+def _pairs(from_nodes: list, to_nodes: list, row, named: dict) -> list:
+	key = (row.from_doctype, row.to_doctype, row.kind)
+	return cycle_nodes.edge_pairs(from_nodes, to_nodes, row.kind, named.get(key, set()))
+
+
+def _edge(row, gates: list, from_node: str, to_node: str) -> dict:
 	gate = next((g for g in gates if g["from"] == row.from_doctype and g["to"] == row.to_doctype), None)
 	is_self = row.from_doctype == row.to_doctype
-	return {
-		"id": row.name,
-		"from": row.from_doctype,
-		"to": row.to_doctype,
+	edge = {
+		"id": cycle_nodes.edge_id(row.name, from_node, to_node, row.from_doctype, row.to_doctype),
+		"from": from_node,
+		"to": to_node,
 		"kind": row.kind,
 		"variants": [],
 		"in_variant": False,
@@ -124,10 +132,13 @@ def _edge(row, gates: list) -> dict:
 		"partial_allowed": bool(row.partial_allowed),
 		"gate": gate,
 		"blocked": bool(gate) and gate["open"] is False,
-		"loop": LOOPS.get(row.kind) if is_self else None,
+		"loop": LOOPS.get(row.kind) if is_self and from_node == to_node else None,
 		"method": row.method,
 		"source": _source(row),
 	}
+	if edge["id"] != row.name:
+		edge["transition"] = row.name
+	return edge
 
 
 def _source(row) -> str:
@@ -137,35 +148,40 @@ def _source(row) -> str:
 	return "manual" if method.startswith("manual") else method
 
 
-def _variants(cycle: str, edges: list) -> list[dict]:
+def _variant_steps(cycle: str) -> list[tuple]:
 	rows = frappe.get_all(
 		"Intel Variant",
 		filters={"cycle": cycle},
 		fields=["variant_name", "is_default"],
 		order_by="creation asc, name asc",
 	)
-	return [_variant(row, cycle, edges) for row in rows]
+	return [(row, resolve_variant_steps(row.variant_name, cycle)) for row in rows]
 
 
-def _variant(row, cycle: str, edges: list) -> dict:
+def _named_pairs(variant_steps: list, grouped: dict) -> dict:
+	"""(from_doctype, to_doctype, kind) -> node pairs the cycle's variant steps name."""
+	named: dict = {}
+	for _row, steps in variant_steps:
+		for step in steps:
+			pairs = named.setdefault((step["from_doctype"], step["to_doctype"], step["kind"]), set())
+			pairs.update(_step_pairs(step, grouped))
+	return named
+
+
+def _step_pairs(step: dict, grouped: dict) -> set:
+	from_nodes = cycle_nodes.step_nodes(step["from_doctype"], step["from_subtype"], grouped)
+	to_nodes = cycle_nodes.step_nodes(step["to_doctype"], step["to_subtype"], grouped)
+	return {(f, t) for f in from_nodes for t in to_nodes}
+
+
+def _variant(row, steps: list, edges: list, grouped: dict) -> dict:
 	edge_ids = []
-	steps = resolve_variant_steps(row.variant_name, cycle)
-	by_id = {edge["id"]: edge for edge in edges}
 	for step in steps:
-		pinned = by_id.get(step["transition"])
-		if pinned and (pinned["from"], pinned["to"], pinned["kind"]) == (
-			step["from_doctype"],
-			step["to_doctype"],
-			step["kind"],
-		):
-			matches = [pinned]  # the variant pins one transition (see method hint)
-		else:
-			matches = [
-				e
-				for e in edges
-				if (e["from"], e["to"], e["kind"]) == (step["from_doctype"], step["to_doctype"], step["kind"])
-			]
-		for edge in matches:
+		pairs = _step_pairs(step, grouped)
+		candidates = [e for e in edges if e["kind"] == step["kind"] and (e["from"], e["to"]) in pairs]
+		# the variant pins one transition (see method hint) when it is among the candidates
+		pinned = [e for e in candidates if e.get("transition", e["id"]) == step["transition"]]
+		for edge in pinned or candidates:
 			if edge["id"] not in edge_ids:
 				edge_ids.append(edge["id"])
 	return {

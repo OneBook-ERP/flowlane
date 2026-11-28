@@ -3,6 +3,9 @@ from frappe.tests import IntegrationTestCase
 
 from flowlane.intel.catalog.seed import ensure_catalog
 from flowlane.intel.graph.cycle_graph import build_cycle_graph
+from flowlane.intel.test_nodes import make_subtyped_cycle
+
+MT = "Material Transfer"
 
 
 class TestCycleGraph(IntegrationTestCase):
@@ -72,3 +75,42 @@ class TestCycleGraph(IntegrationTestCase):
 		self.assertTrue(graph["related"])
 		self.assertTrue(all(r["kind"] == "Dashboard" for r in graph["related"]))
 		self.assertTrue(all(e["source"] for e in graph["edges"]))
+
+	def test_p2p_graph_unchanged(self):
+		"""No discriminator: node id == doctype, edge id == transition name, no sub-type keys anywhere."""
+		for cycle in ("P2P", "O2C"):
+			graph = build_cycle_graph(cycle)
+			members = frappe.get_all("Intel Cycle Member", filters={"parent": cycle}, pluck="member_doctype", order_by="idx asc")
+			self.assertEqual([n["id"] for n in graph["nodes"]], [*members, "__new__"])
+			self.assertTrue(all(n["label"] == n["id"] or n["id"] == "__new__" for n in graph["nodes"]))
+			self.assertTrue(all("subtype" not in n for n in graph["nodes"]))
+			for edge in graph["edges"]:
+				self.assertNotIn("transition", edge)
+				row = frappe.db.get_value("Intel Transition", edge["id"], ["from_doctype", "to_doctype", "kind"])
+				self.assertEqual(tuple(row), (edge["from"], edge["to"], edge["kind"]))
+
+	def test_subtype_graph_pairs_edges_by_variant(self):
+		cycle = make_subtyped_cycle()
+		graph = build_cycle_graph(cycle)
+		se_mt, se_mi = "Stock Entry·" + MT, "Stock Entry·Material Issue"
+		mr_mt, mr_mi = "Material Request·" + MT, "Material Request·Material Issue"
+		by_id = {n["id"]: n for n in graph["nodes"]}
+		self.assertEqual(by_id[se_mt]["label"], "Stock Entry · Material Transfer")
+		self.assertEqual(by_id[se_mt]["subtype"], MT)
+		self.assertEqual(by_id[se_mi]["lane"], "Manufacturing")
+		self.assertNotIn("Stock Entry", by_id)
+		mr_se = [e for e in graph["edges"] if e["kind"] == "Mapper" and e["from"].startswith("Material Request") and e["to"].startswith("Stock Entry")]
+		# variant names one pairing -> only that pair, never the cross product
+		self.assertEqual({(e["from"], e["to"]) for e in mr_se}, {(mr_mt, se_mt)})
+		pinned = [e for e in mr_se if e["in_variant"]]
+		self.assertEqual(len(pinned), 1)
+		self.assertEqual(pinned[0]["variants"], ["Requested transfer"])
+		self.assertTrue(all(e["id"] != e["transition"] for e in mr_se))
+		self.assertEqual(graph["variants"][0]["edge_ids"], [pinned[0]["id"]])
+		self.assertTrue(graph["variants"][0]["available"])
+		# no variant names SE -> SE (make_stock_in_entry): explore every pair, outside any variant
+		se_se = [e for e in graph["edges"] if (e["method"] or "").endswith("make_stock_in_entry")]
+		self.assertEqual({(e["from"], e["to"]) for e in se_se}, {(a, b) for a in (se_mt, se_mi) for b in (se_mt, se_mi)})
+		self.assertTrue(all(not e["in_variant"] for e in se_se))
+		self.assertEqual(len({e["id"] for e in graph["edges"]}), len(graph["edges"]))
+		self.assertNotIn(mr_mi, {e["from"] for e in mr_se})

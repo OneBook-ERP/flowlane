@@ -2,9 +2,9 @@
 
 A case is the set of cycle-member documents reachable from its anchor over Intel Doc Links (both directions). See Graph.component for the walk boundaries. Cases are keyed by (cycle, anchor_doctype, anchor_name); re-runs update in place, and a full run removes the cases it no longer produces.
 
-A doctype can be a member of several cycles (Payment Entry, Sales Order). MEMBER_FILTERS narrows which of its documents a
-cycle claims; an orphan case (no anchor reachable) is formed only around a document no other cycle claims, so a customer
-receipt is never an unexplained P2P payment and a stand-alone Sales Order is never a P2P orphan.
+A doctype can be a member of several cycles (Payment Entry, Sales Order). nodes.member_filters (MEMBER_FILTERS plus a
+sub-typed member's discriminator) narrows which of its documents a cycle claims; an orphan case (no anchor reachable) is
+formed only around a document no other cycle claims, so a customer receipt is never an unexplained P2P payment and a stand-alone Sales Order is never a P2P orphan.
 """
 
 from dataclasses import dataclass, field
@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 import frappe
 
 from flowlane.intel.govern.keys import fingerprint
+from flowlane.intel.nodes import member_filters
 
 NEW = "__new__"
 CASE = "Intel Case"
@@ -19,11 +20,6 @@ PACK = "Intel Signed Pack"
 IN_FORCE = ("Signed", "Superseded")
 REWORK_KINDS = ("Return", "Amend")
 EXCEPTION = "Intel Exception"
-# (cycle, member doctype) -> filters a document must match to belong to that cycle
-MEMBER_FILTERS = {
-	("P2P", "Payment Entry"): {"party_type": "Supplier"},
-	("O2C", "Payment Entry"): {"party_type": "Customer"},
-}
 
 
 @dataclass
@@ -42,17 +38,18 @@ class CaseCtx:
 
 
 class Membership:
-	"""The documents a cycle claims: those of its member doctypes (anchor included) that match MEMBER_FILTERS."""
+	"""The documents a cycle claims: those of its member doctypes (anchor included) that match member_filters."""
 
 	def __init__(self, cycle: str):
 		self.cycle = cycle
 		self.anchor_doctype = frappe.db.get_value("Intel Cycle", cycle, "anchor_doctype")
 		self.doctypes = set(frappe.get_all("Intel Cycle Member", filters={"parent": cycle}, pluck="member_doctype"))
 		self.doctypes.add(self.anchor_doctype)
+		filters = {doctype: member_filters(cycle, doctype) for doctype in sorted(self.doctypes)}
 		self.allowed = {
-			doctype: set(frappe.get_all(doctype, filters=filters, pluck="name", limit_page_length=0))
-			for (c, doctype), filters in MEMBER_FILTERS.items()
-			if c == cycle and doctype in self.doctypes
+			doctype: set(frappe.get_all(doctype, filters=f, pluck="name", limit_page_length=0))
+			for doctype, f in filters.items()
+			if f
 		}
 
 	def claims(self, node: tuple) -> bool:

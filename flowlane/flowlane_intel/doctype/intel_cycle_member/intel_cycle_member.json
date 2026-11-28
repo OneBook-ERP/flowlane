@@ -8,7 +8,9 @@
   "member_doctype",
   "default_lane_hint",
   "is_start",
-  "is_end"
+  "is_end",
+  "discriminator_field",
+  "discriminator_values"
  ],
  "fields": [
   {
@@ -36,12 +38,24 @@
    "fieldtype": "Check",
    "label": "Is End",
    "in_list_view": 1
+  },
+  {
+   "fieldname": "discriminator_field",
+   "fieldtype": "Data",
+   "label": "Discriminator Field",
+   "description": "Field whose value makes a document a distinct step, e.g. Stock Entry purpose"
+  },
+  {
+   "fieldname": "discriminator_values",
+   "fieldtype": "Small Text",
+   "label": "Discriminator Values",
+   "description": "One value per line; each is its own node. Documents with other values are not members"
   }
  ],
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-11-27 00:00:00.000000",
+ "modified": "2026-11-28 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "name": "Intel Cycle Member",
