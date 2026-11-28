@@ -5,3 +5,5 @@
 [post_model_sync]
 # Patches added in this section will be executed after doctypes are migrated
 flowlane.patches.resanitize_intel_pack_svg
+flowlane.patches.rehash_intel_exceptions_with_cycle
+flowlane.patches.clear_unscoped_intel_stats

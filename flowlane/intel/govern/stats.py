@@ -6,7 +6,7 @@ from statistics import median
 import frappe
 from frappe.utils import add_days, now_datetime
 
-from flowlane.intel.govern.cases import pack_in_force
+from flowlane.intel.govern.cases import CASE, Graph, pack_in_force
 
 EDGE, NODE = "Intel Edge Stat", "Intel Node Stat"
 WAITING_DAYS = 3
@@ -20,16 +20,27 @@ def compute_stats(cycle: str, company: str | None = None, exact_only: bool = Fal
 	companies = [company] if company else sorted({c for c in frappe.get_all("Company", pluck="name")})
 	events = _events(members, exact_only)
 	out = {"edges": 0, "nodes": 0}
+	graph = Graph(cycle)
 	for comp in companies:
-		_clear(members, comp)
-		out["edges"] += _edges(cycle, comp, members, events)
-		out["nodes"] += _nodes(cycle, comp, members, events)
+		_clear(cycle, comp)
+		docs = _case_docs(graph, cycle, comp)
+		out["edges"] += _edges(cycle, comp, members, events, docs)
+		out["nodes"] += _nodes(cycle, comp, members, events, docs)
 	return out
 
 
-def _clear(members: list, company: str) -> None:
-	frappe.db.delete(EDGE, {"company": company, "from_doctype": ["in", members], "to_doctype": ["in", members]})
-	frappe.db.delete(NODE, {"company": company, "doctype": ["in", members]})
+def _clear(cycle: str, company: str) -> None:
+	frappe.db.delete(EDGE, {"company": company, "cycle": cycle})
+	frappe.db.delete(NODE, {"company": company, "cycle": cycle})
+
+
+def _case_docs(graph: Graph, cycle: str, company: str) -> set:
+	"""Documents belonging to the cycle: the members of its cases (a Sales Order of an O2C case is not a P2P document)."""
+	anchors = frappe.get_all(CASE, filters={"cycle": cycle, "company": company}, fields=["anchor_doctype", "anchor_name"], limit_page_length=0)
+	docs: set = set()
+	for a in anchors:
+		docs.update(graph.component((a.anchor_doctype, a.anchor_name)))
+	return docs
 
 
 def _events(members: list, exact_only: bool) -> dict:
@@ -54,7 +65,7 @@ def _period(ts) -> str:
 	return ts.strftime("%Y-%m")
 
 
-def _edges(cycle: str, company: str, members: list, events: dict) -> int:
+def _edges(cycle: str, company: str, members: list, events: dict, docs: set) -> int:
 	links = frappe.get_all(
 		"Intel Doc Link",
 		filters={"company": company, "from_doctype": ["in", members], "to_doctype": ["in", members]},
@@ -63,6 +74,8 @@ def _edges(cycle: str, company: str, members: list, events: dict) -> int:
 	)
 	groups: dict = defaultdict(list)
 	for link in links:
+		if (link.from_doctype, link.from_name) not in docs or (link.to_doctype, link.to_name) not in docs:
+			continue
 		down = _created(events.get((link.to_doctype, link.to_name), {}))
 		if not down:
 			continue
@@ -77,6 +90,7 @@ def _edges(cycle: str, company: str, members: list, events: dict) -> int:
 			{
 				"doctype": EDGE,
 				"pack": pack,
+				"cycle": cycle,
 				"company": company,
 				"period": period,
 				"from_doctype": a,
@@ -96,13 +110,13 @@ def _percentile(values: list, q: float) -> float:
 	return values[low] + (values[high] - values[low]) * (pos - low)
 
 
-def _nodes(cycle: str, company: str, members: list, events: dict) -> int:
+def _nodes(cycle: str, company: str, members: list, events: dict, docs: set) -> int:
 	has_outbound = set(frappe.get_all("Intel Doc Link", filters={"company": company}, pluck="from_doctype"))
 	linked_from = set(frappe.db.get_all("Intel Doc Link", filters={"company": company}, fields=["from_doctype", "from_name"], as_list=True))
 	cutoff = add_days(now_datetime(), -WAITING_DAYS)
 	groups: dict = defaultdict(lambda: {"count": 0, "waiting": 0, "rework": 0})
 	for doctype in members:
-		names = _company_docs(doctype, company)
+		names = _case_doc_status(doctype, docs)
 		if not names:
 			continue
 		for name, docstatus in names.items():
@@ -118,9 +132,9 @@ def _nodes(cycle: str, company: str, members: list, events: dict) -> int:
 				g["waiting"] += 1
 	# the Node Stat field is literally named "doctype", which collides with Document.doctype: insert rows directly
 	now = now_datetime()
-	cols = ["name", "creation", "modified", "modified_by", "owner", "pack", "company", "period", "doctype", "count", "waiting", "rework_count"]
+	cols = ["name", "creation", "modified", "modified_by", "owner", "pack", "cycle", "company", "period", "doctype", "count", "waiting", "rework_count"]
 	rows = [
-		[frappe.generate_hash(length=10), now, now, "Administrator", "Administrator", pack, company, period, doctype, g["count"], g["waiting"], g["rework"]]
+		[frappe.generate_hash(length=10), now, now, "Administrator", "Administrator", pack, cycle, company, period, doctype, g["count"], g["waiting"], g["rework"]]
 		for (pack, period, doctype), g in groups.items()
 	]
 	if rows:
@@ -128,8 +142,10 @@ def _nodes(cycle: str, company: str, members: list, events: dict) -> int:
 	return len(groups)
 
 
-def _company_docs(doctype: str, company: str) -> dict:
-	if not frappe.get_meta(doctype).has_field("company"):
-		return {}
-	rows = frappe.get_all(doctype, filters={"company": company}, fields=["name", "docstatus"], limit_page_length=0)
-	return {r.name: r.docstatus for r in rows}
+def _case_doc_status(doctype: str, docs: set) -> dict:
+	names = [n for d, n in docs if d == doctype]
+	out: dict = {}
+	for i in range(0, len(names), 1000):
+		rows = frappe.get_all(doctype, filters={"name": ["in", names[i : i + 1000]]}, fields=["name", "docstatus"], limit_page_length=0)
+		out.update({r.name: r.docstatus for r in rows})
+	return out

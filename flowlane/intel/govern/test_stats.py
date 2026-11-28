@@ -2,11 +2,16 @@ import frappe
 from frappe.utils import add_to_date, now_datetime
 
 from flowlane.intel.design.testing import TEST_COMPANY
+from flowlane.intel.govern import cases
 from flowlane.intel.govern.stats import compute_stats
 from flowlane.intel.govern.test_cases import MR, PE, PI, PO, PR, CaseTestCase
 
 
 class TestStats(CaseTestCase):
+	def compute(self, **kw):
+		cases.build_cases("P2P", company=TEST_COMPANY)  # node and edge membership comes from the cycle's cases
+		return compute_stats("P2P", TEST_COMPANY, **kw)
+
 	def edge(self, a, b):
 		return frappe.get_all(
 			"Intel Edge Stat",
@@ -29,7 +34,7 @@ class TestStats(CaseTestCase):
 		for hours in (10, 20, 60):
 			self.timed_chain(hours, base)
 		self.make_pack(effective=add_to_date(base, days=-30))
-		compute_stats("P2P", TEST_COMPANY)
+		self.compute()
 		(row,) = self.edge(MR, PO)
 		self.assertEqual(row.count, 3)
 		self.assertEqual(row.median_hours, 20)
@@ -39,17 +44,17 @@ class TestStats(CaseTestCase):
 
 	def test_recompute_is_idempotent(self):
 		self.timed_chain(10, add_to_date(now_datetime(), days=-20))
-		compute_stats("P2P", TEST_COMPANY)
-		compute_stats("P2P", TEST_COMPANY)
+		self.compute()
+		self.compute()
 		self.assertEqual(len(self.edge(MR, PO)), 1)
 		self.assertEqual(sum(n.count for n in self.node(PO)), 1)
 
 	def test_exact_only_excludes_approx(self):
 		chain = self.timed_chain(10, add_to_date(now_datetime(), days=-20))
 		frappe.db.set_value("Intel Event", {"ref_name": chain["mr"]}, "ts_quality", "Approx")  # incl. any live-captured events
-		compute_stats("P2P", TEST_COMPANY)
+		self.compute()
 		self.assertEqual(self.edge(MR, PO)[0].median_hours, 10)
-		compute_stats("P2P", TEST_COMPANY, exact_only=True)
+		self.compute(exact_only=True)
 		row = self.edge(MR, PO)[0]
 		self.assertEqual(row.count, 1)  # still linked, but no exact timing: no duration (stored as 0)
 		self.assertFalse(row.median_hours)
@@ -62,7 +67,7 @@ class TestStats(CaseTestCase):
 		for chain, ts in ((waiting, old), (moved, old), (fresh, now_datetime())):
 			self.event(PO, chain["po"], "Created", ts=ts)
 			self.event(PO, chain["po"], "Submitted", ts=ts)
-		compute_stats("P2P", TEST_COMPANY)
+		self.compute()
 		self.assertEqual(sum(n.waiting for n in self.node(PO)), 1)  # `moved` has an outbound link, `fresh` is under 3 days
 		self.assertEqual(sum(n.count for n in self.node(PO)), 3)
 
@@ -70,5 +75,13 @@ class TestStats(CaseTestCase):
 		chain = self.chain(stages=("po",))
 		self.event(PO, chain["po"], "Created")
 		self.event(PO, chain["po"], "Amended")
-		compute_stats("P2P", TEST_COMPANY)
+		self.compute()
 		self.assertEqual(sum(n.rework_count for n in self.node(PO)), 1)
+
+	def test_recompute_of_one_cycle_leaves_other_cycle_rows_alone(self):
+		self.timed_chain(10, add_to_date(now_datetime(), days=-20))
+		self.compute()
+		frappe.get_doc({"doctype": "Intel Edge Stat", "cycle": "O2C", "company": TEST_COMPANY, "period": "2026-01", "from_doctype": "Sales Order", "to_doctype": "Sales Invoice", "count": 3}).insert(ignore_permissions=True)
+		self.compute()
+		self.assertTrue(frappe.db.exists("Intel Edge Stat", {"cycle": "O2C", "company": TEST_COMPANY}))
+		self.assertEqual(frappe.db.count("Intel Edge Stat", {"cycle": "P2P", "company": TEST_COMPANY, "from_doctype": MR}), 1)

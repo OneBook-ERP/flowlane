@@ -6,7 +6,7 @@
  "engine": "InnoDB",
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-27 12:00:00.000000",
+ "modified": "2026-11-28 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "owner": "Administrator",
@@ -16,6 +16,7 @@
  "track_changes": 0,
  "field_order": [
   "pack",
+  "cycle",
   "company",
   "period",
   "doctype",
@@ -30,6 +31,13 @@
    "label": "Pack",
    "options": "Intel Signed Pack",
    "search_index": 1
+  },
+  {
+   "fieldname": "cycle",
+   "fieldtype": "Link",
+   "label": "Cycle",
+   "options": "Intel Cycle",
+   "in_list_view": 0
   },
   {
    "fieldname": "company",
