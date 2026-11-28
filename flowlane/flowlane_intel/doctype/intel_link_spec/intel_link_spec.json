@@ -10,6 +10,8 @@
   "name_field",
   "kind",
   "cycle",
+  "source_doctype",
+  "target_doctype",
   "custom"
  ],
  "fields": [
@@ -35,7 +37,7 @@
    "fieldname": "kind",
    "fieldtype": "Select",
    "label": "Kind",
-   "options": "Payment Reference\nReturn\nAmend\nJournal Reference",
+   "options": "Payment Reference\nReturn\nAmend\nJournal Reference\nHeader Link",
    "reqd": 1,
    "in_list_view": 1
   },
@@ -46,6 +48,20 @@
    "options": "Intel Cycle",
    "description": "Blank means all cycles",
    "in_list_view": 1
+  },
+  {
+   "fieldname": "source_doctype",
+   "fieldtype": "Link",
+   "label": "Source DocType",
+   "options": "DocType",
+   "description": "Header Link: the document the field points at"
+  },
+  {
+   "fieldname": "target_doctype",
+   "fieldtype": "Link",
+   "label": "Target DocType",
+   "options": "DocType",
+   "description": "Header Link: the document holding the field; blank means Child DocType itself"
   },
   {
    "fieldname": "custom",

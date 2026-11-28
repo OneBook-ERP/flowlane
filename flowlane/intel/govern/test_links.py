@@ -4,7 +4,8 @@ from frappe.utils import add_to_date, now_datetime
 
 from flowlane.intel.demo.chains import build_p2p_chain
 from flowlane.intel.design.testing import TEST_COMPANY, ensure_test_company
-from flowlane.intel.govern.links import mine_links
+from flowlane.intel.extract.runner import run_extraction
+from flowlane.intel.govern.links import _pairs, mine_links
 
 DOCTYPES = {
 	"mr": "Material Request",
@@ -65,6 +66,39 @@ class TestLinks(IntegrationTestCase):
 		amd = pairs[(self.chain["po"], other["po"])]
 		self.assertEqual(frappe.db.get_value("Intel Transition", ret.transition, "kind"), "Return")
 		self.assertEqual(frappe.db.get_value("Intel Transition", amd.transition, "kind"), "Amend")
+
+	def _header_link_fixture(self):
+		spec = frappe.get_doc(
+			{
+				"doctype": "Intel Link Spec",
+				"child_doctype": "Purchase Receipt",
+				"name_field": "return_against",
+				"kind": "Header Link",
+				"source_doctype": "Purchase Receipt",
+				"custom": 1,
+			}
+		).insert(ignore_permissions=True)
+		self.addCleanup(frappe.db.rollback)
+		run_extraction()
+		other = build_p2p_chain(TEST_COMPANY, start="2026-11-10", stages=("mr", "po", "pr"))
+		frappe.db.set_value("Purchase Receipt", other["pr"], "return_against", self.chain["pr"])
+		return spec, other
+
+	def _header_pairs(self):
+		tr = frappe.get_doc("Intel Transition", {"kind": "Header Link", "method": ["like", "linkspec:Header Link:Purchase Receipt.return_against%"]})
+		return {(p["from_name"], p["to_name"]) for p in _pairs(tr, None)}
+
+	def test_header_link_mined(self):
+		_, other = self._header_link_fixture()
+		self.assertIn((self.chain["pr"], other["pr"]), self._header_pairs())
+		stats = mine_links(self.since)
+		self.assertGreaterEqual(stats["transitions"], 1)
+		self.assertTrue(frappe.db.exists("Intel Doc Link", {"from_name": self.chain["pr"], "to_name": other["pr"]}))
+
+	def test_header_link_cancelled_source(self):
+		_, other = self._header_link_fixture()
+		frappe.db.set_value("Purchase Receipt", other["pr"], "docstatus", 2)
+		self.assertNotIn((self.chain["pr"], other["pr"]), self._header_pairs())
 
 	def test_reference_doctype_filter(self):
 		frappe.db.set_value("Payment Entry Reference", {"parent": self.chain["pe"]}, "reference_doctype", "Sales Invoice")

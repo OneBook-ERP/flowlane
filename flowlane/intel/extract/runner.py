@@ -195,7 +195,7 @@ def _add_new_transitions(seen: dict, members: list[dict]) -> None:
 def _add_link_specs(seen: dict, members: list[dict]) -> None:
 	for spec in frappe.get_all(
 		"Intel Link Spec",
-		fields=["child_doctype", "doctype_field", "name_field", "kind", "cycle"],
+		fields=["child_doctype", "doctype_field", "name_field", "kind", "cycle", "source_doctype", "target_doctype"],
 	):
 		method = f"linkspec:{spec.kind}:{spec.child_doctype}.{spec.name_field}"
 		if spec.kind == "Payment Reference":
@@ -219,6 +219,8 @@ def _add_link_specs(seen: dict, members: list[dict]) -> None:
 					# the miner filters child rows on <doctype_field> = from_doctype
 					condition_text=f"doctype_field={spec.doctype_field}" if spec.doctype_field else "",
 				)
+		elif spec.kind == "Header Link":
+			_add_header_link(seen, spec, method)
 		elif spec.kind in ("Return", "Amend"):
 			dt = spec.child_doctype
 			_put(
@@ -230,6 +232,22 @@ def _add_link_specs(seen: dict, members: list[dict]) -> None:
 				link_child_doctype=spec.child_doctype,
 				link_field=spec.name_field,
 			)
+
+
+def _add_header_link(seen: dict, spec, method: str) -> None:
+	"""`<child_doctype>.<name_field>` (a header field, or a child column when target_doctype is set) on target points at source."""
+	target = spec.target_doctype or spec.child_doctype
+	if not spec.source_doctype:
+		return
+	_put(
+		seen,
+		from_doctype=spec.source_doctype,
+		to_doctype=target,
+		kind="Header Link",
+		method=f"{method}->{target}",
+		link_child_doctype=spec.child_doctype,
+		link_field=spec.name_field,
+	)
 
 
 def _norm(value):

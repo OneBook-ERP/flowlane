@@ -8,7 +8,7 @@ from flowlane.intel.govern.keys import fingerprint
 from flowlane.intel.nodes import discriminator_fields
 
 _IDENT = re.compile(r"^[A-Za-z0-9_]+$")
-LINK_KINDS = ("Mapper", "Payment Reference", "Return", "Amend")
+LINK_KINDS = ("Mapper", "Payment Reference", "Return", "Amend", "Header Link")
 # Direct-link filters: ERPNext copies the PO/SO reference onto the invoice rows of a receipt/delivery, so a PO->PI (SO->SI)
 # link only counts for rows that were NOT billed through the intermediate document.
 DIRECT_ONLY = {

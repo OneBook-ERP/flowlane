@@ -66,6 +66,16 @@ class TestRunner(IntegrationTestCase):
 			self.assertTrue(row)
 			self.assertEqual(row.link_child_doctype, "Payment Entry Reference")
 
+	def test_header_link_transitions_extracted(self):
+		row = _get("Work Order", "Stock Entry", "Header Link")
+		self.assertTrue(row)
+		self.assertEqual((row.link_child_doctype, row.link_field), ("Stock Entry", "work_order"))
+		# a child-table column keeps the child doctype and points the transition at its parent
+		item = _get("Production Plan", "Material Request", "Header Link")
+		self.assertEqual((item.link_child_doctype, item.link_field), ("Material Request Item", "production_plan"))
+		for frm, to in (("Production Plan", "Work Order"), ("Work Order", "Job Card"), ("Pick List", "Stock Entry")):
+			self.assertTrue(_get(frm, to, "Header Link"), f"missing {frm} -> {to}")
+
 	def test_rerun_is_idempotent(self):
 		before = frappe.db.count("Intel Transition", {"active": 1})
 		run = run_extraction()

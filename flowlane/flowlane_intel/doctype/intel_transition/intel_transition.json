@@ -48,7 +48,7 @@
    "fieldname": "kind",
    "fieldtype": "Select",
    "label": "Kind",
-   "options": "Mapper\nDashboard\nLink Field\nPayment Reference\nReturn\nAmend\nManual",
+   "options": "Mapper\nDashboard\nLink Field\nPayment Reference\nReturn\nAmend\nHeader Link\nManual",
    "reqd": 1,
    "in_list_view": 1
   },

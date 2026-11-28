@@ -110,5 +110,95 @@
   "name_field": "amended_from",
   "kind": "Amend",
   "cycle": ""
+ },
+ {
+  "child_doctype": "Work Order",
+  "doctype_field": "",
+  "name_field": "production_plan",
+  "kind": "Header Link",
+  "cycle": "",
+  "source_doctype": "Production Plan"
+ },
+ {
+  "child_doctype": "Job Card",
+  "doctype_field": "",
+  "name_field": "work_order",
+  "kind": "Header Link",
+  "cycle": "",
+  "source_doctype": "Work Order"
+ },
+ {
+  "child_doctype": "Stock Entry",
+  "doctype_field": "",
+  "name_field": "work_order",
+  "kind": "Header Link",
+  "cycle": "",
+  "source_doctype": "Work Order"
+ },
+ {
+  "child_doctype": "Stock Entry",
+  "doctype_field": "",
+  "name_field": "job_card",
+  "kind": "Header Link",
+  "cycle": "",
+  "source_doctype": "Job Card"
+ },
+ {
+  "child_doctype": "Stock Entry",
+  "doctype_field": "",
+  "name_field": "pick_list",
+  "kind": "Header Link",
+  "cycle": "",
+  "source_doctype": "Pick List"
+ },
+ {
+  "child_doctype": "Pick List",
+  "doctype_field": "",
+  "name_field": "work_order",
+  "kind": "Header Link",
+  "cycle": "",
+  "source_doctype": "Work Order"
+ },
+ {
+  "child_doctype": "Work Order",
+  "doctype_field": "",
+  "name_field": "sales_order",
+  "kind": "Header Link",
+  "cycle": "",
+  "source_doctype": "Sales Order"
+ },
+ {
+  "child_doctype": "Work Order",
+  "doctype_field": "",
+  "name_field": "material_request",
+  "kind": "Header Link",
+  "cycle": "",
+  "source_doctype": "Material Request"
+ },
+ {
+  "child_doctype": "Pick List",
+  "doctype_field": "",
+  "name_field": "material_request",
+  "kind": "Header Link",
+  "cycle": "",
+  "source_doctype": "Material Request"
+ },
+ {
+  "child_doctype": "Material Request Item",
+  "doctype_field": "",
+  "name_field": "production_plan",
+  "kind": "Header Link",
+  "cycle": "",
+  "source_doctype": "Production Plan",
+  "target_doctype": "Material Request"
+ },
+ {
+  "child_doctype": "Pick List Item",
+  "doctype_field": "",
+  "name_field": "sales_order",
+  "kind": "Header Link",
+  "cycle": "",
+  "source_doctype": "Sales Order",
+  "target_doctype": "Pick List"
  }
 ]
