@@ -51,7 +51,7 @@
  {
   "cycle": "MFG",
   "variant_name": "Make-to-order",
-  "plain_description": "Work order raised straight from a sales order.",
+  "plain_description": "Work order raised straight from a sales order, or from a manufacturing material request.",
   "is_default": 0,
   "steps": [
    {
@@ -59,6 +59,13 @@
     "from_doctype": "Sales Order",
     "to_doctype": "Work Order",
     "kind": "Header Link"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Material Request",
+    "to_doctype": "Work Order",
+    "kind": "Header Link",
+    "from_subtype": "Manufacture"
    }
   ]
  },

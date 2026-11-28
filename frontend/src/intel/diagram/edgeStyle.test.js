@@ -11,6 +11,11 @@ describe('edgeStyle', () => {
       expect(style({ kind })).toMatchObject({ stroke: '#475569', dash: null, visible: true, opacity: 1 })
     }
   })
+  it('draws Header Link and Link Field as solid slate when no gate is attached', () => {
+    for (const kind of ['Header Link', 'Link Field']) {
+      expect(style({ kind })).toMatchObject({ stroke: '#475569', dash: null, visible: true })
+    }
+  })
   it('dashes Manual edges from __new__', () => {
     expect(style({ kind: 'Manual', from: '__new__' })).toMatchObject({ dash: '6 6', visible: true })
   })

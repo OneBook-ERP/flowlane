@@ -1,6 +1,7 @@
 import ELK from 'elkjs/lib/elk.bundled.js'
 
 const NODE_W = 160
+const NODE_W_SUBTYPED = 210
 const NODE_H = 56
 const START_SIZE = 40
 const ROW_GAP = 24
@@ -20,7 +21,7 @@ function laneOrder(lanes) {
 function nodeSize(node) {
   return node.id === '__new__'
     ? { w: START_SIZE, h: START_SIZE, shape: 'start' }
-    : { w: NODE_W, h: NODE_H, shape: 'box' }
+    : { w: node.id.includes('·') ? NODE_W_SUBTYPED : NODE_W, h: NODE_H, shape: 'box' }
 }
 
 // ELK decides the left-to-right order (layers); lane bands decide y, because

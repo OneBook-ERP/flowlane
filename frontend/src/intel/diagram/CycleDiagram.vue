@@ -101,6 +101,10 @@ function flagged(node) {
 }
 const info = (node) => nodeById.value[node.id] || {}
 const nodeLook = (node) => (props.nodeStyleFn ? props.nodeStyleFn(info(node)) : {})
+const splitLabel = (node) => {
+  const [main, sub] = (info(node).label || node.id).split(' · ')
+  return { main, sub }
+}
 const trunc = (s, n = 22) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 </script>
 
@@ -194,7 +198,15 @@ const trunc = (s, n = 22) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
                 :stroke-dasharray="nodeLook(n).dash || (info(n).missing ? '4 3' : undefined)"
                 :opacity="nodeLook(n).opacity ?? 1"
               />
-              <text :x="n.x + 12" :y="n.y + n.h / 2" dominant-baseline="middle" font-size="12.5" font-weight="500" fill="#1f2937" :opacity="nodeLook(n).opacity ?? 1">
+              <text v-if="splitLabel(n).sub" :x="n.x + 12" :y="n.y + n.h / 2 - 9" dominant-baseline="middle" font-size="11" font-weight="500" fill="#6b7280" :opacity="nodeLook(n).opacity ?? 1">
+                {{ splitLabel(n).main }}
+                <title>{{ info(n).label || n.id }}</title>
+              </text>
+              <text v-if="splitLabel(n).sub" :x="n.x + 12" :y="n.y + n.h / 2 + 8" dominant-baseline="middle" font-size="11" font-weight="700" fill="#4338ca" :opacity="nodeLook(n).opacity ?? 1">
+                {{ splitLabel(n).sub }}
+                <title>{{ info(n).label || n.id }}</title>
+              </text>
+              <text v-else :x="n.x + 12" :y="n.y + n.h / 2" dominant-baseline="middle" font-size="12.5" font-weight="500" fill="#1f2937" :opacity="nodeLook(n).opacity ?? 1">
                 {{ trunc(info(n).label || n.id) }}
                 <title>{{ info(n).label || n.id }}</title>
               </text>
