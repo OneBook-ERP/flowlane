@@ -19,5 +19,5 @@ def add_manual_event(ref_doctype, ref_name, note=None, ts=None, lane=None, chann
 			"source": "Manual",
 			"note": text,
 		}
-	).insert()
+	).insert(ignore_permissions=True)  # callers gate by role
 	return doc.name

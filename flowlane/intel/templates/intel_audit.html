@@ -1,0 +1,67 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+ body { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 9.5pt; color: #1f2937; }
+ h1 { font-size: 22pt; margin: 0 0 4px; }
+ h2 { font-size: 13pt; margin: 20px 0 6px; padding-bottom: 3px; border-bottom: 1px solid #d1d5db; }
+ h3 { font-size: 10.5pt; margin: 14px 0 4px; }
+ table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+ th { text-align: left; font-size: 8pt; color: #6b7280; text-transform: uppercase; border-bottom: 1px solid #9ca3af; padding: 3px 6px 3px 0; }
+ td { padding: 4px 6px 4px 0; border-bottom: 1px solid #e5e7eb; vertical-align: top; word-wrap: break-word; }
+ tr { page-break-inside: avoid; }
+ .meta td { border: 0; padding: 2px 0; } .meta td:first-child { width: 130px; color: #6b7280; }
+ .tiles td { border: 1px solid #e5e7eb; padding: 8px 10px; width: 16%; text-align: left; }
+ .tiles .n { font-size: 17pt; font-weight: 600; } .tiles .l { font-size: 8pt; color: #6b7280; text-transform: uppercase; }
+ .muted { color: #6b7280; } .page-break { page-break-before: always; }
+ .Unreviewed { color: #92400e; font-weight: 600; } .Justified { color: #166534; font-weight: 600; } .Rejected { color: #b91c1c; font-weight: 600; }
+</style></head><body>
+
+<h1>Process governance audit</h1>
+<p class="muted" style="margin-top:0">{{ cycle }} for {{ company }}</p>
+<table class="meta">
+ <tr><td>Period</td><td>{{ period_from or "start of records" }} to {{ period_to or "today" }}</td></tr>
+ <tr><td>Generated</td><td>{{ generated }}</td></tr>
+ <tr><td>Pack versions</td><td>{{ sections | length }}</td></tr>
+</table>
+
+<h2>Data quality</h2>
+<table class="meta">
+ <tr><td>Events in period</td><td>{{ quality.events }}</td></tr>
+ <tr><td>Exact timestamps</td><td>{{ quality.exact }}</td></tr>
+ <tr><td>Approximate timestamps</td><td>{{ quality.approx }} <span class="muted">(reconstructed from document history)</span></td></tr>
+ <tr><td>Manual events</td><td>{{ quality.manual }}</td></tr>
+ <tr><td>Imported events</td><td>{{ quality.imported }}</td></tr>
+</table>
+
+{% for s in sections %}
+<div class="{{ 'page-break' if not loop.first else '' }}"></div>
+<h2>Signed pack v{{ s.version }} <span class="muted">({{ s.status }}{% if s.effective %}, effective {{ s.effective }}{% endif %})</span></h2>
+<p class="muted">Content hash {{ (s.hash or "")[:12] }} (sha256, first 12 characters)</p>
+{% set h = s.headline %}
+<table class="tiles"><tr>
+ <td><div class="n">{{ h.measured }}</div><div class="l">Cases measured</div></td>
+ <td><div class="n">{{ h.conforming_pct if h.conforming_pct is not none else "-" }}{{ "%" if h.conforming_pct is not none else "" }}</div><div class="l">Conforming</div></td>
+ <td><div class="n">{{ h.path_pct if h.path_pct is not none else "-" }}{{ "%" if h.path_pct is not none else "" }}</div><div class="l">Path</div></td>
+ <td><div class="n">{{ h.role_pct if h.role_pct is not none else "-" }}{{ "%" if h.role_pct is not none else "" }}</div><div class="l">Roles</div></td>
+ <td><div class="n">{{ h.approval_pct if h.approval_pct is not none else "-" }}{{ "%" if h.approval_pct is not none else "" }}</div><div class="l">Approvals</div></td>
+ <td><div class="n">{{ h.exceptions_open }}</div><div class="l">Unreviewed</div></td>
+</tr></table>
+<p class="muted">{{ h.unmeasured }} documents were created before this company had a signed pack and are not measured.
+{% if h.approval_unchecked %} {{ h.approval_unchecked }} cases carry an approval rule that cannot be checked by machine (approval not checked).{% endif %}</p>
+
+<h3>Exceptions ({{ s.open_note }})</h3>
+{% if s.exceptions %}
+<table>
+ <tr><th>Type</th><th>Reference</th><th>What happened</th><th>Status and justification</th></tr>
+ {% for e in s.exceptions %}
+ <tr><td>{{ e.exception_type }}</td>
+  <td>{{ e.ref_doctype }}<br>{{ e.ref_name }}<br><span class="muted">{{ e.ts }}</span></td>
+  <td>{{ e.actual }}<br><span class="muted">{{ e.expected }}</span></td>
+  <td><span class="{{ e.status | replace(' ', '') }}">{{ e.status }}</span>{% if e.stale %} <span class="muted">(stale)</span>{% endif %}
+   {% if e.justification %}<br>{{ e.justification }}{% endif %}
+   {% if e.reviewed_by %}<br><span class="muted">{{ e.reviewed_by }}</span>{% endif %}</td></tr>
+ {% endfor %}
+</table>
+{% else %}<p class="muted">No exceptions in this period.</p>{% endif %}
+{% endfor %}
+</body></html>

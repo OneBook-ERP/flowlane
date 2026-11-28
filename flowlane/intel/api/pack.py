@@ -3,10 +3,10 @@
 import json
 
 import frappe
-from frappe.permissions import get_allowed_docs_for_doctype, get_user_permissions
 from frappe.utils.file_manager import save_file
 
 from flowlane.intel.api.design import READ_ROLES
+from flowlane.intel.api.scope import allowed_companies
 from flowlane.intel.design.generate import NEW, START_ID
 from flowlane.intel.signoff import pack as pack_module
 from flowlane.intel.signoff.pdf import render_pack_pdf
@@ -26,7 +26,7 @@ def _can_read() -> None:
 def list_packs(map: str | None = None) -> list[dict]:
 	_can_read()
 	filters = {"process_map": map} if map else {}
-	allowed = _allowed_companies()
+	allowed = allowed_companies()
 	if allowed is not None:
 		filters["company"] = ["in", allowed or [""]]
 	return frappe.get_list(PACK, filters=filters, fields=LIST_FIELDS, order_by="creation desc")
@@ -57,19 +57,10 @@ def get_pack(pack: str) -> dict:
 def _readable_pack(pack: str):
 	doc = frappe.get_doc(PACK, pack)
 	doc.check_permission("read")
-	allowed = _allowed_companies()
+	allowed = allowed_companies()
 	if allowed is not None and doc.company not in allowed:
 		frappe.throw(frappe._("Not permitted"), frappe.PermissionError)
 	return doc
-
-
-def _allowed_companies() -> list[str] | None:
-	"""Companies the user is restricted to by User Permissions, or None when unrestricted.
-
-	The pack's company is a Data field, so Frappe does not apply Company User Permissions to it by itself.
-	"""
-	perms = get_user_permissions(frappe.session.user).get("Company")
-	return get_allowed_docs_for_doctype(perms, PACK) if perms else None
 
 
 def _signatory(row) -> dict:
