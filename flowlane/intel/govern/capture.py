@@ -5,6 +5,7 @@ import frappe
 _FLAG_KEY = "flowlane_intel_capture_enabled"
 _MEMBERS_KEY = "flowlane_intel_cycle_members"
 _OWN_PREFIXES = ("Intel ", "Flowlane ")
+_SAVEPOINT = "intel_capture"
 
 
 def capture_enabled() -> bool:
@@ -55,6 +56,7 @@ def _lane_for(user, company):
 
 
 def record(doc, event, workflow_state=None):
+	frappe.db.savepoint(_SAVEPOINT)  # a failed insert must not leave the user's own save half-done
 	try:
 		company = doc.get("company")
 		frappe.get_doc(
@@ -73,8 +75,9 @@ def record(doc, event, workflow_state=None):
 			}
 		).insert(ignore_permissions=True)
 	except frappe.UniqueValidationError:
-		pass  # already recorded
+		frappe.db.rollback(save_point=_SAVEPOINT)  # already recorded
 	except Exception:
+		frappe.db.rollback(save_point=_SAVEPOINT)
 		_safe_log()
 
 

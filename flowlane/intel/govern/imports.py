@@ -67,7 +67,7 @@ def _import_row(src, cmap, row) -> bool:
 		}
 	)
 	try:
-		event.insert()
+		event.insert(ignore_permissions=True)  # the endpoint is role-gated; Intel Consultant has read only on events
 	except frappe.UniqueValidationError:
 		return False
 	return True

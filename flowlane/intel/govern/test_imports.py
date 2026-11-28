@@ -47,3 +47,18 @@ class TestImports(IntegrationTestCase):
 		todo = frappe.get_doc({"doctype": "ToDo", "description": "manual-t2"}).insert()
 		name = add_manual_event("ToDo", todo.name, "phoned vendor", "2026-02-02 10:00:00", "Buying", "phone")
 		self.assertEqual(frappe.db.get_value("Intel Event", name, "source"), "Manual")
+
+
+class TestImportAsConsultant(IntegrationTestCase):
+	def test_intel_consultant_can_import(self):
+		email = "intel-consultant-import@example.com"
+		if not frappe.db.exists("User", email):
+			frappe.get_doc({"doctype": "User", "email": email, "first_name": "consultant", "send_welcome_email": 0, "roles": [{"role": "Intel Consultant"}]}).insert(ignore_permissions=True)
+		todo = frappe.get_doc({"doctype": "ToDo", "description": "import-consultant-xyz"}).insert()
+		src = frappe.get_doc({"doctype": "Intel Import Source", "title": "t-consultant", "target_doctype": "ToDo", "match_field": "description", "column_map": json.dumps({"ref": "doc", "ts": "when", "note": "memo", "user_or_lane": "who"})}).insert()
+		f = frappe.get_doc({"doctype": "File", "file_name": "tc.csv", "content": "doc,when,memo,who\nimport-consultant-xyz,2026-02-01 09:30:00,called,Buying\n", "is_private": 1}).insert()
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(email)
+		res = import_csv(src.name, f.file_url)
+		self.assertEqual((res["imported"], res["unmatched"]), (1, []))
+		self.assertTrue(frappe.get_all("Intel Event", filters={"ref_name": todo.name}, ignore_permissions=True))

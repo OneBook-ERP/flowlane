@@ -38,8 +38,12 @@ class TestCapture(IntegrationTestCase):
 
 	def test_capture_error_never_blocks_save(self):
 		self._on()
+		log = patch.object(capture, "_safe_log")  # the failure is logged, but not into the site's Error Log
+		logged = log.start()
+		self.addCleanup(log.stop)
 		with patch.object(capture, "_lane_for", side_effect=RuntimeError("boom")):
 			todo = self._todo()  # save succeeds although the event write raises
+		logged.assert_called()
 		self.assertTrue(frappe.db.exists("ToDo", todo.name))
 		self.assertEqual(self._events(todo), [])
 		# whole-hook path: failing member lookup is also swallowed

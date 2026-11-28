@@ -67,7 +67,10 @@ def _packs_in_period(doc, p_from, p_to) -> list:
 
 
 def _section(pack, p_from, p_to) -> dict:
-	rows, _ = report.exception_rows(pack.name, p_from=p_from, p_to=p_to, limit=ROW_LIMIT)
+	rows, total = report.exception_rows(pack.name, p_from=p_from, p_to=p_to, limit=ROW_LIMIT)
+	note = _open_note(pack.name, p_from, p_to)
+	if total > ROW_LIMIT:
+		note += f". Only the first {ROW_LIMIT} of {total} exceptions are listed"
 	return {
 		"version": pack.version,
 		"status": pack.status,
@@ -75,7 +78,8 @@ def _section(pack, p_from, p_to) -> dict:
 		"effective": format_datetime(pack.effective_from, "dd MMM yyyy") if pack.effective_from else "",
 		"headline": report.headline(pack, p_from, p_to),
 		"exceptions": [_row(r) for r in rows],
-		"open_note": _open_note(pack.name, p_from, p_to),
+		"open_note": note,
+		"truncated": total > ROW_LIMIT,
 	}
 
 
@@ -119,4 +123,6 @@ def _csv(data: dict) -> bytes:
 		for e in section["exceptions"]:
 			cells = (section["version"], e["exception_type"], e["status"], e["transition"], f"{e['ref_doctype']} {e['ref_name']}", e["user"], e["lane"], e["ts"], e["expected"], e["actual"], e["justification"], e["reviewed_by"])
 			writer.writerow([safe_cell(c) for c in cells])
+		if section["truncated"]:
+			writer.writerow([section["version"], "NOTE", "", f"Truncated: {section['open_note']}"])
 	return out.getvalue().encode("utf-8-sig")
