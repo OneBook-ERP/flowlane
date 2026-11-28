@@ -54,3 +54,8 @@ class TestLandscape(IntegrationTestCase):
 			h for h in build_landscape()["handoffs"] if FP in h["transitions"]
 		)
 		self.assertEqual((hand["from_module"], hand["to_module"]), ("Accounts", "Stock"))
+
+	def test_background_doctypes_not_listed(self):
+		listed = {d["name"] for m in build_landscape()["modules"] for d in m["doctypes"]}
+		self.assertNotIn("Repost Item Valuation", listed)
+		self.assertFalse({n for n in listed if n.startswith(("Repost ", "Process "))})

@@ -22,22 +22,36 @@ EXCLUDED_MODULES = {
 }
 EXCLUDED_APPS = {"frappe", "flowlane"}
 EXCLUDED_PREFIXES = ("Flowlane",)
+# Background / system submittables that are not user-facing business documents.
+EXCLUDED_DOCTYPES = {"Ledger Merge", "Bulk Transaction Log", "Serial and Batch Bundle"}
+EXCLUDED_DOCTYPE_PREFIXES = ("Repost ", "Process ")
 
 
 def build_landscape() -> dict:
 	modules = _module_defs()
 	doctypes = _doctypes_by_module(set(modules))
 	transitions = _transitions()
+	key = _key_doctypes(transitions)
 	doctype_module = {d["name"]: d["module"] for ds in doctypes.values() for d in ds}
 	tracked = {d["name"] for ds in doctypes.values() for d in ds if d["is_transaction"]}
 	tracked |= {t.from_doctype for t in transitions} | {t.to_doctype for t in transitions}
 	counts = _counts(sorted(n for n in tracked if n in doctype_module))
 	return {
-		"modules": [_module(m, modules[m], doctypes.get(m, []), counts) for m in sorted(modules)],
+		"modules": [_module(m, modules[m], doctypes.get(m, []), counts, key) for m in sorted(modules)],
 		"handoffs": _handoffs(transitions, doctype_module, counts),
 		"cycles": _cycles(doctype_module),
 		"apps": sorted({a for a in modules.values()}),
 	}
+
+
+def _is_background(name: str) -> bool:
+	return name in EXCLUDED_DOCTYPES or name.startswith(EXCLUDED_DOCTYPE_PREFIXES)
+
+
+def _key_doctypes(transitions: list) -> set[str]:
+	"""Transition endpoints and cycle members: ranked ahead of other DocTypes within a module."""
+	members = frappe.get_all("Intel Cycle Member", pluck="member_doctype", limit_page_length=0)
+	return set(members) | {t.from_doctype for t in transitions} | {t.to_doctype for t in transitions}
 
 
 def _module_defs() -> dict[str, str]:
@@ -59,6 +73,8 @@ def _doctypes_by_module(modules: set[str]) -> dict[str, list[dict]]:
 	)
 	out: dict[str, list[dict]] = {}
 	for r in rows:
+		if _is_background(r.name):
+			continue
 		out.setdefault(r.module, []).append(
 			{"name": r.name, "module": r.module, "is_transaction": bool(r.is_submittable)}
 		)
@@ -86,13 +102,13 @@ def _counts(names: list[str]) -> dict[str, int]:
 	return {n: cached[n] for n in names}
 
 
-def _module(name: str, app: str, doctypes: list[dict], counts: dict) -> dict:
+def _module(name: str, app: str, doctypes: list[dict], counts: dict, key: set) -> dict:
 	tracked = [
 		{"name": d["name"], "is_transaction": d["is_transaction"], "doc_count": counts[d["name"]]}
 		for d in doctypes
 		if d["name"] in counts
 	]
-	tracked.sort(key=lambda d: (-d["doc_count"], not d["is_transaction"], d["name"]))
+	tracked.sort(key=lambda d: (d["name"] not in key, -d["doc_count"], not d["is_transaction"], d["name"]))
 	total = sum(d["doc_count"] for d in tracked)
 	shown = [{**d, "used": d["doc_count"] > 0} for d in tracked[:TOP_DOCTYPES]]
 	return {
