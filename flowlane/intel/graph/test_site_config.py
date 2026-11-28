@@ -53,7 +53,9 @@ class TestSiteConfig(IntegrationTestCase):
 	def _make_workflow(self):
 		# Workflow creation adds a workflow_state custom field (DDL commits), so undo explicitly.
 		had_field = frappe.db.exists("Custom Field", "Purchase Order-workflow_state")
-		self.addCleanup(self._remove_workflow, had_field)
+		# inserting an active workflow deactivates the others on Purchase Order, and its DDL commits that: restore them
+		active = frappe.get_all("Workflow", filters={"document_type": "Purchase Order", "is_active": 1}, pluck="name")
+		self.addCleanup(self._remove_workflow, had_field, active)
 		created_states = []
 		for state in ("Pending", "Approved"):
 			if not frappe.db.exists("Workflow State", state):
@@ -93,9 +95,12 @@ class TestSiteConfig(IntegrationTestCase):
 			}
 		).insert(ignore_permissions=True)
 
-	def _remove_workflow(self, had_field):
+	def _remove_workflow(self, had_field, active=()):
 		frappe.db.rollback()
 		frappe.delete_doc("Workflow", "Intel Test PO Flow", force=True, ignore_missing=True)
+		for name in active:
+			frappe.db.set_value("Workflow", name, "is_active", 1, update_modified=False)
+		frappe.clear_cache(doctype="Purchase Order")
 		for action in ("Approve Big", "Approve Any"):
 			frappe.delete_doc("Workflow Action Master", action, force=True, ignore_missing=True)
 		if not had_field:
