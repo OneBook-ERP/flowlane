@@ -14,6 +14,8 @@ import NewDesignDialog from '@/intel/components/NewDesignDialog.vue'
 const CYCLES = [
   { key: 'P2P', title: 'Procure to Pay', blurb: 'Material request, quotation, purchase order, receipt, invoice and payment.' },
   { key: 'O2C', title: 'Order to Cash', blurb: 'Lead, quotation, sales order, delivery, invoice and payment.' },
+  { key: 'MFG', title: 'Plan to Produce', blurb: 'Production plan, work order, job cards, material transfer and finished goods.' },
+  { key: 'INV', title: 'Inventory', blurb: 'Stock transfers, issues, receipts, repacks, pick lists and stock counts.' },
 ]
 
 // A cycle whose catalogue has no variants yet is shown as "coming soon".

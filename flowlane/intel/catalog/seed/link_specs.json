@@ -216,6 +216,13 @@
   "cycle": ""
  },
  {
+  "child_doctype": "Stock Reconciliation",
+  "doctype_field": "",
+  "name_field": "amended_from",
+  "kind": "Amend",
+  "cycle": ""
+ },
+ {
   "child_doctype": "Quality Inspection",
   "doctype_field": "",
   "name_field": "reference_name",
@@ -231,5 +238,14 @@
   "cycle": "",
   "source_doctype": "Sales Order",
   "target_doctype": "Production Plan"
+ },
+ {
+  "child_doctype": "Delivery Note Item",
+  "doctype_field": "",
+  "name_field": "against_pick_list",
+  "kind": "Header Link",
+  "cycle": "",
+  "source_doctype": "Pick List",
+  "target_doctype": "Delivery Note"
  }
 ]

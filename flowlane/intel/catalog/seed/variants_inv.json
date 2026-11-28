@@ -1,0 +1,150 @@
+[
+ {
+  "cycle": "INV",
+  "variant_name": "Requested transfer",
+  "plain_description": "Stock moved between warehouses against a material request.",
+  "is_default": 1,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Material Request",
+    "to_doctype": "Stock Entry",
+    "kind": "Mapper",
+    "from_subtype": "Material Transfer",
+    "to_subtype": "Material Transfer"
+   }
+  ]
+ },
+ {
+  "cycle": "INV",
+  "variant_name": "Direct transfer",
+  "plain_description": "Stock moved between warehouses with no request.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "__new__",
+    "to_doctype": "Stock Entry",
+    "kind": "Manual",
+    "to_subtype": "Material Transfer"
+   }
+  ]
+ },
+ {
+  "cycle": "INV",
+  "variant_name": "Requested issue",
+  "plain_description": "Stock issued against a material request.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Material Request",
+    "to_doctype": "Stock Entry",
+    "kind": "Mapper",
+    "from_subtype": "Material Issue",
+    "to_subtype": "Material Issue"
+   }
+  ]
+ },
+ {
+  "cycle": "INV",
+  "variant_name": "Direct issue",
+  "plain_description": "Stock issued with no request.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "__new__",
+    "to_doctype": "Stock Entry",
+    "kind": "Manual",
+    "to_subtype": "Material Issue"
+   }
+  ]
+ },
+ {
+  "cycle": "INV",
+  "variant_name": "Direct receipt",
+  "plain_description": "Stock received without a purchase document.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "__new__",
+    "to_doctype": "Stock Entry",
+    "kind": "Manual",
+    "to_subtype": "Material Receipt"
+   }
+  ]
+ },
+ {
+  "cycle": "INV",
+  "variant_name": "Pick-list fulfilment",
+  "plain_description": "Sales order is picked, then delivered from the pick list.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Sales Order",
+    "to_doctype": "Pick List",
+    "kind": "Mapper"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Pick List",
+    "to_doctype": "Delivery Note",
+    "kind": "Header Link"
+   }
+  ]
+ },
+ {
+  "cycle": "INV",
+  "variant_name": "Stock count",
+  "plain_description": "Stock counted and corrected by a reconciliation.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "__new__",
+    "to_doctype": "Stock Reconciliation",
+    "kind": "Manual"
+   }
+  ]
+ },
+ {
+  "cycle": "INV",
+  "variant_name": "Repack",
+  "plain_description": "Items repacked into different items.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "__new__",
+    "to_doctype": "Stock Entry",
+    "kind": "Manual",
+    "to_subtype": "Repack"
+   }
+  ]
+ },
+ {
+  "cycle": "INV",
+  "variant_name": "Cancel & amend",
+  "plain_description": "Transfer and stock reconciliation cancelled and amended.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Stock Entry",
+    "to_doctype": "Stock Entry",
+    "kind": "Amend",
+    "from_subtype": "Material Transfer",
+    "to_subtype": "Material Transfer"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Stock Reconciliation",
+    "to_doctype": "Stock Reconciliation",
+    "kind": "Amend"
+   }
+  ]
+ }
+]

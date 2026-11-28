@@ -171,5 +171,52 @@
     "is_end": 1
    }
   ]
+ },
+ {
+  "cycle_name": "INV",
+  "title": "Inventory",
+  "anchor_doctype": "Stock Entry",
+  "members": [
+   {
+    "member_doctype": "Sales Order",
+    "default_lane_hint": "Sales",
+    "is_start": 1,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Material Request",
+    "default_lane_hint": "Stock",
+    "is_start": 1,
+    "is_end": 0,
+    "discriminator_field": "material_request_type",
+    "discriminator_values": "Material Transfer\nMaterial Issue"
+   },
+   {
+    "member_doctype": "Stock Entry",
+    "default_lane_hint": "Stock",
+    "is_start": 1,
+    "is_end": 1,
+    "discriminator_field": "purpose",
+    "discriminator_values": "Material Transfer\nMaterial Issue\nMaterial Receipt\nRepack"
+   },
+   {
+    "member_doctype": "Pick List",
+    "default_lane_hint": "Stock",
+    "is_start": 0,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Delivery Note",
+    "default_lane_hint": "Stock",
+    "is_start": 0,
+    "is_end": 1
+   },
+   {
+    "member_doctype": "Stock Reconciliation",
+    "default_lane_hint": "Stock",
+    "is_start": 1,
+    "is_end": 1
+   }
+  ]
  }
 ]
