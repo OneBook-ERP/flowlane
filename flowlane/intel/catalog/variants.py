@@ -7,13 +7,14 @@ import frappe
 from flowlane.intel import nodes
 
 
-def resolve_variant_steps(variant_name: str, cycle: str | None = None) -> list[dict]:
+def resolve_variant_steps(variant_name: str, cycle: str | None = None, index=None) -> list[dict]:
 	"""Each step plus `available`: an active transition with the same from/to/kind exists.
 
 	Matching is by from/to/kind for every kind (method-agnostic), which is robust to
 	several mapper methods or link specs producing the same edge. Transitions are doctype-level, so
 	`from_subtype` / `to_subtype` never change which transition resolves; they ride along on the step
 	(with `from_node` / `to_node` ids), and a sub-type the cycle does not list makes the step unavailable.
+	`index` (a nodes.NodeIndex of the cycle) avoids reloading member rows when resolving many variants.
 	"""
 	filters = {"variant_name": variant_name}
 	if cycle:
@@ -23,7 +24,7 @@ def resolve_variant_steps(variant_name: str, cycle: str | None = None) -> list[d
 		frappe.throw(f"Intel Variant {variant_name} not found")
 	doc = frappe.get_doc("Intel Variant", variant[0])
 	steps = sorted(doc.steps, key=lambda s: s.sequence)
-	listed = _listed_nodes(doc.cycle, steps)
+	listed = _listed_nodes(doc.cycle, steps, index)
 	return [_resolve(step, listed) for step in steps]
 
 
@@ -60,11 +61,13 @@ def find_transition(
 	return (rows[0].name, bool(rows[0].active)) if rows else (None, False)
 
 
-def _listed_nodes(cycle: str, steps: list) -> set | None:
+def _listed_nodes(cycle: str, steps: list, index=None) -> set | None:
 	"""Node ids the cycle lists, loaded only when some step names a sub-type."""
 	if not any(step.get("from_subtype") or step.get("to_subtype") for step in steps):
 		return None
-	return {entry["id"] for entry in nodes.member_nodes(cycle)} | {nodes.NEW}
+	if index is None or index.cycle != cycle:
+		index = nodes.NodeIndex(cycle)
+	return index.node_ids() | {nodes.NEW}
 
 
 def _resolve(step, listed: set | None) -> dict:

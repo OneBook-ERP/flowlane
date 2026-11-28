@@ -23,11 +23,12 @@ EDGE_FIELDS = [
 
 def build_cycle_graph(cycle: str) -> dict:
 	"""Nodes are cycle node ids (DocType, or DocType·sub-type); edge rule in flowlane.intel.nodes."""
-	members, notes = _members(cycle)
+	index = cycle_nodes.NodeIndex(cycle)
+	members, notes = _members(index)
 	nodes = [_node(m) for m in members] + [_start_node()]
 	node_ids = [n["id"] for n in nodes]
 	gates = site_config.gate_states(cycle)
-	variant_steps = _variant_steps(cycle)
+	variant_steps = _variant_steps(cycle, index)
 	grouped = cycle_nodes.nodes_by_doctype(node_ids)
 	edges, stubs, related = _edges(grouped, gates, _named_pairs(variant_steps, grouped))
 	variants = [_variant(row, steps, edges, grouped) for row, steps in variant_steps]
@@ -44,8 +45,8 @@ def build_cycle_graph(cycle: str) -> dict:
 	}
 
 
-def _members(cycle: str) -> tuple[list, list]:
-	entries = cycle_nodes.member_nodes(cycle)
+def _members(index) -> tuple[list, list]:
+	entries = index.member_nodes()
 	doctypes = list(dict.fromkeys(e["doctype"] for e in entries))
 	missing = [d for d in doctypes if not frappe.db.exists("DocType", d)]
 	notes = [f"{d} is not a DocType on this site; left out of the map" for d in missing]
@@ -115,7 +116,7 @@ def _edges(grouped: dict, gates: list, named: dict) -> tuple[list, list, list]:
 
 def _pairs(from_nodes: list, to_nodes: list, row, named: dict) -> list:
 	key = (row.from_doctype, row.to_doctype, row.kind)
-	return cycle_nodes.edge_pairs(from_nodes, to_nodes, row.kind, named.get(key, set()))
+	return cycle_nodes.edge_pairs(from_nodes, to_nodes, row.kind, named.get(key))
 
 
 def _edge(row, gates: list, from_node: str, to_node: str) -> dict:
@@ -148,14 +149,14 @@ def _source(row) -> str:
 	return "manual" if method.startswith("manual") else method
 
 
-def _variant_steps(cycle: str) -> list[tuple]:
+def _variant_steps(cycle: str, index) -> list[tuple]:
 	rows = frappe.get_all(
 		"Intel Variant",
 		filters={"cycle": cycle},
 		fields=["variant_name", "is_default"],
 		order_by="creation asc, name asc",
 	)
-	return [(row, resolve_variant_steps(row.variant_name, cycle)) for row in rows]
+	return [(row, resolve_variant_steps(row.variant_name, cycle, index)) for row in rows]
 
 
 def _named_pairs(variant_steps: list, grouped: dict) -> dict:

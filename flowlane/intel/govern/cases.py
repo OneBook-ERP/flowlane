@@ -2,7 +2,7 @@
 
 A case is the set of cycle-member documents reachable from its anchor over Intel Doc Links (both directions). See Graph.component for the walk boundaries. Cases are keyed by (cycle, anchor_doctype, anchor_name); re-runs update in place, and a full run removes the cases it no longer produces.
 
-A doctype can be a member of several cycles (Payment Entry, Sales Order). nodes.member_filters (MEMBER_FILTERS plus a
+A doctype can be a member of several cycles (Payment Entry, Sales Order). NodeIndex.member_filters (MEMBER_FILTERS plus a
 sub-typed member's discriminator) narrows which of its documents a cycle claims; an orphan case (no anchor reachable) is
 formed only around a document no other cycle claims, so a customer receipt is never an unexplained P2P payment and a stand-alone Sales Order is never a P2P orphan.
 """
@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 import frappe
 
 from flowlane.intel.govern.keys import fingerprint
-from flowlane.intel.nodes import member_filters
+from flowlane.intel.nodes import NodeIndex
 
 NEW = "__new__"
 CASE = "Intel Case"
@@ -38,19 +38,39 @@ class CaseCtx:
 
 
 class Membership:
-	"""The documents a cycle claims: those of its member doctypes (anchor included) that match member_filters."""
+	"""The documents a cycle claims: those of its member doctypes (anchor included) that match member_filters.
+
+	Member rows are read once (nodes.NodeIndex). For a sub-typed DocType each claimed document's node id
+	(Stock Entry·Manufacture) is kept in `node_of`; `node()` falls back to the DocType.
+	"""
 
 	def __init__(self, cycle: str):
 		self.cycle = cycle
+		self.index = NodeIndex(cycle)
 		self.anchor_doctype = frappe.db.get_value("Intel Cycle", cycle, "anchor_doctype")
-		self.doctypes = set(frappe.get_all("Intel Cycle Member", filters={"parent": cycle}, pluck="member_doctype"))
-		self.doctypes.add(self.anchor_doctype)
-		filters = {doctype: member_filters(cycle, doctype) for doctype in sorted(self.doctypes)}
-		self.allowed = {
-			doctype: set(frappe.get_all(doctype, filters=f, pluck="name", limit_page_length=0))
-			for doctype, f in filters.items()
-			if f
-		}
+		self.doctypes = {d for d in [*self.index.doctypes, self.anchor_doctype] if d}
+		self.allowed: dict = {}
+		self.node_of: dict = {}
+		for doctype in sorted(self.doctypes):
+			filters, field = self.index.member_filters(doctype), self.index.field(doctype)
+			if field:
+				self.allowed[doctype] = self._subtyped(doctype, filters, field)
+			elif filters:
+				self.allowed[doctype] = set(frappe.get_all(doctype, filters=filters, pluck="name", limit_page_length=0))
+
+	def _subtyped(self, doctype: str, filters: dict, field: str) -> set:
+		names = set()
+		for row in frappe.get_all(doctype, filters=filters, fields=["name", field], limit_page_length=0):
+			node = self.index.node_for_value(doctype, row[field])
+			if node is None:
+				continue
+			names.add(row.name)
+			if node != doctype:
+				self.node_of[(doctype, row.name)] = node
+		return names
+
+	def node(self, doc: tuple) -> str:
+		return self.node_of.get(doc, doc[0])
 
 	def claims(self, node: tuple) -> bool:
 		doctype, name = node

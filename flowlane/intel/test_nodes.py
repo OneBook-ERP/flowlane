@@ -110,3 +110,29 @@ class TestNodes(IntegrationTestCase):
 			nodes.member_filters(CYCLE, "Stock Entry"),
 			{"purpose": ["in", ["Material Transfer", "Material Issue"]]},
 		)
+
+	def test_catch_all_plain_row(self):
+		cycle = frappe.get_doc("Intel Cycle", CYCLE)
+		cycle.append("members", {"member_doctype": "Stock Entry", "default_lane_hint": "Stock"})
+		cycle.save(ignore_permissions=True)
+		index = nodes.NodeIndex(CYCLE)
+		self.assertEqual(index.doc_node("Stock Entry", {"purpose": "Material Issue"}), "Stock Entry·Material Issue")
+		self.assertEqual(index.doc_node("Stock Entry", {"purpose": "Repack"}), "Stock Entry")
+		self.assertEqual(index.discriminator("Stock Entry"), (None, None))
+		self.assertEqual(index.member_filters("Stock Entry"), {})
+		self.assertIn("Stock Entry", index.node_ids())
+
+	def test_cycle_validates_discriminators(self):
+		cycle = frappe.get_doc("Intel Cycle", CYCLE)
+		cycle.append("members", {"member_doctype": "Stock Entry", "discriminator_field": "stock_entry_type", "discriminator_values": "X"})
+		self.assertRaises(frappe.ValidationError, cycle.save)
+		cycle.reload()
+		cycle.append("members", {"member_doctype": "Work Order", "discriminator_values": "X"})
+		self.assertRaises(frappe.ValidationError, cycle.save)
+
+	def test_index_reads_members_once(self):
+		index = nodes.NodeIndex(CYCLE)
+		with self.assertQueryCount(0):
+			index.member_filters("Stock Entry")
+			index.doc_node("Stock Entry", {"purpose": "Material Transfer"})
+			index.member_nodes()

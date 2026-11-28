@@ -108,9 +108,21 @@ class TestCycleGraph(IntegrationTestCase):
 		self.assertTrue(all(e["id"] != e["transition"] for e in mr_se))
 		self.assertEqual(graph["variants"][0]["edge_ids"], [pinned[0]["id"]])
 		self.assertTrue(graph["variants"][0]["available"])
-		# no variant names SE -> SE (make_stock_in_entry): explore every pair, outside any variant
+		# no variant names SE -> SE (make_stock_in_entry): one exploration edge (fan-out capped), first listed
+		# from-node to the first different to-node, outside any variant
 		se_se = [e for e in graph["edges"] if (e["method"] or "").endswith("make_stock_in_entry")]
-		self.assertEqual({(e["from"], e["to"]) for e in se_se}, {(a, b) for a in (se_mt, se_mi) for b in (se_mt, se_mi)})
+		self.assertEqual([(e["from"], e["to"]) for e in se_se], [(se_mt, se_mi)])
 		self.assertTrue(all(not e["in_variant"] for e in se_se))
 		self.assertEqual(len({e["id"] for e in graph["edges"]}), len(graph["edges"]))
 		self.assertNotIn(mr_mi, {e["from"] for e in mr_se})
+
+	def test_named_unlisted_subtype_yields_no_edge(self):
+		cycle = make_subtyped_cycle()
+		variant = frappe.get_doc("Intel Variant", {"cycle": cycle, "variant_name": "Requested transfer"})
+		variant.steps[0].to_subtype = "Repack"  # not listed for the cycle
+		variant.save(ignore_permissions=True)
+		graph = build_cycle_graph(cycle)
+		mr_se = [e for e in graph["edges"] if e["from"].startswith("Material Request") and e["to"].startswith("Stock Entry")]
+		self.assertEqual(mr_se, [])
+		self.assertFalse(graph["variants"][0]["available"])
+		self.assertEqual(graph["variants"][0]["edge_ids"], [])

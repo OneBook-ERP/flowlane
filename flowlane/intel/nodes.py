@@ -23,11 +23,21 @@ transition becomes edges between node ids:
 2. Named pairs = the (from node, to node) pairs that some variant step of the cycle names for that
    (from_doctype, to_doctype, kind), method-agnostic. A step's `from_subtype` / `to_subtype` picks one
    node; a step without one names every node of that DocType.
-3. If any candidate pair is named, only the named candidates become edges (a sub-typed doctype-level
-   transition never fans out into a cross product the business does not run).
-   If none is named, every candidate pair becomes an edge for exploration, with in_variant False.
+3. If some variant step names the (from_doctype, to_doctype, kind) triple, only the named candidates
+   become edges (a sub-typed doctype-level transition never fans out into a cross product the business
+   does not run). A named triple whose pairs match no candidate (a sub-type the cycle does not list)
+   yields no edge.
+   If no step names it, the transition is explored outside any variant (in_variant False): between plain
+   DocType nodes as before; when either end is sub-typed, as ONE edge per transition (fan-out capped),
+   from the first listed from-node to the first listed to-node, preferring a to-node different from the
+   from-node so a same-DocType hand-off (Stock Entry -> Stock Entry) does not read as a loop.
 4. Edge id = the transition name when both ends are plain DocType nodes (P2P/O2C byte-identical);
    otherwise `f"{transition}|{from node}|{to node}"`, and the edge also carries `transition`.
+
+Loading
+-------
+`NodeIndex(cycle)` reads the cycle's member rows once; mining, cases, checks and stats build one per
+run. The module-level helpers build a fresh index per call (fine for one-off reads, not for loops).
 
 Membership filters
 ------------------
@@ -69,61 +79,119 @@ def label(node: str) -> str:
 	return f"{doctype} · {subtype}" if subtype else doctype
 
 
+class NodeIndex:
+	"""One cycle's member rows, loaded once: nodes, discriminators, document -> node."""
+
+	def __init__(self, cycle: str):
+		self.cycle = cycle
+		self.rows = _member_rows(cycle)
+		self._by_doctype: dict = {}
+		for row in self.rows:
+			self._by_doctype.setdefault(row.member_doctype, []).append(row)
+
+	@property
+	def doctypes(self) -> list[str]:
+		return list(self._by_doctype)
+
+	def member_nodes(self) -> list[dict]:
+		"""One entry per listed sub-type value (or one with subtype None), in member order, unique by node id."""
+		entries, seen = [], set()
+		for row in self.rows:
+			for subtype in _values(row) or [None]:
+				node = node_id(row.member_doctype, subtype)
+				if node in seen:
+					continue
+				seen.add(node)
+				entries.append(
+					{
+						"id": node,
+						"doctype": row.member_doctype,
+						"subtype": subtype,
+						"lane_hint": row.default_lane_hint,
+						"is_start": bool(row.is_start),
+						"is_end": bool(row.is_end),
+					}
+				)
+		return entries
+
+	def node_ids(self) -> set[str]:
+		return {entry["id"] for entry in self.member_nodes()}
+
+	def field(self, doctype: str) -> str | None:
+		"""The discriminator field of a DocType that has at least one sub-typed row (catch-all row or not)."""
+		return next((r.discriminator_field for r in self._by_doctype.get(doctype, []) if _values(r)), None)
+
+	def discriminator(self, doctype: str) -> tuple[str | None, list[str] | None]:
+		"""(field, listed values) for a sub-typed member; (None, None) when any row of it is undiscriminated."""
+		rows = self._by_doctype.get(doctype, [])
+		if not rows or any(not _values(r) for r in rows):
+			return None, None
+		values = [v for r in rows for v in _values(r)]
+		return rows[0].discriminator_field, list(dict.fromkeys(values))
+
+	def doc_node(self, doctype: str, doc_or_values) -> str | None:
+		"""Node id of a document in the cycle, or None when it is not a member (unlisted sub-type value).
+
+		`doc_or_values` is a Document, a dict of field values, or the document name (value read from the DB).
+		"""
+		rows = self._by_doctype.get(doctype)
+		if not rows:
+			return None
+		field = self.field(doctype)
+		if not field:
+			return doctype
+		return self.node_for_value(doctype, _value_of(doctype, doc_or_values, field))
+
+	def node_for_value(self, doctype: str, value) -> str | None:
+		rows = self._by_doctype.get(doctype, [])
+		if any(value in _values(r) for r in rows):
+			return node_id(doctype, value)
+		return doctype if any(not _values(r) for r in rows) else None
+
+	def member_filters(self, doctype: str) -> dict:
+		"""Filters a document of `doctype` must match to belong to the cycle (discriminator + MEMBER_FILTERS)."""
+		filters = dict(MEMBER_FILTERS.get((self.cycle, doctype), {}))
+		field, values = self.discriminator(doctype)
+		if field:
+			filters[field] = ["in", values]
+		return filters
+
+
 def member_nodes(cycle: str) -> list[dict]:
-	"""One entry per listed sub-type value (or one with subtype None), in member order, unique by node id."""
-	entries, seen = [], set()
-	for row in _member_rows(cycle):
-		for subtype in _values(row) or [None]:
-			node = node_id(row.member_doctype, subtype)
-			if node in seen:
-				continue
-			seen.add(node)
-			entries.append(
-				{
-					"id": node,
-					"doctype": row.member_doctype,
-					"subtype": subtype,
-					"lane_hint": row.default_lane_hint,
-					"is_start": bool(row.is_start),
-					"is_end": bool(row.is_end),
-				}
-			)
-	return entries
+	return NodeIndex(cycle).member_nodes()
 
 
 def discriminator(cycle: str, doctype: str) -> tuple[str | None, list[str] | None]:
-	"""(field, listed values) for a sub-typed member; (None, None) when any row of it is undiscriminated."""
-	rows = [r for r in _member_rows(cycle) if r.member_doctype == doctype]
-	if not rows or any(not _values(r) for r in rows):
-		return None, None
-	values = [v for r in rows for v in _values(r)]
-	return rows[0].discriminator_field, list(dict.fromkeys(values))
+	return NodeIndex(cycle).discriminator(doctype)
 
 
 def doc_node(cycle: str, doctype: str, doc_or_values) -> str | None:
-	"""Node id of a document in the cycle, or None when it is not a member (unlisted sub-type value).
-
-	`doc_or_values` is a Document, a dict of field values, or the document name (value read from the DB).
-	"""
-	rows = [r for r in _member_rows(cycle) if r.member_doctype == doctype]
-	if not rows:
-		return None
-	field = next((r.discriminator_field for r in rows if _values(r)), None)
-	if not field:
-		return doctype
-	value = _value_of(doctype, doc_or_values, field)
-	if any(value in _values(r) for r in rows):
-		return node_id(doctype, value)
-	return doctype if any(not _values(r) for r in rows) else None
+	return NodeIndex(cycle).doc_node(doctype, doc_or_values)
 
 
 def member_filters(cycle: str, doctype: str) -> dict:
-	"""Filters a document of `doctype` must match to belong to `cycle` (discriminator + MEMBER_FILTERS)."""
-	filters = dict(MEMBER_FILTERS.get((cycle, doctype), {}))
-	field, values = discriminator(cycle, doctype)
-	if field:
-		filters[field] = ["in", values]
-	return filters
+	return NodeIndex(cycle).member_filters(doctype)
+
+
+def discriminator_fields() -> dict[str, str]:
+	"""DocType -> discriminator field over every cycle (rows of one DocType agree; validated on Intel Cycle)."""
+	rows = frappe.get_all(
+		"Intel Cycle Member",
+		filters={"parenttype": "Intel Cycle", "discriminator_field": ["is", "set"]},
+		fields=["member_doctype", "discriminator_field", "discriminator_values"],
+		order_by="parent asc, idx asc",
+	)
+	out: dict = {}
+	for row in rows:
+		if _values(row):
+			out.setdefault(row.member_doctype, row.discriminator_field)
+	return out
+
+
+def from_label(text: str) -> str:
+	"""Inverse of `label`: "Stock Entry · Manufacture" -> "Stock Entry·Manufacture"."""
+	doctype, sep, subtype = text.partition(f" {SEP} ")
+	return node_id(doctype, subtype) if sep else text
 
 
 def nodes_by_doctype(node_ids) -> dict[str, list[str]]:
@@ -138,14 +206,24 @@ def step_nodes(doctype: str, subtype: str | None, grouped: dict) -> list[str]:
 	return [node_id(doctype, subtype)] if subtype else grouped.get(doctype, [doctype])
 
 
-def edge_pairs(from_nodes: list, to_nodes: list, kind: str, named: set) -> list[tuple[str, str]]:
-	"""(from node, to node) pairs one doctype-level transition yields; rule in the module docstring."""
+def edge_pairs(from_nodes: list, to_nodes: list, kind: str, named: set | None) -> list[tuple[str, str]]:
+	"""(from node, to node) pairs one doctype-level transition yields; `named` is None when no variant step
+	names its (from_doctype, to_doctype, kind). Rule in the module docstring."""
 	if kind in LOOP_KINDS and from_nodes == to_nodes:
 		candidates = [(n, n) for n in from_nodes]
 	else:
 		candidates = [(f, t) for f in from_nodes for t in to_nodes]
-	chosen = [pair for pair in candidates if pair in named]
-	return chosen or candidates
+	if named is not None:
+		return [pair for pair in candidates if pair in named]
+	if len(candidates) <= 1 or not _subtyped(from_nodes + to_nodes) or kind in LOOP_KINDS and from_nodes == to_nodes:
+		return candidates
+	source = from_nodes[0]
+	target = next((t for t in to_nodes if t != source), to_nodes[0])
+	return [(source, target)]
+
+
+def _subtyped(node_list: list) -> bool:
+	return any(split(n)[1] for n in node_list)
 
 
 def edge_id(transition: str, from_node: str, to_node: str, from_doctype: str, to_doctype: str) -> str:
