@@ -9,8 +9,8 @@ from flowlane.intel.nodes import node_id
 def get_cycle_graph(cycle: str) -> dict:
 	frappe.has_permission("Intel Cycle", "read", throw=True)
 	graph = build_cycle_graph(cycle)
-	observed = _observed(cycle)
-	for edge in graph["edges"]:
+	observed = _observed()
+	for edge in graph["edges"] + graph["code_outside"]:
 		edge["observed"] = observed.get((edge["from"], edge["to"]), 0)
 	return graph
 
@@ -21,16 +21,21 @@ def get_lifecycle(doctype: str) -> dict:
 	return build_lifecycle(doctype)
 
 
-def _observed(cycle: str) -> dict:
-	"""(from node, to node) -> hand-offs mining counted in this cycle's cases (all companies and months)."""
+def _observed() -> dict:
+	"""(from node, to node) -> Doc Links mining wrote between them. Read from the links, not Intel Edge Stat: stats
+	count only documents inside a cycle's cases, and a document a hook raises often belongs to no case yet.
+
+	Counted under both the plain DocType pair and the sub-typed node pair: a cycle that does not split Material
+	Request by type still sees links stored with `to_subtype = Purchase`."""
 	rows = frappe.get_all(
-		"Intel Edge Stat",
-		filters={"cycle": cycle},
-		fields=["from_doctype", "from_subtype", "to_doctype", "to_subtype", "count"],
+		"Intel Doc Link",
+		fields=["from_doctype", "from_subtype", "to_doctype", "to_subtype", {"COUNT": "*", "as": "n"}],
+		group_by="from_doctype, from_subtype, to_doctype, to_subtype",
 		limit_page_length=0,
 	)
 	out: dict = {}
 	for r in rows:
-		key = (node_id(r.from_doctype, r.from_subtype), node_id(r.to_doctype, r.to_subtype))
-		out[key] = out.get(key, 0) + (r.count or 0)
+		keys = {(r.from_doctype, r.to_doctype), (node_id(r.from_doctype, r.from_subtype), node_id(r.to_doctype, r.to_subtype))}
+		for key in keys:
+			out[key] = out.get(key, 0) + r.n
 	return out

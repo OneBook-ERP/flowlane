@@ -55,8 +55,11 @@ def _company(company: str, truth: dict) -> dict:
 	result["direct_pos"] = _metric(sorted(truth.get("direct_pos", [])), sorted(direct))
 	result.update(_exception_metrics(company, truth))
 	result.update(_case_metrics(company, "P2P", truth))
+	custom = truth.get("custom_code") or {}
 	if truth.get("o2c"):
-		result.update(_o2c(company, truth["o2c"]))
+		result.update(_o2c(company, truth["o2c"], len(custom.get("chains") or {})))
+	if custom:
+		result.update(_custom_code(custom))
 	if truth.get("mfg"):
 		result.update(_mfg(company, truth["mfg"]))
 	if truth.get("inv"):
@@ -116,7 +119,7 @@ def _exception_metrics(company: str, truth: dict) -> dict:
 # ------------------------------------------------------------------ order to cash (by names, over the O2C demo customer's documents)
 
 
-def _o2c(company: str, truth: dict) -> dict:
+def _o2c(company: str, truth: dict, extra_cases: int = 0) -> dict:
 	from flowlane.intel.demo.masters import O2C_CUSTOMER
 
 	sos = frappe.get_all(SO, filters={"company": company, "customer": O2C_CUSTOMER, "docstatus": ["!=", 2]}, pluck="name", limit_page_length=0)
@@ -143,8 +146,20 @@ def _o2c(company: str, truth: dict) -> dict:
 		"o2c_invoice_before_delivery_sis": _metric(sorted(truth["sibf_sis"]), sorted(billed_first)),
 	}
 	result.update(_o2c_exceptions(company, truth))
-	result.update(_case_metrics(company, "O2C", truth, "o2c_"))
+	result.update(_case_metrics(company, "O2C", {**truth, "cases": truth["cases"] + extra_cases}, "o2c_"))
 	return result
+
+
+def _custom_code(truth: dict) -> dict:
+	"""intel_custom_demo: every recorded Sales Order is linked to the Material Request its hook raised."""
+	chains = truth["chains"]
+	links = frappe.get_all(
+		"Intel Doc Link",
+		filters={"from_doctype": SO, "from_name": ["in", [*chains, ""]], "to_doctype": "Material Request"},
+		fields=["from_name", "to_name"],
+		limit_page_length=0,
+	)
+	return {"custom_code_so_to_mr": _metric(sorted(chains.items()), sorted((x.from_name, x.to_name) for x in links))}
 
 
 def _o2c_exceptions(company: str, truth: dict) -> dict:

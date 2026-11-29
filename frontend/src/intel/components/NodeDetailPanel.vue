@@ -4,7 +4,11 @@
 import { computed } from 'vue'
 import { nodeDoctype } from '@/intel/diagram/nodeLabel.js'
 
-const props = defineProps({ node: { type: Object, required: true }, edges: { type: Array, default: () => [] } })
+const props = defineProps({
+  node: { type: Object, required: true },
+  edges: { type: Array, default: () => [] },
+  outside: { type: Array, default: () => [] }, // custom Code edges to DocTypes outside this cycle
+})
 defineEmits(['close'])
 
 const MARKER_LABELS = {
@@ -25,11 +29,11 @@ const markerRows = computed(() => {
 })
 // Documents code builds by hand to or from this step, and paths an app has overridden.
 const codeRows = computed(() =>
-  props.edges
+  [...props.edges, ...props.outside.map((e) => ({ ...e, outside: true }))]
     .filter((e) => (e.kind === 'Code' || e.overridden_by) && (e.from === props.node.id || e.to === props.node.id))
     .map((e) => ({
-      id: e.id,
-      other: e.from === props.node.id ? `→ ${e.to}` : `← ${e.from}`,
+      id: `${e.id}|${e.from}|${e.to}`,
+      other: (e.from === props.node.id ? `→ ${e.to}` : `← ${e.from}`) + (e.outside ? ' (outside this cycle)' : ''),
       detail: e.kind === 'Code'
         ? [e.app, e.inferred_via, e.observed ? `seen ${e.observed}×` : null].filter(Boolean).join(' · ')
         : `overridden by ${e.overridden_by}`,

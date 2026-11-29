@@ -147,7 +147,7 @@ class TestCodeTransitions(IntegrationTestCase):
 			run_extraction()
 		# Work Order -> Stock Entry is a Header Link spec; Sales Order -> Material Request a Mapper
 		self.assertEqual(_code("Work Order", "Stock Entry"), [])
-		self.assertEqual(_code("Sales Order", "Material Request"), [])
+		self.assertEqual(_code("Sales Order", "Material Request", is_custom_app=0), [])
 		mapper = _get("Sales Order", "Material Request", "Mapper")
 		self.assertFalse(frappe.db.get_value("Intel Transition", mapper.name, "overridden_by"))
 
@@ -159,8 +159,8 @@ class TestCodeTransitions(IntegrationTestCase):
 		self.assertEqual((row.link_child_doctype, row.link_field), ("Material Request Item", "sales_order"))
 		self.assertTrue(row.method.startswith(f"code:{CUSTOM}.make_mr:"))
 		self.assertTrue(_get("Sales Order", "Material Request", "Mapper"))
-		run_extraction()  # hook gone: the inferred edge is deactivated
-		self.assertEqual(_code("Sales Order", "Material Request"), [])
+		run_extraction()  # fixture hook gone: its inferred edge is deactivated (a real app's hook may remain)
+		self.assertEqual([r for r in _code("Sales Order", "Material Request") if r.method.startswith(f"code:{CUSTOM}.")], [])
 
 	def test_bad_hook_path_ignored(self):
 		events = {"*": {"on_submit": ["erpnext.x.y"]}, "Sales Order": {"on_submit": ["nope.a.b", "erpnext.no.such.f", "x"]}}
@@ -174,5 +174,8 @@ class TestCodeTransitions(IntegrationTestCase):
 		rows = frappe.get_all("Intel Transition", filters={"method": PO_TO_PR, "active": 1}, fields=["kind", "overridden_by"])
 		self.assertTrue(rows)
 		self.assertTrue(all(r.overridden_by == "flowlane.demo_fixture.overrides.make_purchase_receipt" for r in rows))
-		run_extraction()
-		self.assertFalse(frappe.db.get_value("Intel Transition", {"method": PO_TO_PR, "active": 1}, "overridden_by"))
+		run_extraction()  # the fixture override is gone (a real app may still override the method)
+		self.assertNotEqual(
+			frappe.db.get_value("Intel Transition", {"method": PO_TO_PR, "active": 1}, "overridden_by"),
+			"flowlane.demo_fixture.overrides.make_purchase_receipt",
+		)

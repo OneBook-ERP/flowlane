@@ -34,7 +34,7 @@ def build_cycle_graph(cycle: str) -> dict:
 	gates = site_config.gate_states(cycle)
 	variant_steps = _variant_steps(cycle, index)
 	grouped = cycle_nodes.nodes_by_doctype(node_ids)
-	edges, stubs, related = _edges(grouped, gates, _named_pairs(variant_steps, grouped))
+	edges, stubs, related, outside = _edges(grouped, gates, _named_pairs(variant_steps, grouped))
 	variants = [_variant(row, steps, edges, grouped) for row, steps in variant_steps]
 	_tag_edges(edges, variants)
 	return {
@@ -44,6 +44,7 @@ def build_cycle_graph(cycle: str) -> dict:
 		"edges": edges,
 		"stubs": stubs,
 		"related": related,
+		"code_outside": outside,
 		"variants": variants,
 		"notes": notes,
 	}
@@ -97,9 +98,11 @@ def _lanes(nodes: list) -> list[str]:
 	return lanes
 
 
-def _edges(grouped: dict, gates: list, named: dict) -> tuple[list, list, list]:
+def _edges(grouped: dict, gates: list, named: dict) -> tuple[list, list, list, list]:
+	"""`outside`: custom-app Code edges from a member to a DocType outside the cycle (a hook raising a document of
+	another cycle), so the explorer can still list them on the source step."""
 	rows = frappe.get_all("Intel Transition", filters={"active": 1}, fields=EDGE_FIELDS, order_by="name asc")
-	edges, stubs, related, seen = [], [], [], set()
+	edges, stubs, related, outside, seen = [], [], [], [], set()
 	for row in rows:
 		from_nodes = grouped.get(row.from_doctype)
 		if not from_nodes:
@@ -111,11 +114,26 @@ def _edges(grouped: dict, gates: list, named: dict) -> tuple[list, list, list]:
 		elif to_nodes:
 			edges.extend(_edge(row, gates, *pair) for pair in _pairs(from_nodes, to_nodes, row, named))
 		else:
+			if row.kind == "Code" and row.is_custom_app:
+				outside.extend(_outside(row, from_node) for from_node in from_nodes)
 			for from_node in from_nodes:
 				if (from_node, row.to_doctype) not in seen:
 					seen.add((from_node, row.to_doctype))
 					stubs.append({"from": from_node, "to": row.to_doctype})
-	return edges, stubs, related
+	return edges, stubs, related, outside
+
+
+def _outside(row, from_node: str) -> dict:
+	return {
+		"id": row.name,
+		"from": from_node,
+		"to": row.to_doctype,
+		"kind": row.kind,
+		"app": row.app,
+		"is_custom_app": True,
+		"inferred_via": row.inferred_via,
+		"source": _source(row),
+	}
 
 
 def _pairs(from_nodes: list, to_nodes: list, row, named: dict) -> list:

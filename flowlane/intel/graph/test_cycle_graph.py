@@ -151,3 +151,19 @@ class TestCycleGraph(IntegrationTestCase):
 		self.assertEqual(code["inferred_via"], "Hook:on_submit")
 		self.assertIsInstance(code["observed"], int)
 		self.assertTrue(all(not e["in_variant"] for e in graph["edges"] if e["kind"] == "Code"))
+
+	def test_custom_code_edge_leaving_the_cycle_listed(self):
+		row = {
+			"doctype": "Intel Transition",
+			"from_doctype": "Purchase Order",
+			"to_doctype": "Project",
+			"kind": "Code",
+			"app": "demo_app",
+			"inferred_via": "Hook:on_submit",
+			"active": 1,
+		}
+		frappe.get_doc({**row, "fingerprint": frappe.generate_hash(length=40), "method": "code:f.a:1", "is_custom_app": 1}).insert(ignore_permissions=True)
+		frappe.get_doc({**row, "fingerprint": frappe.generate_hash(length=40), "method": "code:f.b:1", "is_custom_app": 0}).insert(ignore_permissions=True)
+		self.addCleanup(frappe.db.rollback)
+		outside = [e for e in build_cycle_graph("P2P")["code_outside"] if e["to"] == "Project"]
+		self.assertEqual([(e["from"], e["app"], e["inferred_via"]) for e in outside], [("Purchase Order", "demo_app", "Hook:on_submit")])

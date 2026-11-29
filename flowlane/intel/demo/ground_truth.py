@@ -158,3 +158,12 @@ def backfill_from_documents() -> dict:
 		t["unmapped_user_docs"] = sorted(frappe.get_all("Sales Order", filters={"company": company, "owner": neha, "docstatus": ["!=", 2]}, pluck="name", limit_page_length=0))
 	save(truth)
 	return {c: {k: len(t[k]) for k in ("direct_pos", "unmapped_user_docs")} for c, t in truth["companies"].items()}
+
+
+def record_custom_orders(company: str, chains: dict[str, str]) -> dict:
+	"""Record a custom app's demo orders (intel_custom_demo): {Sales Order: Material Request its on_submit hook raised}.
+	Each order is an O2C case of its own (no quotation, nothing delivered yet); verify expects the SO -> MR links."""
+	truth = load()
+	truth["companies"][company]["custom_code"] = {"chains": dict(sorted(chains.items()))}
+	save(truth)
+	return truth["companies"][company]["custom_code"]

@@ -124,6 +124,12 @@ submit / cancel; steps outside ERPNext come from manual entries or an **Intel Im
   kind); standard-app Code edges are not mined. For path checks a Code link counts as a creation link, like a
   Mapper or Header Link.
 
+**Demo:** the `intel_custom_demo` app (own repo, installed on the demo site only) raises a draft Material Request
+from `Sales Order.on_submit` for "Demo Custom Customer" and overrides `make_purchase_receipt`.
+`intel_custom_demo.demo.make_orders()` creates five such orders and records them in the ground truth
+(`custom_code`), so `verify()` expects their five O2C cases and the five SO -> MR links. A custom Code edge to a
+DocType outside the cycle (Material Request in O2C) is listed in the step panel under "From code".
+
 **Not captured from code (current limits)**
 
 - Calls whose DocType is a variable, documents built more than one call away from a hook handler, and
