@@ -12,6 +12,15 @@ CONDITION_RE = re.compile(r"^doc\.(\w+)\s*(==|!=|>=|<=|>|<)\s*(.+)$")
 
 
 def lane_for(doctype: str, hint: str | None) -> dict:
+	"""Lane = the role family that submits the DocType (the hint breaks ties). A hint naming a family that only creates it
+	wins over the submitters: the claimant files an Expense Claim, the approver only submits it (Employee lane, not
+	Expense Approver). Members whose hint matches a submitter, or that have no hint, are unaffected."""
+	if hint:
+		creators = _roles_with_perm(doctype, "create")
+		submitters = _roles_with_perm(doctype, "submit")
+		match = [r for r in creators if role_family(r).lower() == hint.lower()]
+		if match and not any(role_family(r).lower() == hint.lower() for r in submitters):
+			return {"lane": role_family(match[0]), "roles": creators, "source": "create"}
 	for perm, source in (("submit", "submit"), ("create", "create")):
 		roles = _roles_with_perm(doctype, perm)
 		if roles:

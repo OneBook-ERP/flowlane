@@ -63,6 +63,11 @@ class Membership:
 				self.allowed[doctype] = self._subtyped(doctype, filters, field)
 			elif filters:
 				self.allowed[doctype] = set(frappe.get_all(doctype, filters=filters, pluck="name", limit_page_length=0))
+			rule = self.index.child_filter(doctype)
+			if rule:
+				if doctype not in self.allowed:
+					self.allowed[doctype] = set(frappe.get_all(doctype, pluck="name", limit_page_length=0))
+				self.allowed[doctype] = _by_children(self.allowed[doctype], doctype, rule)
 
 	def _subtyped(self, doctype: str, filters: dict, field: str) -> set:
 		names = set()
@@ -81,6 +86,21 @@ class Membership:
 	def claims(self, node: tuple) -> bool:
 		doctype, name = node
 		return doctype in self.doctypes and (doctype not in self.allowed or name in self.allowed[doctype])
+
+
+def _by_children(names: set, doctype: str, rule: dict) -> set:
+	"""Keep the documents whose `rule["child"]` rows have a `field` value in `include` (if given) and none in `exclude`."""
+
+	def parents(values):
+		return set(
+			frappe.get_all(rule["child"], filters={"parenttype": doctype, rule["field"]: ["in", values]}, pluck="parent", distinct=True, limit_page_length=0)
+		)
+
+	if rule.get("include"):
+		names = names & parents(rule["include"])
+	if rule.get("exclude"):
+		names = names - parents(rule["exclude"])
+	return names
 
 
 class Graph:
@@ -232,8 +252,11 @@ def build_cases(cycle: str, since: str | None = None, company: str | None = None
 	rebuilt (a downstream-only change reaches its anchor through the links). `company` restricts to one company.
 	`touched` in the result lists the names of the cases written.
 	"""
-	graph = Graph(cycle)
 	stats = {"cases": 0, "created": 0, "updated": 0, "measured": 0, "unmeasured": 0, "orphans": 0, "touched": []}
+	app = frappe.db.get_value("Intel Cycle", cycle, "required_app")
+	if app and app not in frappe.get_installed_apps():
+		return stats  # e.g. EXP without hrms: its employee payments would be orphans of a cycle the site cannot run
+	graph = Graph(cycle)
 	covered: set = set()
 	changed = graph.changed_docs(since, company) if since else None
 	for ctx in _anchor_cases(graph, changed, covered, company):

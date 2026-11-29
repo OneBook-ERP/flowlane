@@ -57,21 +57,6 @@
  },
  {
   "cycle": "HTP",
-  "variant_name": "Manual bank payment",
-  "plain_description": "Salaries are paid by a bank entry made by hand, not from the payroll entry.",
-  "is_default": 0,
-  "steps": [
-   {
-    "sequence": 1,
-    "from_doctype": "__new__",
-    "to_doctype": "Journal Entry",
-    "kind": "Manual",
-    "to_subtype": "Bank Entry"
-   }
-  ]
- },
- {
-  "cycle": "HTP",
   "variant_name": "Cancel & amend",
   "plain_description": "Payroll entry or salary slip cancelled and amended.",
   "is_default": 0,

@@ -42,7 +42,7 @@
  {
   "cycle": "EXP",
   "variant_name": "Advance return",
-  "plain_description": "Unused advance returned by the employee through a bank entry.",
+  "plain_description": "Unused advance returned by the employee through a bank or cash entry (HRMS books a Cash Entry unless the mode of payment is a bank).",
   "is_default": 0,
   "steps": [
    {
@@ -51,6 +51,13 @@
     "to_doctype": "Journal Entry",
     "kind": "Payment Reference",
     "to_subtype": "Bank Entry"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Employee Advance",
+    "to_doctype": "Journal Entry",
+    "kind": "Payment Reference",
+    "to_subtype": "Cash Entry"
    }
   ]
  },

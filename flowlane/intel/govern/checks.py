@@ -54,12 +54,13 @@ def run_checks(cycle: str, since: str | None = None, company: str | None = None,
 	produced: set = set()
 	frappe.local.intel_checks_cache = {}  # workflows and user lanes are read once per run
 	try:
+		system = graph.membership.index.system_booked()
 		names = frappe.get_all(CASE, filters=filters, pluck="name", order_by="name asc", limit_page_length=0)
 		for name in names:
 			case = frappe.get_doc(CASE, name)
 			if case.pack not in snapshots:
 				snapshots[case.pack] = json.loads(frappe.db.get_value("Intel Signed Pack", case.pack, "snapshot") or "{}")
-			_check_case(case, case_ctx(graph, case), snapshots[case.pack], stats, produced)
+			_check_case(case, case_ctx(graph, case), snapshots[case.pack], stats, produced, system)
 		stats["stale"] = _mark_stale(names, produced)
 	finally:
 		frappe.local.intel_checks_cache = None
@@ -75,8 +76,8 @@ def _cached(key: str, load):
 	return cache[key]
 
 
-def _check_case(case, ctx, snapshot: dict, stats: dict, produced: set) -> None:
-	paths, roles, approvals = check_paths(ctx, snapshot), check_roles(ctx, snapshot), check_approvals(ctx, snapshot)
+def _check_case(case, ctx, snapshot: dict, stats: dict, produced: set, system: set | None = None) -> None:
+	paths, roles, approvals = check_paths(ctx, snapshot), check_roles(ctx, snapshot, system), check_approvals(ctx, snapshot)
 	found = paths + roles + approvals
 	for exc in found:
 		fp, created = _upsert_exception(case, exc)
@@ -156,13 +157,20 @@ def _expected_into(pairs: set, node: str) -> str:
 # ------------------------------------------------------------------ roles
 
 
-def check_roles(case, snapshot: dict) -> list[dict]:
+def check_roles(case, snapshot: dict, system_nodes: set | None = None) -> list[dict]:
+	"""`system_nodes`: nodes the application books by itself inside another step (Intel Cycle Member `system_booked`, e.g.
+	the payroll accrual journal, submitted in the HR user's slip-submission request). Their events are not role-checked;
+	the case notes the skip so it stays visible."""
+	system_nodes = system_nodes or set()
 	allowed: dict = {}
 	for r in snapshot.get("roles", []):
 		allowed.setdefault((r["doctype_name"], r["action"]), set()).add(r["lane"])
 	lanes = _user_lanes()
 	grouped: dict = {}
-	for ev in _events(case.docs, tuple(ACTIONS)):
+	booked = {d for d in case.docs if _node(case, d) in system_nodes}
+	for node in sorted({_node(case, d) for d in booked}):
+		_note(case, f"role not checked: {nodes.label(node)} is booked by the system inside another step")
+	for ev in _events([d for d in case.docs if d not in booked], tuple(ACTIONS)):
 		action = ACTIONS[ev.event]
 		if ev.user in IGNORED_USERS or (ev.ref_doctype, action) not in allowed:
 			continue

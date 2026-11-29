@@ -10,7 +10,8 @@
   "is_start",
   "is_end",
   "discriminator_field",
-  "discriminator_values"
+  "discriminator_values",
+  "system_booked"
  ],
  "fields": [
   {
@@ -50,12 +51,19 @@
    "fieldtype": "Small Text",
    "label": "Discriminator Values",
    "description": "One value per line; each is its own node. Documents with other values are not members"
+  },
+  {
+   "fieldname": "system_booked",
+   "fieldtype": "Check",
+   "label": "System Booked",
+   "default": "0",
+   "description": "The application books this step by itself inside another step's request (e.g. the payroll accrual journal). Role checks skip it; cases note the skip."
   }
  ],
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-11-28 00:00:00.000000",
+ "modified": "2026-11-29 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "name": "Intel Cycle Member",

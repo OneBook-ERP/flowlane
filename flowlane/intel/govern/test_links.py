@@ -268,14 +268,58 @@ class TestHrmsLinks(IntegrationTestCase):
 		self.tn = tn
 		self.since = add_to_date(now_datetime(), minutes=-1)
 
-	def _journal(self, references: list) -> str:
-		je = self.tn.raw_doc("Journal Entry", TEST_COMPANY, voucher_type="Journal Entry")
-		for idx, (doctype, name) in enumerate(references, start=1):
+	def _journal(self, references: list, voucher_type: str = "Journal Entry") -> str:
+		je = self.tn.raw_doc("Journal Entry", TEST_COMPANY, voucher_type=voucher_type)
+		for idx, (doctype, name) in enumerate(references or [(None, None)], start=1):
 			row = frappe.new_doc("Journal Entry Account")
 			row.update({"parent": je, "parenttype": "Journal Entry", "parentfield": "accounts", "idx": idx, "reference_type": doctype, "reference_name": name})
 			row.name = frappe.generate_hash(length=10)
 			row.db_insert()
 		return je
+
+	def _owners(self, doc) -> list:
+		from flowlane.intel.govern import cases
+
+		return [c for c in ("P2P", "O2C", "MFG", "INV", "HTP", "EXP") if cases.Membership(c).claims(doc)]
+
+	def test_unreferenced_bank_entry_in_no_cycle(self):
+		je = self._journal([], "Bank Entry")
+		self.assertEqual(self._owners(("Journal Entry", je)), [])
+
+	def test_journal_owned_by_its_reference(self):
+		payroll = self.tn.raw_doc("Payroll Entry", TEST_COMPANY)
+		claim = self.tn.raw_doc("Expense Claim", TEST_COMPANY)
+		self.assertEqual(self._owners(("Journal Entry", self._journal([("Payroll Entry", payroll)], "Bank Entry"))), ["HTP"])
+		self.assertEqual(self._owners(("Journal Entry", self._journal([("Expense Claim", claim)], "Bank Entry"))), ["EXP"])
+		# both references: one owner, payroll wins (nodes.CHILD_FILTERS)
+		both = self._journal([("Payroll Entry", payroll), ("Expense Claim", claim)])
+		self.assertEqual(self._owners(("Journal Entry", both)), ["HTP"])
+
+	def test_employee_payment_of_payroll_journal_not_expense(self):
+		from flowlane.intel.govern import cases
+
+		payroll = self.tn.raw_doc("Payroll Entry", TEST_COMPANY)
+		accrual = self._journal([("Payroll Entry", payroll)])
+		pe = self.tn.raw_doc("Payment Entry", TEST_COMPANY, party_type="Employee", payment_type="Pay")
+		row = frappe.new_doc("Payment Entry Reference")
+		row.update({"parent": pe, "parenttype": "Payment Entry", "parentfield": "references", "idx": 1, "reference_doctype": "Journal Entry", "reference_name": accrual})
+		row.name = frappe.generate_hash(length=10)
+		row.db_insert()
+		mine_links(self.since)
+		self.assertEqual(self._owners(("Payment Entry", pe)), [])
+		cases.build_cases("EXP", company=TEST_COMPANY)
+		self.assertFalse(frappe.db.exists("Intel Case", {"cycle": "EXP", "anchor_name": ["in", [pe, accrual]]}))
+
+	def test_unallocated_advance_row_not_mined(self):
+		advance, other = (self.tn.raw_doc("Employee Advance", TEST_COMPANY) for _ in range(2))
+		claim = self.tn.raw_doc("Expense Claim", TEST_COMPANY)
+		for idx, (name, allocated) in enumerate(((advance, 500), (other, 0)), start=1):
+			row = frappe.new_doc("Expense Claim Advance")
+			row.update({"parent": claim, "parenttype": "Expense Claim", "parentfield": "advances", "idx": idx, "employee_advance": name, "allocated_amount": allocated, "unclaimed_amount": 500})
+			row.name = frappe.generate_hash(length=10)
+			row.db_insert()
+		mine_links(self.since)
+		self.assertEqual(frappe.get_all("Intel Doc Link", filters={"to_name": claim}, pluck="from_name"), [advance])
 
 	def test_je_multi_reference(self):
 		first, second = (self.tn.raw_doc("Payroll Entry", TEST_COMPANY) for _ in range(2))

@@ -30,7 +30,20 @@ def ensure_catalog() -> dict:
 		rows = json.loads((SEED_DIR / filename).read_text())
 		counts[doctype] = sum(_upsert(doctype, key_fields, row) for row in rows)
 	counts["Intel Variant"] = _load_variants()
+	_retire_variants()
 	return counts
+
+
+# Seeded variants withdrawn from the catalogue (non-custom rows are deleted; signed packs keep their frozen snapshot).
+# HTP "Manual bank payment": a bank entry with no payroll reference belongs to no cycle (nodes.CHILD_FILTERS), so the
+# variant could be designed but never measured.
+RETIRED_VARIANTS = (("HTP", "Manual bank payment"),)
+
+
+def _retire_variants() -> None:
+	for cycle, variant in RETIRED_VARIANTS:
+		for name in frappe.get_all("Intel Variant", filters={"cycle": cycle, "variant_name": variant, "custom": 0}, pluck="name"):
+			frappe.delete_doc("Intel Variant", name, force=True, ignore_permissions=True)
 
 
 def _load_variants() -> int:

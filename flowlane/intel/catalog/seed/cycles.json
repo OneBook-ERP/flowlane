@@ -255,7 +255,8 @@
     "is_start": 0,
     "is_end": 0,
     "discriminator_field": "voucher_type",
-    "discriminator_values": "Journal Entry"
+    "discriminator_values": "Journal Entry",
+    "system_booked": 1
    },
    {
     "member_doctype": "Journal Entry",
@@ -263,7 +264,7 @@
     "is_start": 0,
     "is_end": 1,
     "discriminator_field": "voucher_type",
-    "discriminator_values": "Bank Entry"
+    "discriminator_values": "Bank Entry\nCash Entry"
    }
   ]
  },
@@ -297,7 +298,7 @@
     "is_start": 0,
     "is_end": 1,
     "discriminator_field": "voucher_type",
-    "discriminator_values": "Bank Entry"
+    "discriminator_values": "Bank Entry\nCash Entry"
    },
    {
     "member_doctype": "Journal Entry",

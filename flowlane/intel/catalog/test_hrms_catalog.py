@@ -33,13 +33,13 @@ class TestHrmsCatalog(IntegrationTestCase):
 		self.assertEqual((htp.required_app, exp.required_app), ("hrms", "hrms"))
 		self.assertEqual(
 			[n["id"] for n in nodes.member_nodes("HTP")],
-			["Salary Structure Assignment", "Additional Salary", "Payroll Entry", "Salary Slip", f"{JE}·Journal Entry", f"{JE}·Bank Entry"],
+			["Salary Structure Assignment", "Additional Salary", "Payroll Entry", "Salary Slip", f"{JE}·Journal Entry", f"{JE}·Bank Entry", f"{JE}·Cash Entry"],
 		)
 		self.assertEqual(
 			[n["id"] for n in nodes.member_nodes("EXP")],
-			["Employee Advance", "Expense Claim", "Payment Entry", f"{JE}·Bank Entry", f"{JE}·Journal Entry"],
+			["Employee Advance", "Expense Claim", "Payment Entry", f"{JE}·Bank Entry", f"{JE}·Cash Entry", f"{JE}·Journal Entry"],
 		)
-		self.assertEqual(nodes.discriminator("HTP", JE), ("voucher_type", ["Journal Entry", "Bank Entry"]))
+		self.assertEqual(nodes.discriminator("HTP", JE), ("voucher_type", ["Journal Entry", "Bank Entry", "Cash Entry"]))
 		# R30: an employee payment is an expense payment, never a P2P / O2C one
 		self.assertEqual(nodes.member_filters("EXP", "Payment Entry"), {"party_type": "Employee"})
 		self.assertEqual(nodes.member_filters("P2P", "Payment Entry"), {"party_type": "Supplier"})

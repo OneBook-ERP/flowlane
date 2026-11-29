@@ -46,6 +46,9 @@ A member whose DocType does not exist on the site (HTP / EXP without the hrms ap
 
 Membership filters
 ------------------
+`CHILD_FILTERS` claims a document by its child rows (Journal Entry by `Journal Entry Account.reference_type`); applied
+by `govern.cases.Membership`, so cases, checks and stats see one owner per document.
+
 `member_filters` generalises the per-cycle document filters (MEMBER_FILTERS, e.g. Payment Entry
 party_type per cycle) with the discriminator: a sub-typed member claims only documents whose value is listed.
 """
@@ -61,6 +64,21 @@ MEMBER_FILTERS = {
 	("O2C", "Payment Entry"): {"party_type": "Customer"},
 	("EXP", "Payment Entry"): {"party_type": "Employee"},
 }
+# (cycle, member doctype) -> claim by the document's child rows: `child`.`field` must have a value in `include` (when
+# given) and none in `exclude`. A Journal Entry belongs to the cycle whose documents it references (R30, one owner):
+# payroll journals to HTP, claim / advance journals to EXP. One referencing both is HTP's (Payroll Entry wins: the
+# payroll run is the larger business event and HRMS books it); a journal referencing neither is in no cycle. An employee
+# payment against a journal (salary paid per employee against the accrual) is not an expense payment.
+CHILD_FILTERS = {
+	("HTP", "Journal Entry"): {"child": "Journal Entry Account", "field": "reference_type", "include": ["Payroll Entry"]},
+	("EXP", "Journal Entry"): {
+		"child": "Journal Entry Account",
+		"field": "reference_type",
+		"include": ["Expense Claim", "Employee Advance"],
+		"exclude": ["Payroll Entry"],
+	},
+	("EXP", "Payment Entry"): {"child": "Payment Entry Reference", "field": "reference_doctype", "exclude": ["Journal Entry"]},
+}
 MEMBER_FIELDS = [
 	"member_doctype",
 	"default_lane_hint",
@@ -68,6 +86,7 @@ MEMBER_FIELDS = [
 	"is_end",
 	"discriminator_field",
 	"discriminator_values",
+	"system_booked",
 ]
 
 
@@ -92,7 +111,8 @@ class NodeIndex:
 		self.cycle = cycle
 		rows = _member_rows(cycle)
 		# members whose DocType is not on this site (its app, e.g. hrms, is not installed) are left out everywhere
-		present = {d for d in {r.member_doctype for r in rows} if d and frappe.db.exists("DocType", d)}
+		wanted = list({r.member_doctype for r in rows if r.member_doctype})
+		present = set(frappe.get_all("DocType", filters={"name": ["in", wanted or [""]]}, pluck="name"))
 		self.rows = [r for r in rows if r.member_doctype in present]
 		self.missing = list(dict.fromkeys(r.member_doctype for r in rows if r.member_doctype not in present))
 		self._by_doctype: dict = {}
@@ -120,6 +140,7 @@ class NodeIndex:
 						"lane_hint": row.default_lane_hint,
 						"is_start": bool(row.is_start),
 						"is_end": bool(row.is_end),
+						"system_booked": bool(row.get("system_booked")),
 					}
 				)
 		return entries
@@ -157,6 +178,18 @@ class NodeIndex:
 		if any(value in _values(r) for r in rows):
 			return node_id(doctype, value)
 		return doctype if any(not _values(r) for r in rows) else None
+
+	def child_filter(self, doctype: str) -> dict | None:
+		"""CHILD_FILTERS entry of a member DocType (claim by child rows), or None."""
+		return CHILD_FILTERS.get((self.cycle, doctype))
+
+	def system_booked(self) -> set[str]:
+		"""Node ids the application books by itself (member rows flagged `system_booked`): role checks skip them."""
+		out = set()
+		for row in self.rows:
+			if row.system_booked:
+				out.update(node_id(row.member_doctype, v) for v in _values(row) or [None])
+		return out
 
 	def member_filters(self, doctype: str) -> dict:
 		"""Filters a document of `doctype` must match to belong to the cycle (discriminator + MEMBER_FILTERS)."""

@@ -19,6 +19,9 @@ DIRECT_ONLY = {
 	("Purchase Order", "Purchase Invoice"): "purchase_receipt",
 	("Sales Order", "Sales Invoice"): "delivery_note",
 }
+# Row filters per (child table, link field): HRMS lists every outstanding advance of the employee on a claim, with
+# allocated_amount 0 for those it does not settle; only a row that settles part of the advance links advance -> claim.
+ROW_FILTERS = {("Expense Claim Advance", "employee_advance"): "ifnull(c.`allocated_amount`, 0) > 0"}
 _FIELDS = ["name", "from_doctype", "to_doctype", "kind", "link_child_doctype", "link_field", "condition_text", "is_custom_app"]
 
 
@@ -120,6 +123,9 @@ def _pairs(tr, since, subtype_fields: dict | None = None):
 	if tr.kind in DOCTYPE_FIELD_KINDS and dt_field:
 		conds.append(f"c.`{dt_field}` = %(from_dt)s")
 		values["from_dt"] = tr.from_doctype
+	row_filter = ROW_FILTERS.get((child, tr.link_field))
+	if row_filter:
+		conds.append(row_filter)
 	direct = DIRECT_ONLY.get((tr.from_doctype, to_dt))
 	if direct and is_child and frappe.get_meta(child).has_field(direct):
 		conds.append(f"ifnull(c.`{direct}`, '') = ''")
