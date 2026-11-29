@@ -688,6 +688,12 @@ def _reset_hrms(company: str) -> dict:
 		else:
 			_remove(doctype, [n for n in names if frappe.db.exists(doctype, n)])
 		counts[f"HRMS {doctype}"] = len(names)
+	# deleted vouchers leave their (cancelled) ledger rows behind: remove them, this company's only
+	for voucher_type in ("Journal Entry", "Payment Entry", "Expense Claim", "Employee Advance"):
+		gone = [n for n in docs.get(voucher_type, []) if not frappe.db.exists(voucher_type, n)]
+		if gone:
+			frappe.db.delete("GL Entry", {"company": company, "voucher_type": voucher_type, "voucher_no": ["in", gone]})
+			frappe.db.delete("Payment Ledger Entry", {"company": company, "voucher_type": voucher_type, "voucher_no": ["in", gone]})
 	return counts
 
 

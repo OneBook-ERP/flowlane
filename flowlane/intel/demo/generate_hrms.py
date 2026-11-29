@@ -6,8 +6,8 @@ per company and cycle, truth computed from what was actually created.
 
 Users: Hema (HR lane) runs payroll, Kiran (Employee lane) files claims and advances, Asha (Expense Approver lane)
 approves them through the "Intel Expense Approval" workflow, Meena (Accounts) pays. The accrual journal is booked by
-HRMS itself when the slips are submitted: its events are recorded as Administrator (a system step, ignored by role
-checks), so only bank entries carry an Accounts-lane expectation.
+HRMS inside Hema's slip submission, so its events are Hema's, as live capture would record them; the catalogue marks
+that step `system_booked`, which the role check skips.
 """
 
 import random
@@ -29,7 +29,7 @@ ASSIGNED_FROM = "2026-05-01"  # before the window: the assignments are unmeasure
 # `hr_bank_entries`: payroll bank entries made and submitted by Hema (HR lane) instead of Accounts (Role).
 TRADING_HTP = {"direct_slips": 2, "hr_bank_entries": 0, "delays": {"payroll_to_bank": 2}}
 RETAIL_HTP = {"direct_slips": 0, "hr_bank_entries": 3, "delays": {"payroll_to_bank": 2}}
-TRADING_HTP_VARIANTS = ["Standard payroll", "Additional salary", "Manual bank payment"]
+TRADING_HTP_VARIANTS = ["Standard payroll", "Additional salary"]  # "Manual bank payment" retired (unmeasurable)
 RETAIL_HTP_VARIANTS = ["Standard payroll", "Direct salary slip"]
 
 # `kinds`: claim -> PE, advance -> PE -> claim, claim -> bank journal. `bypass`: claims paid without reaching Approved.
@@ -50,16 +50,6 @@ def payroll_months(window_start, months: int) -> list:
 def _posting(month_start):
 	"""Month end, or three days before today for the running month."""
 	return min(get_last_day(month_start), add_days(getdate(today()), -3))
-
-
-def _system_life(ctx: Ctx, doctype: str, name: str, at: datetime) -> None:
-	"""Created + Submitted by Administrator: a document HRMS books by itself (accrual journal)."""
-	for event, ts in (("Created", at), ("Submitted", at + timedelta(seconds=30))):
-		frappe.get_doc(
-			{"doctype": "Intel Event", "ref_doctype": doctype, "ref_name": name, "company": ctx.company, "event": event, "ts": ts, "user": "Administrator", "ts_quality": "Exact", "source": "System"}
-		).insert(ignore_permissions=True)
-		ctx.events += 1
-	frappe.db.set_value(doctype, name, {"creation": at, "modified": at + timedelta(seconds=30)}, update_modified=False)
 
 
 # ---------------------------------------------------------------- payroll
@@ -110,7 +100,12 @@ def _payroll_month(ctx: Ctx, company: str, month, bank: str, exclude, by_hr: boo
 		ctx.event("Salary Slip", slip, "Created", created, "Hema")
 		ctx.event("Salary Slip", slip, "Submitted", done, "Hema")
 		ctx.stamp("Salary Slip", slip, "Hema", created, done)
-	_system_life(ctx, "Journal Entry", run["accrual"], submitted + timedelta(minutes=60))
+	# HRMS books the accrual inside Hema's slip submission: her session is what capture / backfill record. The catalogue marks
+	# JE·Journal Entry `system_booked`, so the role check skips it (and notes the skip) instead of the demo faking a user.
+	booked = submitted + timedelta(minutes=60)
+	ctx.event("Journal Entry", run["accrual"], "Created", booked, "Hema")
+	ctx.event("Journal Entry", run["accrual"], "Submitted", booked + timedelta(seconds=30), "Hema")
+	ctx.stamp("Journal Entry", run["accrual"], "Hema", booked, booked + timedelta(seconds=30))
 	paid_on = min(add_days(posting, delay), add_days(getdate(today()), -1))
 	bank_je = ch.pay_salaries(run["payroll_entry"], paid_on)
 	ctx.life("Journal Entry", bank_je, "Hema" if by_hr else "Meena", paid_on)

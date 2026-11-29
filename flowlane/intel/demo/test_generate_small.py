@@ -219,7 +219,7 @@ class TestGenerateHrms(IntegrationTestCase):
 		hema = masters.user_email("Hema")
 		self.assertEqual(frappe.db.get_value("Intel Event", {"ref_name": retail["bank_entries"][0], "event": "Submitted"}, ["user", "lane"]), (hema, "HR"))
 		accrual = frappe.db.get_value("Intel Event", {"ref_name": trading["accrual_entries"][0], "event": "Submitted"}, "user")
-		self.assertEqual(accrual, "Administrator")
+		self.assertEqual(accrual, hema)  # booked inside Hema's slip submission, as capture records it
 
 	def test_expense_flows(self):
 		for company in TEST_COMPANIES:

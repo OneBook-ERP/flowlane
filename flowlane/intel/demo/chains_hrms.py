@@ -1,4 +1,8 @@
-"""HRMS document builders for the payroll (HTP) and expense (EXP) demo chains. Nothing here commits.
+"""HRMS document builders for the payroll (HTP) and expense (EXP) demo chains.
+
+These functions do not commit themselves, but HRMS does: `create_salary_slips_for_employees` and
+`submit_salary_slips_for_employees` commit whenever `frappe.in_test` is false, and the Expense Claim workflow's custom
+field is DDL (an implicit commit). Outside the test runner a `commit=False` run is therefore not a dry run.
 
 Masters are created once per company and are idempotent. Payroll runs through HRMS itself (Payroll Entry submit
 creates the slips, `submit_salary_slips` books the accrual journal, `make_bank_entry` drafts the bank journal); with
@@ -43,8 +47,8 @@ def ensure_hr_masters(company: str, approver: str) -> dict:
 	payable = _ensure_account(company, CLAIMS_PAYABLE, "Accounts Payable", "Payable")
 	holiday = _ensure_holiday_list(company)
 	# HRMS requires a Payable payroll account and a Receivable advance account (the chart ships both untyped / Payable)
-	frappe.db.set_value("Account", acct(company, "Payroll Payable"), "account_type", "Payable")
-	frappe.db.set_value("Account", acct(company, "Employee Advances"), "account_type", "Receivable")
+	_set_account_type(acct(company, "Payroll Payable"), "Payable")
+	_set_account_type(acct(company, "Employee Advances"), "Receivable")
 	frappe.db.set_value(
 		"Company",
 		company,
@@ -64,6 +68,15 @@ def ensure_hr_masters(company: str, approver: str) -> dict:
 	structure = _ensure_structure(company, abbr, bank)
 	employees = [_ensure_employee(company, abbr, i, holiday, approver) for i in range(1, EMPLOYEES + 1)]
 	return {"employees": employees, "structure": structure, "bank": bank, "payable": payable}
+
+
+def _set_account_type(account: str, account_type: str) -> None:
+	"""Retype a chart account only while nothing is posted to it (db write: Account validation is bypassed on purpose)."""
+	if frappe.db.get_value("Account", account, "account_type") == account_type:
+		return
+	if frappe.db.exists("GL Entry", {"account": account}):
+		frappe.throw(f"{account} already has ledger entries; set its type to {account_type} by hand before generating HR demo data")
+	frappe.db.set_value("Account", account, "account_type", account_type)
 
 
 def _ensure_account(company: str, name: str, parent: str, account_type: str) -> str:
