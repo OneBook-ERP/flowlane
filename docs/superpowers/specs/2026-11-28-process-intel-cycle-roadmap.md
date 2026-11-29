@@ -186,11 +186,16 @@ ground truth + verify by names per cycle.
   employees), ~60 claims per company (70 % claim → PE, 20 % advance → PE → claim, 10 % claim → bank journal). Planted:
   Trading 2 direct salary slips (Path), Retail 3 payroll bank entries by HR (Role), Trading 4 claims submitted without
   the Approved state (Approval), Retail claims paid by journal (Path; not designed there). New demo users Hema (HR),
-  Kiran (Employee, claimant) and Asha (Expense Approver); the accrual journal's events are recorded as Administrator
-  (a system step, ignored by role checks).
+  Kiran (Employee, claimant) and Asha (Expense Approver); the accrual journal's events are recorded under Hema, as
+  capture would, and the accrual node is flagged `system_booked` so role checks skip it with a case note.
 - **Backlog.** An Additional Salary reaches its Salary Slip but is upstream of a slip that is downstream of the anchor,
   so it falls in no case; an advance's own Payment Entry likewise falls in no case (the anchor is the claim). A case
   walk that also collects ancestors of descendants would cover both.
+- **Backlog (Plan 8 re-review).** N1: Journal Entry membership loads every journal of the listed voucher types for each
+  cycle's case build; start from referencing journals and cache per run. N2: `system_booked` skips all events on the
+  node (also hand-posted payroll journals) and is read from the live catalogue, not the signed snapshot. N3: an employee
+  Payment Entry with any Journal Entry reference row leaves EXP even if it also pays a claim. N4: HRMS demo reset does
+  not clean Advance Payment Ledger Entry rows.
 
 ## 5. Later steps (outline)
 
