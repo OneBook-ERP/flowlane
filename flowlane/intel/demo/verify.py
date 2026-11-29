@@ -64,6 +64,10 @@ def _company(company: str, truth: dict) -> dict:
 		result.update(_mfg(company, truth["mfg"]))
 	if truth.get("inv"):
 		result.update(_inv(company, truth["inv"]))
+	if truth.get("htp"):
+		result.update(_htp(company, truth["htp"]))
+	if truth.get("exp"):
+		result.update(_exp(company, truth["exp"]))
 	return result
 
 
@@ -274,3 +278,73 @@ def _with_ambient_inv(company: str, truth: dict) -> dict:
 	extra_recons = recons - set(truth["reconciliations"]) - set(truth.get("other_reconciliations", []))
 	n = len(extra_receipts) + len(extra_recons)
 	return {"cases": truth["cases"] + n, "orphans": truth["orphans"] + len(extra_recons)}
+
+
+# ------------------------------------------------------------------ payroll and expense (by names, over the demo employees' documents)
+
+PAYROLL, SLIP, JE, CLAIM, ADVANCE, PAY = "Payroll Entry", "Salary Slip", "Journal Entry", "Expense Claim", "Employee Advance", "Payment Entry"
+
+
+def _links_from(doctype: str, names: list, to_doctype: str) -> list:
+	return frappe.get_all("Intel Doc Link", filters={"from_doctype": doctype, "from_name": ["in", [*names, ""]], "to_doctype": to_doctype}, fields=LINK_FIELDS, limit_page_length=0)
+
+
+def _htp(company: str, truth: dict) -> dict:
+	"""Payroll runs -> slips (header link) and -> accrual / bank journals (journal references), by names."""
+	runs = truth["payroll_entries"]
+	slips = _links_from(PAYROLL, runs, SLIP)
+	journals = _links_from(PAYROLL, runs, JE)
+	by_type = lambda sub: sorted({x.to_name for x in journals if x.to_subtype == sub})  # noqa: E731
+	payrolled = {x.to_name for x in slips}
+	all_slips = set(frappe.get_all(SLIP, filters={"company": company, "docstatus": 1, "employee": ["in", _demo_employees(company)]}, pluck="name", limit_page_length=0))
+	events = _events([PAYROLL, JE], False)
+	names = lambda kind: sorted({e.ref_name for e in _exceptions(company, kind, "HTP")})  # noqa: E731
+	result = {
+		"htp_payroll_entries": _metric(len(runs), len(frappe.get_all(PAYROLL, filters={"name": ["in", runs], "docstatus": 1}, pluck="name"))),
+		"htp_payroll_slips": _metric(truth["slips"], len(payrolled)),
+		"htp_accrual_entries": _metric(truth["accrual_entries"], by_type("Journal Entry")),
+		"htp_bank_entries": _metric(truth["bank_entries"], by_type("Bank Entry")),
+		"htp_direct_slips": _metric(truth["direct_slips"], sorted(all_slips - payrolled)),
+		"htp_payroll_to_bank_median_days": _metric(truth["median_delay_days"]["payroll_to_bank"], _median_days(journals, events, PAYROLL, JE, "Bank Entry"), DAY_TOL),
+		# Role: bank entries made by Hema (HR); Path: direct slips where the design lacks them; Approval: no workflow on payroll
+		"htp_role_exceptions": _metric(truth["role_violation_jes"], names("Role")),
+		"htp_path_exceptions": _metric(truth["path_exception_slips"], names("Path")),
+		"htp_approval_exceptions": _metric([], names("Approval")),
+	}
+	result.update(_case_metrics(company, "HTP", truth, "htp_"))
+	return result
+
+
+def _demo_employees(company: str) -> list:
+	abbr = frappe.get_cached_value("Company", company, "abbr")
+	return frappe.get_all("Employee", filters={"company": company, "first_name": ["like", f"Intel {abbr} Staff %"]}, pluck="name") or [""]
+
+
+def _exp(company: str, truth: dict) -> dict:
+	"""Claims -> employee payments / bank journals, advances -> payments and claims, by names."""
+	claims = frappe.get_all(CLAIM, filters={"company": company, "docstatus": 1, "employee": ["in", _demo_employees(company)]}, pluck="name", limit_page_length=0)
+	advances = frappe.get_all(ADVANCE, filters={"company": company, "docstatus": 1, "employee": ["in", _demo_employees(company)]}, pluck="name", limit_page_length=0)
+	paid = {x.from_name for x in _links_from(CLAIM, claims, PAY)}
+	journal = _links_from(CLAIM, claims, JE)
+	settled = {x.to_name for x in _links_from(ADVANCE, advances, CLAIM)}
+	advance_paid = {x.from_name for x in _links_from(ADVANCE, advances, PAY)}
+	total = len(claims) or 1
+	pct = lambda n: round(100.0 * n / total, 1)  # noqa: E731
+	mix = truth["mix_pct"]
+	names = lambda kind: sorted({e.ref_name for e in _exceptions(company, kind, "EXP")})  # noqa: E731
+	result = {
+		"exp_claims": _metric(truth["chains"], len(claims)),
+		"exp_claim_payment_pct": _metric(mix["claim"], pct(len(paid)), PCT_TOL),
+		"exp_advance_pct": _metric(mix["advance"], pct(len(settled)), PCT_TOL),
+		"exp_journal_pct": _metric(mix["journal"], pct(len({x.from_name for x in journal})), PCT_TOL),
+		"exp_pe_claims": _metric(truth["pe_claims"], sorted(paid)),
+		"exp_advance_claims": _metric(truth["advance_claims"], sorted(settled)),
+		"exp_paid_advances": _metric(truth["advances"], sorted(advance_paid)),
+		"exp_journal_jes": _metric(truth["journal_jes"], sorted({x.to_name for x in journal if x.to_subtype == "Bank Entry"})),
+		# Approval: claims submitted without the workflow's Approved state; Path: claims paid by journal where not designed
+		"exp_approval_exceptions": _metric(truth["approval_bypass_claims"], names("Approval")),
+		"exp_path_exceptions": _metric(truth["path_exception_jes"], names("Path")),
+		"exp_role_exceptions": _metric([], names("Role")),
+	}
+	result.update(_case_metrics(company, "EXP", truth, "exp_"))
+	return result

@@ -161,3 +161,88 @@ class TestGenerateMfgInv(IntegrationTestCase):
 		generate.reset(TEST_COMPANIES, commit=False)
 		self.assertEqual(frappe.db.count("Work Order", {"company": ["in", TEST_COMPANIES]}), 0)
 		self.assertEqual(frappe.db.count("Stock Entry", {"company": ["in", TEST_COMPANIES]}), 0)
+
+
+E = 10
+
+
+class TestGenerateHrms(IntegrationTestCase):
+	"""HTP and EXP on top of an existing P2P run, on the test companies only (rolled back). One payroll month."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		for name, abbr in zip(TEST_COMPANIES, ("TIC", "TIC2"), strict=True):
+			ensure_test_company(name, abbr)
+		# The approval workflow adds a column to Expense Claim; that DDL would commit the test transaction, so it is made first
+		from flowlane.intel.demo.chains_hrms import ensure_expense_workflow
+
+		ensure_expense_workflow()
+		frappe.db.commit()
+		kw = {"months": 1, "seed": 7, "commit": False, "design": False, "write_file": False, "p2p_per_company": 3}
+		generate.run(TEST_COMPANIES, cycles=("P2P",), **kw)
+		cls.before = {c: frappe.db.count("Purchase Order", {"company": c}) for c in TEST_COMPANIES}
+		cls.truth = generate.run(TEST_COMPANIES, cycles=("HTP", "EXP"), exp_per_company=E, **kw)
+
+	@classmethod
+	def tearDownClass(cls):
+		frappe.set_user("Administrator")
+		frappe.db.rollback()
+		frappe.clear_cache()
+		super().tearDownClass()
+
+	def test_does_not_duplicate_other_cycles(self):
+		for c in TEST_COMPANIES:
+			self.assertEqual(self.before[c], frappe.db.count("Purchase Order", {"company": c}))
+
+	def test_payroll_runs_through_hrms(self):
+		for company in TEST_COMPANIES:
+			t = self.truth["companies"][company]["htp"]
+			self.assertEqual(len(t["payroll_entries"]), 1)
+			run = t["payroll_entries"][0]
+			self.assertEqual(frappe.db.count("Salary Slip", {"payroll_entry": run, "docstatus": 1}), t["slips"])
+			self.assertEqual(t["slips"] + len(t["direct_slips"]), 12)
+			for je, voucher in ((t["accrual_entries"][0], "Journal Entry"), (t["bank_entries"][0], "Bank Entry")):
+				self.assertEqual(frappe.db.get_value("Journal Entry", je, ["voucher_type", "docstatus"]), (voucher, 1))
+				self.assertEqual(frappe.db.get_value("Journal Entry Account", {"parent": je, "reference_type": "Payroll Entry"}, "reference_name"), run)
+			self.assertEqual(len(t["assignments"]), 12)
+			self.assertEqual(t["cases"], 1 + 12 + len(t["direct_slips"]))
+
+	def test_planted_payroll_deviations(self):
+		trading, retail = (self.truth["companies"][c]["htp"] for c in TEST_COMPANIES)
+		self.assertEqual(len(trading["direct_slips"]), 2)
+		for slip in trading["direct_slips"]:
+			self.assertFalse(frappe.db.get_value("Salary Slip", slip, "payroll_entry"))
+		self.assertEqual(trading["role_violation_jes"], [])
+		self.assertEqual(retail["role_violation_jes"], retail["bank_entries"])  # one month: min(3, 1) bank entry by Hema
+		hema = masters.user_email("Hema")
+		self.assertEqual(frappe.db.get_value("Intel Event", {"ref_name": retail["bank_entries"][0], "event": "Submitted"}, ["user", "lane"]), (hema, "HR"))
+		accrual = frappe.db.get_value("Intel Event", {"ref_name": trading["accrual_entries"][0], "event": "Submitted"}, "user")
+		self.assertEqual(accrual, "Administrator")
+
+	def test_expense_flows(self):
+		for company in TEST_COMPANIES:
+			t = self.truth["companies"][company]["exp"]
+			self.assertEqual(t["kinds"], {"claim": 7, "advance": 2, "journal": 1})
+			for claim in t["pe_claims"]:
+				self.assertTrue(frappe.db.exists("Payment Entry Reference", {"reference_doctype": "Expense Claim", "reference_name": claim, "docstatus": 1}))
+				self.assertEqual(frappe.db.get_value("Expense Claim", claim, "status"), "Paid")
+			for claim in t["advance_claims"]:
+				self.assertTrue(frappe.db.get_value("Expense Claim Advance", {"parent": claim}, "employee_advance"))
+			for je in t["journal_jes"]:
+				self.assertEqual(frappe.db.get_value("Journal Entry", je, "voucher_type"), "Bank Entry")
+			for advance in t["advances"]:
+				pe = frappe.db.get_value("Payment Entry Reference", {"reference_doctype": "Employee Advance", "reference_name": advance}, "parent")
+				self.assertEqual(frappe.db.get_value("Payment Entry", pe, "party_type"), "Employee")
+
+	def test_planted_approval_bypass(self):
+		trading, retail = (self.truth["companies"][c]["exp"] for c in TEST_COMPANIES)
+		self.assertEqual(len(trading["approval_bypass_claims"]), 4)
+		self.assertEqual(retail["approval_bypass_claims"], [])
+		for claim in trading["approval_bypass_claims"]:
+			self.assertEqual(frappe.db.get_value("Expense Claim", claim, ["docstatus", "workflow_state"]), (1, "Draft"))
+			self.assertFalse(frappe.db.exists("Intel Event", {"ref_name": claim, "event": "State Changed"}))
+		approved = set(trading["pe_claims"]) - set(trading["approval_bypass_claims"])
+		for claim in approved:
+			self.assertEqual(frappe.db.get_value("Expense Claim", claim, ["workflow_state", "approval_status"]), ("Approved", "Approved"))

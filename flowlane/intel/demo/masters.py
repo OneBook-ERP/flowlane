@@ -28,6 +28,11 @@ USERS = {
 	"Sana": (("Sales User",), "Sales"),
 	# Manufacturing: Mohan plans and runs the work orders (Manufacturing lane).
 	"Mohan": (("Manufacturing User", "Manufacturing Manager"), "Manufacturing"),
+	# Payroll and expense (hrms): Hema runs payroll (HR lane), Kiran files claims and advances (Employee lane), Asha
+	# approves them (Expense Approver lane). Ravi stays Purchase-only: as a claimant every claim would be a Role exception.
+	"Hema": (("HR Manager", "HR User"), "HR"),
+	"Kiran": (("Employee",), "Employee"),
+	"Asha": (("Expense Approver",), "Expense Approver"),
 }
 
 
@@ -75,6 +80,7 @@ def ensure_users(window_start) -> dict[str, str]:
 	"""Create the demo users and their Intel User Lane rows; returns {first_name: email}."""
 	out = {}
 	for first, (roles, lane) in USERS.items():
+		roles = tuple(r for r in roles if frappe.db.exists("Role", r))  # HR roles exist only with hrms installed
 		email = user_email(first)
 		out[first] = email
 		if not frappe.db.exists("User", email):

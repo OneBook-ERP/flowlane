@@ -73,10 +73,11 @@ def run(
 	commit=True,
 	design=True,
 	write_file=True,
-	cycles=("P2P", "O2C", "MFG", "INV"),
+	cycles=("P2P", "O2C", "MFG", "INV", "HTP", "EXP"),
 	o2c_per_company=150,
 	mfg_per_company=80,
 	inv_per_company=120,
+	exp_per_company=60,
 ):
 	"""Generate the demo data (idempotent per company, cycle and seed); returns the ground truth.
 
@@ -85,6 +86,8 @@ def run(
 	"""
 	from flowlane.intel.demo import generate_mfg as gm
 
+	if "hrms" not in frappe.get_installed_apps():
+		cycles = tuple(c for c in cycles if c not in ("HTP", "EXP"))  # payroll and expense need the hrms app
 	start = masters.window_start(months)
 	truth = ground_truth.load() if write_file else {}
 	truth.setdefault("companies", {})
@@ -125,7 +128,28 @@ def run(
 				if design:
 					entry["inv"]["design"] = _design(company, inv_variants, start, commit, "INV")
 					save()
+			if "HTP" in cycles or "EXP" in cycles:
+				_hrms(entry, company, trading, months, exp_per_company, seed, users, start, commit, design, cycles, save)
 	return truth
+
+
+def _hrms(entry, company, trading, months, exp_n, seed, users, start, commit, design, cycles, save) -> None:
+	from flowlane.intel.demo import generate_hrms as gh
+
+	if "HTP" in cycles:
+		variants = gh.TRADING_HTP_VARIANTS if trading else gh.RETAIL_HTP_VARIANTS
+		entry["htp"] = gh.htp_truth(company, gh.TRADING_HTP if trading else gh.RETAIL_HTP, months, seed, users, start, commit, entry.get("htp"), variants)
+		save()
+		if design:
+			entry["htp"]["design"] = _design(company, variants, start, commit, "HTP")
+			save()
+	if "EXP" in cycles:
+		variants = gh.TRADING_EXP_VARIANTS if trading else gh.RETAIL_EXP_VARIANTS
+		entry["exp"] = gh.exp_truth(company, gh.TRADING_EXP if trading else gh.RETAIL_EXP, exp_n, seed, users, start, commit, entry.get("exp"), variants)
+		save()
+		if design:
+			entry["exp"]["design"] = _design(company, variants, start, commit, "EXP")
+			save()
 
 
 @contextmanager
@@ -598,8 +622,8 @@ def reset(companies=("Demo Trading Co", "Demo Retail Co"), commit=True) -> dict:
 	removed = {}
 	with _capture_off():
 		for company in companies:
-			removed[company] = {**_reset_inventory(company), **_reset_o2c(company), **_reset_company(company)}
-			for marker in (MARKER, O2C_MARKER, "flowlane_intel_demo_mfg_{}", "flowlane_intel_demo_inv_{}"):
+			removed[company] = {**_reset_hrms(company), **_reset_inventory(company), **_reset_o2c(company), **_reset_company(company)}
+			for marker in (MARKER, O2C_MARKER, "flowlane_intel_demo_mfg_{}", "flowlane_intel_demo_inv_{}", "flowlane_intel_demo_htp_{}", "flowlane_intel_demo_exp_{}"):
 				frappe.db.set_default(marker.format(frappe.scrub(company)), "")
 				frappe.db.sql("delete from `tabDefaultValue` where defkey=%s and defvalue=''", marker.format(frappe.scrub(company)))
 			_commit(commit)
@@ -637,6 +661,34 @@ def _remove(doctype: str, names: list[str]) -> None:
 			doc.cancel()
 	for name in names:
 		frappe.delete_doc(doctype, name, force=True, ignore_permissions=True)
+
+
+def _reset_hrms(company: str) -> dict:
+	"""Payments and journals first, then claims, advances, slips, payroll runs and assignments (demo employees only)."""
+	if "hrms" not in frappe.get_installed_apps():
+		return {}
+	from flowlane.intel.demo import generate_hrms as gh
+
+	counts = {}
+	doctypes = ("Payment Entry", "Journal Entry", "Expense Claim", "Employee Advance", "Payroll Entry", "Salary Slip", "Salary Structure Assignment")
+	docs = {doctype: gh.demo_docs(company, doctype) for doctype in doctypes}
+	slips = frappe.get_all("Salary Slip", filters={"payroll_entry": ["in", docs["Payroll Entry"] or [""]]}, pluck="name")
+	for doctype, names in [*docs.items(), ("Salary Slip", slips)]:  # events first: payroll cancel deletes its slips without force
+		if names:
+			frappe.db.delete("Intel Event", {"ref_doctype": doctype, "ref_name": ["in", names]})
+	for doctype in doctypes:
+		names = gh.demo_docs(company, doctype)
+		if doctype == "Payroll Entry":  # cancelling a payroll run deletes its slips and cancels its journals
+			for name in names:
+				doc = frappe.get_doc(doctype, name)
+				if doc.docstatus == 1:
+					doc.flags.ignore_permissions = True
+					doc.cancel()
+				frappe.delete_doc(doctype, name, force=True, ignore_permissions=True)
+		else:
+			_remove(doctype, [n for n in names if frappe.db.exists(doctype, n)])
+		counts[f"HRMS {doctype}"] = len(names)
+	return counts
 
 
 def _reset_inventory(company: str) -> dict:
