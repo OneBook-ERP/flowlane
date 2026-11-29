@@ -39,6 +39,11 @@ Loading
 `NodeIndex(cycle)` reads the cycle's member rows once; mining, cases, checks and stats build one per
 run. The module-level helpers build a fresh index per call (fine for one-off reads, not for loops).
 
+Missing DocTypes
+----------------
+A member whose DocType does not exist on the site (HTP / EXP without the hrms app) is dropped by `NodeIndex`
+(`missing` lists it), so graphs, mining, cases and stats never query a table that is not there.
+
 Membership filters
 ------------------
 `member_filters` generalises the per-cycle document filters (MEMBER_FILTERS, e.g. Payment Entry
@@ -54,6 +59,7 @@ LOOP_KINDS = ("Amend", "Return")
 MEMBER_FILTERS = {
 	("P2P", "Payment Entry"): {"party_type": "Supplier"},
 	("O2C", "Payment Entry"): {"party_type": "Customer"},
+	("EXP", "Payment Entry"): {"party_type": "Employee"},
 }
 MEMBER_FIELDS = [
 	"member_doctype",
@@ -84,7 +90,11 @@ class NodeIndex:
 
 	def __init__(self, cycle: str):
 		self.cycle = cycle
-		self.rows = _member_rows(cycle)
+		rows = _member_rows(cycle)
+		# members whose DocType is not on this site (its app, e.g. hrms, is not installed) are left out everywhere
+		present = {d for d in {r.member_doctype for r in rows} if d and frappe.db.exists("DocType", d)}
+		self.rows = [r for r in rows if r.member_doctype in present]
+		self.missing = list(dict.fromkeys(r.member_doctype for r in rows if r.member_doctype not in present))
 		self._by_doctype: dict = {}
 		for row in self.rows:
 			self._by_doctype.setdefault(row.member_doctype, []).append(row)

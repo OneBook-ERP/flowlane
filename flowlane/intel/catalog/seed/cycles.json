@@ -218,5 +218,95 @@
     "is_end": 1
    }
   ]
+ },
+ {
+  "cycle_name": "HTP",
+  "title": "Hire to Pay",
+  "anchor_doctype": "Payroll Entry",
+  "required_app": "hrms",
+  "members": [
+   {
+    "member_doctype": "Salary Structure Assignment",
+    "default_lane_hint": "HR",
+    "is_start": 1,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Additional Salary",
+    "default_lane_hint": "HR",
+    "is_start": 1,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Payroll Entry",
+    "default_lane_hint": "HR",
+    "is_start": 1,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Salary Slip",
+    "default_lane_hint": "HR",
+    "is_start": 0,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Journal Entry",
+    "default_lane_hint": "Accounts",
+    "is_start": 0,
+    "is_end": 0,
+    "discriminator_field": "voucher_type",
+    "discriminator_values": "Journal Entry"
+   },
+   {
+    "member_doctype": "Journal Entry",
+    "default_lane_hint": "Accounts",
+    "is_start": 0,
+    "is_end": 1,
+    "discriminator_field": "voucher_type",
+    "discriminator_values": "Bank Entry"
+   }
+  ]
+ },
+ {
+  "cycle_name": "EXP",
+  "title": "Expense",
+  "anchor_doctype": "Expense Claim",
+  "required_app": "hrms",
+  "members": [
+   {
+    "member_doctype": "Employee Advance",
+    "default_lane_hint": "Employee",
+    "is_start": 1,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Expense Claim",
+    "default_lane_hint": "Employee",
+    "is_start": 1,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "Payment Entry",
+    "default_lane_hint": "Accounts",
+    "is_start": 0,
+    "is_end": 1
+   },
+   {
+    "member_doctype": "Journal Entry",
+    "default_lane_hint": "Accounts",
+    "is_start": 0,
+    "is_end": 1,
+    "discriminator_field": "voucher_type",
+    "discriminator_values": "Bank Entry"
+   },
+   {
+    "member_doctype": "Journal Entry",
+    "default_lane_hint": "Accounts",
+    "is_start": 0,
+    "is_end": 0,
+    "discriminator_field": "voucher_type",
+    "discriminator_values": "Journal Entry"
+   }
+  ]
  }
 ]

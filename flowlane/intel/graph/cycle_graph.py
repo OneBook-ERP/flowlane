@@ -51,11 +51,14 @@ def build_cycle_graph(cycle: str) -> dict:
 
 
 def _members(index) -> tuple[list, list]:
-	entries = index.member_nodes()
-	doctypes = list(dict.fromkeys(e["doctype"] for e in entries))
-	missing = [d for d in doctypes if not frappe.db.exists("DocType", d)]
-	notes = [f"{d} is not a DocType on this site; left out of the map" for d in missing]
-	return [e for e in entries if e["doctype"] not in missing], notes
+	"""Member nodes on this site, plus notes for the members left out (NodeIndex drops DocTypes the site lacks)."""
+	missing = index.missing
+	if not missing:
+		return index.member_nodes(), []
+	app = frappe.db.get_value("Intel Cycle", index.cycle, "required_app")
+	if app and app not in frappe.get_installed_apps():
+		return index.member_nodes(), [f"App not installed: {app} is not installed on this site; {', '.join(missing)} left out of the map"]
+	return index.member_nodes(), [f"{d} is not a DocType on this site; left out of the map" for d in missing]
 
 
 def _node(member: dict) -> dict:

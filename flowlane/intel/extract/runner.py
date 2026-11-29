@@ -13,8 +13,22 @@ from flowlane.intel.extract.scan import ParsedFiles, scan_apps
 
 NEW = "__new__"
 PAYMENT_ENTRY = "Payment Entry"
-# doctypes Payment Entry may reference (payment_entry.get_valid_reference_doctypes)
-PAYMENT_REF_TARGETS = {"Sales Order", "Sales Invoice", "Purchase Order", "Purchase Invoice", "Journal Entry", "Dunning"}
+# Payment Reference child table -> the documents it may reference. Payment Entry: payment_entry.get_valid_reference_doctypes
+# plus the HRMS employee payments (hrms.overrides.employee_payment_entry). Journal Entry Account: only the HRMS references
+# (payroll accrual / bank entry, advance return, claim paid by journal), so ERPNext's own journal references stay unmapped.
+PAYMENT_REF_TARGETS = {
+	"Payment Entry Reference": {
+		"Sales Order",
+		"Sales Invoice",
+		"Purchase Order",
+		"Purchase Invoice",
+		"Journal Entry",
+		"Dunning",
+		"Expense Claim",
+		"Employee Advance",
+	},
+	"Journal Entry Account": {"Payroll Entry", "Employee Advance", "Expense Claim"},
+}
 COPY_FIELDS = (
 	"from_doctype",
 	"to_doctype",
@@ -208,20 +222,24 @@ def _add_link_specs(seen: dict, members: list[dict]) -> None:
 		fields=["child_doctype", "doctype_field", "name_field", "kind", "cycle", "source_doctype", "target_doctype"],
 	):
 		method = f"linkspec:{spec.kind}:{spec.child_doctype}.{spec.name_field}"
+		if not _exists(spec.child_doctype):
+			continue  # its app is not installed on this site
 		if spec.kind == "Payment Reference":
+			payment = spec.target_doctype or PAYMENT_ENTRY  # the document that carries the reference rows
+			allowed = PAYMENT_REF_TARGETS.get(spec.child_doctype, set())
 			targets = [
 				m["name"]
 				for m in members
 				if m["submittable"]
-				and m["name"] in PAYMENT_REF_TARGETS
-				and m["name"] != PAYMENT_ENTRY
+				and m["name"] in allowed
+				and m["name"] != payment
 				and (not spec.cycle or spec.cycle in m["cycles"])
 			]
 			for dt in targets:
 				_put(
 					seen,
 					from_doctype=dt,
-					to_doctype=PAYMENT_ENTRY,
+					to_doctype=payment,
 					kind="Payment Reference",
 					method=method,
 					link_child_doctype=spec.child_doctype,
@@ -247,7 +265,7 @@ def _add_link_specs(seen: dict, members: list[dict]) -> None:
 def _add_header_link(seen: dict, spec, method: str) -> None:
 	"""`<child_doctype>.<name_field>` (a header field, or a child column when target_doctype is set) on target points at source."""
 	target = spec.target_doctype or spec.child_doctype
-	if not spec.source_doctype:
+	if not spec.source_doctype or not (_exists(spec.source_doctype) and _exists(target)):
 		return
 	_put(
 		seen,
@@ -260,6 +278,10 @@ def _add_header_link(seen: dict, spec, method: str) -> None:
 		# optional discriminator column (Dynamic Link reference_type): the miner filters on <doctype_field> = from_doctype
 		condition_text=f"doctype_field={spec.doctype_field}" if spec.doctype_field else "",
 	)
+
+
+def _exists(doctype: str | None) -> bool:
+	return bool(doctype) and bool(frappe.db.exists("DocType", doctype))
 
 
 def _norm(value):

@@ -53,7 +53,8 @@ class Membership:
 		self.cycle = cycle
 		self.index = NodeIndex(cycle)
 		self.anchor_doctype = frappe.db.get_value("Intel Cycle", cycle, "anchor_doctype")
-		self.doctypes = {d for d in [*self.index.doctypes, self.anchor_doctype] if d}
+		# a DocType the site lacks (its app not installed) is never queried: NodeIndex drops missing members, this the anchor
+		self.doctypes = {d for d in [*self.index.doctypes, self.anchor_doctype] if d and (d in self.index.doctypes or frappe.db.exists("DocType", d))}
 		self.allowed: dict = {}
 		self.node_of: dict = {}
 		for doctype in sorted(self.doctypes):
@@ -273,6 +274,8 @@ def _doc_rows(doctype: str, company: str | None = None) -> list:
 
 
 def _anchor_cases(graph: Graph, changed, covered: set, company=None):
+	if graph.anchor_doctype not in graph.members:
+		return  # the anchor DocType is not on this site
 	if changed is None:
 		rows = _doc_rows(graph.anchor_doctype, company)
 	else:

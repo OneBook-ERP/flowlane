@@ -252,3 +252,59 @@ class TestCodeLinkFields(IntegrationTestCase):
 		tr = _code_transition("Sales Order", "Material Request", child, field, True)
 		mined = {t.name for group in _groups().values() for t in group}
 		self.assertNotIn(tr.name, mined)
+
+
+class TestHrmsLinks(IntegrationTestCase):
+	"""HRMS references: journal rows pointing at payroll / expense documents, employee payments. Bare rows, rolled back."""
+
+	def setUp(self):
+		from flowlane.intel import test_nodes as tn
+		from flowlane.intel.catalog.seed import ensure_catalog
+
+		ensure_test_company()
+		ensure_catalog()
+		run_extraction()
+		self.addCleanup(frappe.db.rollback)
+		self.tn = tn
+		self.since = add_to_date(now_datetime(), minutes=-1)
+
+	def _journal(self, references: list) -> str:
+		je = self.tn.raw_doc("Journal Entry", TEST_COMPANY, voucher_type="Journal Entry")
+		for idx, (doctype, name) in enumerate(references, start=1):
+			row = frappe.new_doc("Journal Entry Account")
+			row.update({"parent": je, "parenttype": "Journal Entry", "parentfield": "accounts", "idx": idx, "reference_type": doctype, "reference_name": name})
+			row.name = frappe.generate_hash(length=10)
+			row.db_insert()
+		return je
+
+	def test_je_multi_reference(self):
+		first, second = (self.tn.raw_doc("Payroll Entry", TEST_COMPANY) for _ in range(2))
+		claim = self.tn.raw_doc("Expense Claim", TEST_COMPANY)
+		# two rows for the first payroll (debit and credit), one for the second, one for a claim, one ERPNext reference
+		invoice = frappe.db.get_value("Sales Invoice", {"docstatus": 1}, "name")
+		je = self._journal([("Payroll Entry", first), ("Payroll Entry", first), ("Payroll Entry", second), ("Expense Claim", claim), ("Sales Invoice", invoice)])
+		mine_links(self.since)
+		rows = frappe.get_all("Intel Doc Link", filters={"to_name": je}, fields=["from_doctype", "from_name", "to_doctype", "to_subtype", "transition"])
+		self.assertEqual(
+			sorted((r.from_doctype, r.from_name) for r in rows),
+			sorted([("Payroll Entry", first), ("Payroll Entry", second), ("Expense Claim", claim)]),
+		)
+		self.assertEqual({r.to_subtype for r in rows}, {"Journal Entry"})
+		self.assertEqual({frappe.db.get_value("Intel Transition", r.transition, "kind") for r in rows}, {"Payment Reference"})
+		self.assertEqual(mine_links(self.since)["created"], 0)
+
+	def test_employee_pe_no_reference(self):
+		from flowlane.intel.govern import cases
+
+		pe = self.tn.raw_doc("Payment Entry", TEST_COMPANY, party_type="Employee", payment_type="Pay")
+		mine_links(self.since)
+		self.assertFalse(frappe.db.exists("Intel Doc Link", {"to_name": pe}))
+		self.assertFalse(frappe.db.exists("Intel Doc Link", {"from_name": pe}))
+		for cycle in ("P2P", "O2C"):
+			self.assertFalse(cases.Membership(cycle).claims(("Payment Entry", pe)), cycle)
+		self.assertTrue(cases.Membership("EXP").claims(("Payment Entry", pe)))
+		cases.build_cases("EXP", company=TEST_COMPANY)
+		self.assertTrue(frappe.db.exists("Intel Case", {"cycle": "EXP", "anchor_doctype": "Payment Entry", "anchor_name": pe}))
+		for cycle in ("P2P", "O2C"):
+			cases.build_cases(cycle, company=TEST_COMPANY)
+		self.assertEqual(frappe.get_all("Intel Case", filters={"anchor_name": pe}, pluck="cycle"), ["EXP"])

@@ -9,6 +9,7 @@
   "cycle_name",
   "title",
   "anchor_doctype",
+  "required_app",
   "members",
   "custom"
  ],
@@ -33,6 +34,12 @@
    "options": "DocType"
   },
   {
+   "description": "App that provides the member DocTypes (e.g. hrms). When it is not installed, the explorer says so and the missing members are left out.",
+   "fieldname": "required_app",
+   "fieldtype": "Data",
+   "label": "Required App"
+  },
+  {
    "fieldname": "members",
    "fieldtype": "Table",
    "label": "Members",
@@ -47,7 +54,7 @@
  "index_web_pages_for_search": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-11-27 00:00:00.000000",
+ "modified": "2026-11-29 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "name": "Intel Cycle",

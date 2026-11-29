@@ -51,14 +51,19 @@ def _load_variants() -> int:
 
 
 def _upsert(doctype: str, key_fields: tuple, row: dict) -> int:
+	"""Links are not validated: a cycle of an app that is not installed (HTP / EXP without hrms) is still seeded, and the
+	graph, extraction and mining leave its missing DocTypes out."""
 	filters = {field: row.get(field) or "" for field in key_fields}
 	name = frappe.db.get_value(doctype, filters)
 	if not name:
-		frappe.get_doc({"doctype": doctype, **row}).insert(ignore_permissions=True)
+		doc = frappe.get_doc({"doctype": doctype, **row})
+		doc.flags.ignore_links = True
+		doc.insert(ignore_permissions=True)
 		return 1
 	doc = frappe.get_doc(doctype, name)
 	if doc.get("custom"):
 		return 0
 	doc.update(row)
+	doc.flags.ignore_links = True
 	doc.save(ignore_permissions=True)
 	return 1
