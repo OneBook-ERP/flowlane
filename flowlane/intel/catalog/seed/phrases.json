@@ -43,5 +43,25 @@
   "pattern": "status == 'On Hold'",
   "is_regex": 0,
   "plain_text": "on hold"
+ },
+ {
+  "pattern": "approval_status == 'Approved'",
+  "is_regex": 0,
+  "plain_text": "approved by the expense approver"
+ },
+ {
+  "pattern": "approval_status == 'Rejected'",
+  "is_regex": 0,
+  "plain_text": "rejected by the expense approver"
+ },
+ {
+  "pattern": "status == 'Claimed'",
+  "is_regex": 0,
+  "plain_text": "fully settled against expense claims"
+ },
+ {
+  "pattern": "status == 'Returned'",
+  "is_regex": 0,
+  "plain_text": "returned by the employee"
  }
 ]

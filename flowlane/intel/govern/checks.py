@@ -34,6 +34,9 @@ REWORK_KINDS = ("Return", "Amend")
 CREATION_KINDS = ("Mapper", "Header Link", "Code")
 OPS = {">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le, "==": operator.eq, "=": operator.eq, "!=": operator.ne}
 START_IDS = ("START", NEW)
+# Approvals an app keeps in a field instead of a Workflow (HRMS: Expense Claim.approval_status). Only a Workflow rule frozen
+# in the signed design is checked; without one the case gets a note, never an exception.
+FIELD_APPROVALS = {"Expense Claim": "approval_status"}
 
 
 def run_checks(cycle: str, since: str | None = None, company: str | None = None, cases: list | None = None) -> dict:
@@ -222,7 +225,16 @@ def check_approvals(case, snapshot: dict) -> list[dict]:
 				exc = _approval_exc(case, doctype, name, state, rule, lanes)
 				if exc:
 					out.append(exc)
+	_note_field_approvals(case, snapshot, steps)
 	return out
+
+
+def _note_field_approvals(case, snapshot: dict, steps: dict) -> None:
+	ruled = {steps.get(r.get("step_id")) for r in snapshot.get("rules", []) if r.get("rule_type") == "Approval"}
+	present = {d[0] for d in case.docs}
+	for doctype, field in FIELD_APPROVALS.items():
+		if doctype in present and doctype not in ruled:
+			_note(case, f"approval not checked: {doctype} is approved through its {field} field, and the design has no Workflow rule for it")
 
 
 def _node(case, doc: tuple) -> str:

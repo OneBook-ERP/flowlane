@@ -16,6 +16,8 @@ const CYCLES = [
   { key: 'O2C', title: 'Order to Cash', blurb: 'Lead, quotation, sales order, delivery, invoice and payment.' },
   { key: 'MFG', title: 'Plan to Produce', blurb: 'Production plan, work order, job cards, material transfer and finished goods.' },
   { key: 'INV', title: 'Inventory', blurb: 'Stock transfers, issues, receipts, repacks, pick lists and stock counts.' },
+  { key: 'HTP', title: 'Hire to Pay', blurb: 'Salary structure, payroll entry, salary slips, salary accrual and bank payment (HRMS).' },
+  { key: 'EXP', title: 'Expense', blurb: 'Employee advances, expense claims, approval and reimbursement (HRMS).' },
 ]
 
 // A cycle whose catalogue has no variants yet is shown as "coming soon".
@@ -24,6 +26,8 @@ const comingSoon = (key) => {
   const g = graphs[key]
   return !g.loading && !!g.data && !g.data.variants?.length
 }
+// A cycle of an app the site lacks (HTP / EXP without hrms): the graph says so in its notes.
+const appMissing = (key) => (graphs[key].data?.notes || []).some((n) => String(n).startsWith('App not installed'))
 const loadError = (key) => {
   const g = graphs[key]
   return g.loading ? null : g.error?.messages?.[0] || g.error?.message || null
@@ -87,7 +91,8 @@ async function startRescan() {
           <div class="text-xs font-semibold uppercase tracking-wide text-gray-500">{{ c.key }}</div>
           <div class="mt-1 text-lg font-semibold">{{ c.title }}</div>
           <p class="mt-2 text-sm text-gray-600">{{ c.blurb }}</p>
-          <span v-if="comingSoon(c.key)" class="mt-3 inline-block rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-600">coming soon</span>
+          <span v-if="appMissing(c.key)" class="mt-3 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800" data-testid="app-missing">app not installed</span>
+          <span v-else-if="comingSoon(c.key)" class="mt-3 inline-block rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-600">coming soon</span>
           <span v-else-if="loadError(c.key)" class="mt-3 block text-xs text-red-700">Could not load: {{ loadError(c.key) }}</span>
         </component>
       </div>

@@ -1,0 +1,93 @@
+[
+ {
+  "cycle": "HTP",
+  "variant_name": "Standard payroll",
+  "plain_description": "Payroll entry creates the salary slips, books the salary accrual journal and pays salaries through a bank entry.",
+  "is_default": 1,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Payroll Entry",
+    "to_doctype": "Salary Slip",
+    "kind": "Header Link"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Payroll Entry",
+    "to_doctype": "Journal Entry",
+    "kind": "Payment Reference",
+    "to_subtype": "Journal Entry"
+   },
+   {
+    "sequence": 3,
+    "from_doctype": "Payroll Entry",
+    "to_doctype": "Journal Entry",
+    "kind": "Payment Reference",
+    "to_subtype": "Bank Entry"
+   }
+  ]
+ },
+ {
+  "cycle": "HTP",
+  "variant_name": "Additional salary",
+  "plain_description": "A one-off earning or deduction (bonus, arrear, recovery) is entered as additional salary and picked up by the next salary slip.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Additional Salary",
+    "to_doctype": "Salary Slip",
+    "kind": "Header Link"
+   }
+  ]
+ },
+ {
+  "cycle": "HTP",
+  "variant_name": "Direct salary slip",
+  "plain_description": "A salary slip is made by hand, outside a payroll run.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "__new__",
+    "to_doctype": "Salary Slip",
+    "kind": "Manual"
+   }
+  ]
+ },
+ {
+  "cycle": "HTP",
+  "variant_name": "Manual bank payment",
+  "plain_description": "Salaries are paid by a bank entry made by hand, not from the payroll entry.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "__new__",
+    "to_doctype": "Journal Entry",
+    "kind": "Manual",
+    "to_subtype": "Bank Entry"
+   }
+  ]
+ },
+ {
+  "cycle": "HTP",
+  "variant_name": "Cancel & amend",
+  "plain_description": "Payroll entry or salary slip cancelled and amended.",
+  "is_default": 0,
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "Payroll Entry",
+    "to_doctype": "Payroll Entry",
+    "kind": "Amend"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "Salary Slip",
+    "to_doctype": "Salary Slip",
+    "kind": "Amend"
+   }
+  ]
+ }
+]
