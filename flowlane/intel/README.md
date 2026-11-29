@@ -20,8 +20,9 @@ Entry point: `extract/runner.py` → `_extract()`.
 
 - **Apps:** `frappe.get_installed_apps()`. Every installed app is scanned: frappe, erpnext, hrms,
   india_compliance and any client custom app. Nothing is hard-coded to ERPNext.
-- **Files:** `extract/mappers.py` → `scan_app()` walks `frappe.get_app_path(app)` and reads every
-  `.py` file, skipping `test_*.py`, `node_modules` and `__pycache__`.
+- **Files:** `extract/mappers.py` → `iter_modules()` walks `frappe.get_app_path(app)` and reads every
+  `.py` file, skipping `test_*.py`, `node_modules`, `__pycache__`, any `patches` / `tests` / `demo` folder and
+  this `flowlane/intel` package.
 - **Method:** the files are parsed with Python's `ast` module. Code is never imported or run.
   The scanner finds every `get_mapped_doc(...)` call (Frappe's standard "make the next document"
   helper), including mapping dicts held in local variables or built up by subscript assignment.
@@ -34,7 +35,23 @@ Entry point: `extract/runner.py` → `_extract()`.
 Each edge becomes one **Intel Transition** row keyed by
 `fingerprint = sha1(from | to | kind | method)`, so re-runs report what was added or removed.
 Transition kinds: `Mapper`, `Dashboard`, `Link Field`, `Payment Reference`, `Return`, `Amend`,
-`Header Link`, `Manual` (created directly).
+`Header Link`, `Manual` (created directly), `Code` (built by hand in code, see below).
+
+**Hand-built documents** (`extract/handbuilt.py`, `extract/hooks.py`, `extract/code_edges.py`):
+
+- Targets: `frappe.new_doc("X")`, `frappe.get_doc({"doctype": "X", ...})`, `frappe.get_doc(dict(doctype="X"))`
+  with a literal DocType.
+- Source, first match wins: the controller class of `doctype/<x>/<x>.py` (`via = Controller`); a
+  `frappe.get_doc("Y", ...)` / `get_cached_doc` / `get_last_doc` in the same function (`Whitelisted` or
+  `Function`); a `doc_events` handler's DocType (`Hook:<event>`, following direct calls in the same module one
+  level deep); an `override_doctype_class` class. No source, no edge.
+- Link field: `<target>.<field> = <source>.name`, a `"<field>": <source>.name` entry, or a child row added with
+  `<target>.append("<table>", {...})` (`<table>.<field>`).
+- Stored as `kind = Code`, `method = code:<module>.<function>:<line>`, `inferred_via`, and
+  `is_custom_app = app not in Intel Settings › Standard Apps`. A standard-app Code edge on a pair that a
+  Mapper / Header Link / Link Field already explains is dropped; a custom app's edge is kept (it is a separate
+  automation).
+- `override_whitelisted_methods`: the original transition stays and gets `overridden_by = <replacement>`.
 
 ## 2. Site configuration
 
@@ -87,30 +104,38 @@ submit / cancel; steps outside ERPNext come from manual entries or an **Intel Im
 **Captured automatically**
 
 - `get_mapped_doc` calls in a custom app: new edges tagged with that app, file and line.
+- Documents built by hand (`frappe.new_doc(...)` / `frappe.get_doc({"doctype": ...})`), in controllers, whitelisted
+  functions, `doc_events` handlers and `override_doctype_class` classes: *Code (inferred)* edges.
+- `override_whitelisted_methods`: the original edge shows "overridden by <app>".
 - New DocTypes from a custom app: appear once added as members of a cycle (one catalogue line).
-- `doc_events` hooks on member DocTypes: shown as markers (which events are hooked).
+- `doc_events` hooks on member DocTypes: shown as markers, and their handlers are parsed as above.
 - Workflows, permissions, scripts and custom fields: read from the database whichever app made them.
 - Runtime behaviour: mining reads real records, so any chain that fills a link field is governed,
   however the custom code created it.
 
+**How inferred edges are shown and governed**
+
+- Explorer: dashed violet, labelled "inferred · <app> · seen N×" (N = hand-offs mining counted between the two
+  steps). Custom-app Code edges always show; the many ERPNext / Frappe ones appear only with the
+  *Code (inferred)* filter. The node panel lists them under "From code" with file and line.
+- Code edges are never part of a variant, so they never enter a design or a signed pack by themselves.
+- A custom-app Code edge marks both steps *Configured* in a new design.
+- Mining: custom-app Code edges with a link field are mined last (a pair a Mapper also explains keeps the Mapper
+  kind); standard-app Code edges are not mined. For path checks a Code link counts as a creation link, like a
+  Mapper or Header Link.
+
 **Not captured from code (current limits)**
 
-- Documents built by hand (`frappe.new_doc(...)` / `frappe.get_doc({"doctype": ...})` then `insert()`).
-  ERPNext does this too, which is why Header Link specs exist.
-- Logic inside hook handlers (e.g. "on_submit of Sales Order, create a Material Request"): only the
-  hook's existence is shown.
-- `override_doctype_class` and `override_whitelisted_methods`: not followed; the ERPNext original
-  is still shown.
+- Calls whose DocType is a variable, documents built more than one call away from a hook handler, and
+  `frappe.get_doc` sources fetched in a different function.
 - Custom `postprocess` logic: stored as text, not interpreted.
-
-The custom-code parser (next work item) closes the first two gaps by detecting hand-built
-documents and following hook handlers, shown as *Custom code (inferred)* edges that mining confirms.
+- A replacement method's own logic (`override_whitelisted_methods`): only the override is recorded.
 
 ## Where things live
 
 | Folder | Responsibility |
 |---|---|
-| `extract/` | Code scan (`mappers.py`), dashboards, extraction runner |
+| `extract/` | Code scan (`mappers.py`, `handbuilt.py`, `hooks.py`, `code_edges.py`), dashboards, extraction runner |
 | `catalog/` | Seed data and variant resolution |
 | `graph/` | Cycle graph, site configuration, lifecycle, landscape |
 | `nodes.py` | Node ids (`DocType` or `DocType·sub-type`) and membership rules |

@@ -18,6 +18,10 @@ EDGE_FIELDS = [
 	"source_line",
 	"requires_submitted",
 	"partial_allowed",
+	"app",
+	"is_custom_app",
+	"inferred_via",
+	"overridden_by",
 ]
 
 
@@ -136,6 +140,10 @@ def _edge(row, gates: list, from_node: str, to_node: str) -> dict:
 		"loop": LOOPS.get(row.kind) if is_self and from_node == to_node else None,
 		"method": row.method,
 		"source": _source(row),
+		"app": row.app,
+		"is_custom_app": bool(row.is_custom_app),
+		"inferred_via": row.inferred_via,
+		"overridden_by": row.overridden_by,
 	}
 	if edge["id"] != row.name:
 		edge["transition"] = row.name

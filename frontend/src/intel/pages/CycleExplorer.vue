@@ -28,6 +28,7 @@ const LEGEND = [
   { line: '#cbd5e1', dash: '6 6', text: 'new, no source' },
   { line: '#b45309', dash: '6 4', text: 'open only by a setting' },
   { line: '#a3a3a3', text: 'blocked' },
+  { line: '#8b5cf6', dash: '3 3', text: 'inferred from code' },
   { glyph: '↻', color: '#6b46c1', text: 'cancel & amend' },
   { glyph: '⤺', color: '#0f766e', text: 'returns' },
   { glyph: '⚑', color: '#b45309', text: 'custom rule' },
@@ -73,6 +74,7 @@ const CYCLE_TITLES = { P2P: 'Procure to Pay', O2C: 'Order to Cash', MFG: 'Plan t
         <NodeDetailPanel
           v-if="selectedNode"
           :node="selectedNode"
+          :edges="graph.edges"
           class="absolute inset-y-0 right-0 z-20 w-80 shadow-xl"
           @close="selectedId = null"
         />

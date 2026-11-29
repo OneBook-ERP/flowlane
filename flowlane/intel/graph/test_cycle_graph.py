@@ -126,3 +126,28 @@ class TestCycleGraph(IntegrationTestCase):
 		self.assertEqual(mr_se, [])
 		self.assertFalse(graph["variants"][0]["available"])
 		self.assertEqual(graph["variants"][0]["edge_ids"], [])
+
+	def test_code_edges_never_in_a_variant(self):
+		frappe.get_doc(
+			{
+				"doctype": "Intel Transition",
+				"fingerprint": frappe.generate_hash(length=40),
+				"from_doctype": "Purchase Order",
+				"to_doctype": "Purchase Receipt",
+				"kind": "Code",
+				"method": "code:fixture.make_pr:1",
+				"app": "demo_app",
+				"is_custom_app": 1,
+				"inferred_via": "Hook:on_submit",
+				"active": 1,
+			}
+		).insert(ignore_permissions=True)
+		self.addCleanup(frappe.db.rollback)
+		from flowlane.intel.api.explorer import get_cycle_graph
+
+		graph = get_cycle_graph("P2P")
+		(code,) = [e for e in graph["edges"] if e["method"] == "code:fixture.make_pr:1"]
+		self.assertEqual((code["in_variant"], code["variants"], code["is_custom_app"], code["app"]), (False, [], True, "demo_app"))
+		self.assertEqual(code["inferred_via"], "Hook:on_submit")
+		self.assertIsInstance(code["observed"], int)
+		self.assertTrue(all(not e["in_variant"] for e in graph["edges"] if e["kind"] == "Code"))

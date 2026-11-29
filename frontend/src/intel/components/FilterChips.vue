@@ -1,6 +1,6 @@
 <script setup>
 // Toggle chips for the cycle diagram. v-model is the filters object
-// ({ gates, loops, custom, blocked, other }).
+// ({ gates, loops, custom, blocked, other, code }).
 const props = defineProps({ modelValue: { type: Object, required: true } })
 const emit = defineEmits(['update:modelValue'])
 
@@ -10,6 +10,7 @@ const CHIPS = [
   { key: 'custom', label: 'Custom rules' },
   { key: 'blocked', label: 'Blocked paths' },
   { key: 'other', label: 'Other code paths' },
+  { key: 'code', label: 'Code (inferred)' },
 ]
 
 function toggle(key) {

@@ -4,7 +4,7 @@
 import { computed } from 'vue'
 import { nodeDoctype } from '@/intel/diagram/nodeLabel.js'
 
-const props = defineProps({ node: { type: Object, required: true } })
+const props = defineProps({ node: { type: Object, required: true }, edges: { type: Array, default: () => [] } })
 defineEmits(['close'])
 
 const MARKER_LABELS = {
@@ -23,6 +23,21 @@ const markerRows = computed(() => {
   if (m.doc_events?.length) rows.push({ label: 'Doc events', value: m.doc_events.join(', ') })
   return rows
 })
+// Documents code builds by hand to or from this step, and paths an app has overridden.
+const codeRows = computed(() =>
+  props.edges
+    .filter((e) => (e.kind === 'Code' || e.overridden_by) && (e.from === props.node.id || e.to === props.node.id))
+    .map((e) => ({
+      id: e.id,
+      other: e.from === props.node.id ? `→ ${e.to}` : `← ${e.from}`,
+      detail: e.kind === 'Code'
+        ? [e.app, e.inferred_via, e.observed ? `seen ${e.observed}×` : null].filter(Boolean).join(' · ')
+        : `overridden by ${e.overridden_by}`,
+      source: e.kind === 'Code' ? (e.source || '').replace(/^.*\/apps\//, '') : null,
+      custom: e.is_custom_app,
+    }))
+    .sort((a, b) => Number(b.custom) - Number(a.custom))
+)
 const isReal = computed(() => props.node.id !== '__new__')
 </script>
 
@@ -51,6 +66,17 @@ const isReal = computed(() => props.node.id !== '__new__')
         </div>
       </dl>
       <div v-else class="mt-1 text-gray-500">Standard, nothing customised.</div>
+    </section>
+
+    <section v-if="codeRows.length">
+      <div class="text-xs font-semibold uppercase tracking-wide text-gray-500">From code</div>
+      <ul class="mt-2 space-y-2">
+        <li v-for="row in codeRows" :key="row.id" class="rounded-lg border p-2" :class="row.custom ? 'border-violet-300 bg-violet-50' : 'border-gray-200'">
+          <div class="text-gray-900">{{ row.other }}</div>
+          <div class="text-xs text-gray-600">{{ row.detail }}</div>
+          <div v-if="row.source" class="mt-1 break-all font-mono text-[11px] text-gray-500">{{ row.source }}</div>
+        </li>
+      </ul>
     </section>
 
     <section v-if="node.workflow">

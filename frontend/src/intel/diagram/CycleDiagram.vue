@@ -4,7 +4,7 @@
 // never jump. SVG order: lanes, edges, nodes, labels (edges sit beneath nodes).
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { layoutCycle } from './layoutCycle.js'
-import { edgeStyle } from './edgeStyle.js'
+import { edgeStyle, mergeSources } from './edgeStyle.js'
 import { nodeLabel } from './nodeLabel.js'
 
 const props = defineProps({
@@ -77,7 +77,9 @@ const edgeById = computed(() => Object.fromEntries(props.graph.edges.map((e) => 
 const edges = computed(() =>
   (layout.value?.edges || []).map((e) => {
     const source = (e.ids || [e.id]).map((id) => edgeById.value[id]).filter(Boolean)
-    const full = { ...source[0], ...e, blocked: source.every((s) => s.blocked), gate: source.find((s) => s.gate)?.gate || null }
+    const merged = mergeSources(source)
+    const plain = source.filter((s) => s.kind !== 'Code')
+    const full = { ...merged, ...e, kind: merged.kind, blocked: plain.length > 0 && plain.every((s) => s.blocked), gate: source.find((s) => s.gate)?.gate || null }
     const base = edgeStyle(full, { highlightedVariant: props.highlightedVariant, filters: props.filters, activeStart: startHover.value })
     const style = props.edgeStyleFn ? { ...base, ...props.edgeStyleFn(full, source) } : base
     return {
@@ -86,10 +88,15 @@ const edges = computed(() =>
       to: full.to,
       style,
       partial: source.some((s) => s.partial_allowed),
-      title: `${nodeLabel(full.from)} → ${nodeLabel(full.to)}${e.count > 1 ? ` (${e.count} routes)` : ''}${full.gate ? ` · gate: ${full.gate.plain_label}` : ''}`,
+      title: `${nodeLabel(full.from)} → ${nodeLabel(full.to)}${e.count > 1 ? ` (${e.count} routes)` : ''}${full.gate ? ` · gate: ${full.gate.plain_label}` : ''}${codeTitle(source)}`,
     }
   }).filter((e) => e.style.visible)
 )
+const codeTitle = (source) =>
+  source
+    .filter((s) => s.kind === 'Code')
+    .map((s) => `\ninferred from code${s.app ? ` (${s.app})` : ''}: ${s.inferred_via || ''} ${s.source || ''}`)
+    .join('')
 const colors = computed(() => [...new Set(edges.value.map((e) => e.style.stroke))])
 const markerId = (c) => `arrow-${c.slice(1)}`
 
