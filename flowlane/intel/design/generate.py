@@ -203,7 +203,7 @@ def suggest_rules_and_roles(map: str) -> dict:
 	doctypes = _map_doctypes(map)
 	with intel_write():
 		rules = _suggest_workflow_rules(map, doctypes) + _suggest_gate_rules(map, cycle)
-		rows = _suggest_role_rows(map, doctypes, _lane_hints(cycle))
+		rows = _suggest_role_rows(map, doctypes, _lane_hints(cycle), nodes.NodeIndex(cycle).status_doctypes())
 	return {"rules": rules, "role_rows": rows}
 
 
@@ -283,10 +283,11 @@ def _ensure_rule(map: str, ref: str, values: dict) -> int:
 	return 1
 
 
-def _suggest_role_rows(map: str, doctypes: list[str], hints: dict) -> int:
+def _suggest_role_rows(map: str, doctypes: list[str], hints: dict, status_doctypes: set | None = None) -> int:
+	"""`status_doctypes`: DocTypes whose statuses are steps (E3) also get Status Change rows (roles that may write)."""
 	created = 0
 	for doctype in doctypes:
-		by_action = _perm_roles(doctype)
+		by_action = _perm_roles(doctype, doctype in (status_doctypes or ()))
 		for action, roles in by_action.items():
 			for lane, lane_roles in _group_by_family(roles).items():
 				created += _ensure_role_row(map, lane, doctype, action, lane_roles)
@@ -297,10 +298,11 @@ def _suggest_role_rows(map: str, doctypes: list[str], hints: dict) -> int:
 	return created
 
 
-def _perm_roles(doctype: str) -> dict[str, list[str]]:
+def _perm_roles(doctype: str, status_flow: bool = False) -> dict[str, list[str]]:
 	rows = frappe.get_meta(doctype).permissions
 	out = {}
-	for action, perm in (("Create", "create"), ("Submit", "submit"), ("Cancel", "cancel")):
+	actions = (("Create", "create"), ("Submit", "submit"), ("Cancel", "cancel")) + ((("Status Change", "write"),) if status_flow else ())
+	for action, perm in actions:
 		roles = {r.role for r in rows if not r.get("permlevel") and r.get(perm)}
 		out[action] = sorted(roles - {"System Manager", "Administrator", "All", "Guest"})
 	return out

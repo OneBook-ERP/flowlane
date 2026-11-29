@@ -40,7 +40,7 @@
    "fieldname": "action",
    "fieldtype": "Select",
    "label": "Action",
-   "options": "Create\nApprove\nSubmit\nCancel",
+   "options": "Create\nApprove\nSubmit\nCancel\nStatus Change",
    "reqd": 1,
    "in_list_view": 1
   },
@@ -59,7 +59,7 @@
  "index_web_pages_for_search": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-11-27 00:00:00.000000",
+ "modified": "2026-11-29 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "name": "Intel Role Matrix Row",

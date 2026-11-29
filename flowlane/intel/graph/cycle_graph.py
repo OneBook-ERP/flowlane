@@ -77,6 +77,8 @@ def _node(member: dict) -> dict:
 	}
 	if member["subtype"]:
 		node["subtype"] = member["subtype"]
+	if member.get("status"):
+		node["status"] = member["status"]  # E3: {position, type} of a status step, for the state-machine layout
 	if member.get("system_booked"):
 		node["system_booked"] = True  # booked by the application inside another step: not role-checked
 	return node

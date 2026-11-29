@@ -49,6 +49,14 @@ Membership filters
 `CHILD_FILTERS` claims a document by its child rows (Journal Entry by `Journal Entry Account.reference_type`); applied
 by `govern.cases.Membership`, so cases, checks and stats see one owner per document.
 
+Status flow (E3)
+----------------
+A member row flagged `status_flow` is one node per status of the DocType (`CRM Deal·Won`), read from the site's status
+records in position order (explicit `discriminator_values` win); see flowlane.intel.status. Its nodes carry
+`status: {position, type}`; type Open marks a start node, Won / Lost an end node. Status rows list no values in the
+catalogue, so `discriminator_fields()` (mining) ignores them: a status is a moment, not a property of the document.
+`edge_pairs` gives an unnamed Status Change transition the position ladder (each status to the next).
+
 `member_filters` generalises the per-cycle document filters (MEMBER_FILTERS, e.g. Payment Entry
 party_type per cycle) with the discriminator: a sub-typed member claims only documents whose value is listed.
 """
@@ -58,6 +66,7 @@ import frappe
 SEP = "·"
 NEW = "__new__"
 LOOP_KINDS = ("Amend", "Return")
+STATUS_KIND = "Status Change"
 # (cycle, member doctype) -> extra filters a document must match to belong to that cycle
 MEMBER_FILTERS = {
 	("P2P", "Payment Entry"): {"party_type": "Supplier"},
@@ -79,6 +88,9 @@ CHILD_FILTERS = {
 	},
 	("EXP", "Payment Entry"): {"child": "Payment Entry Reference", "field": "reference_doctype", "exclude": ["Journal Entry"]},
 }
+# DocTypes without a company field: a case anchored on one takes the company of the user in this owner field (else the
+# document owner): that user's default company, else the site default (roadmap §4.7.4, R48)
+COMPANY_OWNER_FIELDS = {"CRM Lead": "lead_owner", "CRM Deal": "deal_owner"}
 MEMBER_FIELDS = [
 	"member_doctype",
 	"default_lane_hint",
@@ -87,6 +99,7 @@ MEMBER_FIELDS = [
 	"discriminator_field",
 	"discriminator_values",
 	"system_booked",
+	"status_flow",
 ]
 
 
@@ -118,6 +131,7 @@ class NodeIndex:
 		self._by_doctype: dict = {}
 		for row in self.rows:
 			self._by_doctype.setdefault(row.member_doctype, []).append(row)
+		self._statuses = {r.member_doctype: _status_records(r) for r in self.rows if r.get("status_flow")}
 
 	@property
 	def doctypes(self) -> list[str]:
@@ -127,7 +141,8 @@ class NodeIndex:
 		"""One entry per listed sub-type value (or one with subtype None), in member order, unique by node id."""
 		entries, seen = [], set()
 		for row in self.rows:
-			for subtype in _values(row) or [None]:
+			records = self._statuses.get(row.member_doctype, {}) if row.get("status_flow") else {}
+			for subtype in self._values(row) or [None]:
 				node = node_id(row.member_doctype, subtype)
 				if node in seen:
 					continue
@@ -143,21 +158,34 @@ class NodeIndex:
 						"system_booked": bool(row.get("system_booked")),
 					}
 				)
+				if subtype in records:
+					entries[-1].update(_status_traits(records[subtype]))
 		return entries
+
+	def status_doctypes(self) -> set[str]:
+		"""Member DocTypes whose statuses are steps (rows flagged `status_flow`)."""
+		return set(self._statuses)
+
+	def _values(self, row) -> list[str]:
+		"""Listed sub-type values; a status-flow row without listed values takes the site's status records."""
+		listed = _values(row)
+		if listed or not row.get("status_flow"):
+			return listed
+		return list(self._statuses.get(row.member_doctype, {}))
 
 	def node_ids(self) -> set[str]:
 		return {entry["id"] for entry in self.member_nodes()}
 
 	def field(self, doctype: str) -> str | None:
 		"""The discriminator field of a DocType that has at least one sub-typed row (catch-all row or not)."""
-		return next((r.discriminator_field for r in self._by_doctype.get(doctype, []) if _values(r)), None)
+		return next((r.discriminator_field for r in self._by_doctype.get(doctype, []) if self._values(r)), None)
 
 	def discriminator(self, doctype: str) -> tuple[str | None, list[str] | None]:
 		"""(field, listed values) for a sub-typed member; (None, None) when any row of it is undiscriminated."""
 		rows = self._by_doctype.get(doctype, [])
-		if not rows or any(not _values(r) for r in rows):
+		if not rows or any(not self._values(r) for r in rows):
 			return None, None
-		values = [v for r in rows for v in _values(r)]
+		values = [v for r in rows for v in self._values(r)]
 		return rows[0].discriminator_field, list(dict.fromkeys(values))
 
 	def doc_node(self, doctype: str, doc_or_values) -> str | None:
@@ -175,9 +203,9 @@ class NodeIndex:
 
 	def node_for_value(self, doctype: str, value) -> str | None:
 		rows = self._by_doctype.get(doctype, [])
-		if any(value in _values(r) for r in rows):
+		if any(value in self._values(r) for r in rows):
 			return node_id(doctype, value)
-		return doctype if any(not _values(r) for r in rows) else None
+		return doctype if any(not self._values(r) for r in rows) else None
 
 	def child_filter(self, doctype: str) -> dict | None:
 		"""CHILD_FILTERS entry of a member DocType (claim by child rows), or None."""
@@ -188,7 +216,7 @@ class NodeIndex:
 		out = set()
 		for row in self.rows:
 			if row.system_booked:
-				out.update(node_id(row.member_doctype, v) for v in _values(row) or [None])
+				out.update(node_id(row.member_doctype, v) for v in self._values(row) or [None])
 		return out
 
 	def member_filters(self, doctype: str) -> dict:
@@ -258,6 +286,8 @@ def edge_pairs(from_nodes: list, to_nodes: list, kind: str, named: set | None) -
 		candidates = [(f, t) for f in from_nodes for t in to_nodes]
 	if named is not None:
 		return [pair for pair in candidates if pair in named]
+	if kind == STATUS_KIND:
+		return list(zip(from_nodes, from_nodes[1:], strict=False))
 	if len(candidates) <= 1 or not _subtyped(from_nodes + to_nodes) or kind in LOOP_KINDS and from_nodes == to_nodes:
 		return candidates
 	source = from_nodes[0]
@@ -273,6 +303,21 @@ def edge_id(transition: str, from_node: str, to_node: str, from_doctype: str, to
 	if (from_node, to_node) == (from_doctype, to_doctype):
 		return transition
 	return f"{transition}|{from_node}|{to_node}"
+
+
+def _status_records(row) -> dict:
+	"""{status: {position, type}} of a status-flow member, in position order (none when its DocType has no log spec)."""
+	from flowlane.intel import status
+
+	field = row.discriminator_field or (status.spec(row.member_doctype) or {}).get("status_field")
+	row.discriminator_field = field
+	return {s.name: {"position": s.position, "type": s.type} for s in status.statuses(row.member_doctype)}
+
+
+def _status_traits(record: dict) -> dict:
+	from flowlane.intel.status import START_TYPES, TERMINAL_TYPES
+
+	return {"status": record, "is_start": record["type"] in START_TYPES, "is_end": record["type"] in TERMINAL_TYPES}
 
 
 def _member_rows(cycle: str) -> list:

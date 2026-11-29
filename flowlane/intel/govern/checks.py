@@ -27,6 +27,7 @@ from flowlane.intel.graph import site_config
 EXCEPTION = "Intel Exception"
 ACTIONS = {"Created": "Create", "Amended": "Create", "Submitted": "Submit", "Cancelled": "Cancel"}
 IGNORED_USERS = ("Administrator", "Guest")
+STATUS_ACTION = "Status Change"  # role-matrix action of a status move (E3)
 REWORK_KINDS = ("Return", "Amend")
 # Forward "creation link" kinds: a pair a design draws as one of them is designed under any of them (a pair can be
 # reachable by both a Mapper and a Header Link; the kind stored on the case is mining's priority, not the designer's).
@@ -178,7 +179,22 @@ def check_roles(case, snapshot: dict, system_nodes: set | None = None) -> list[d
 		if lane in allowed[(ev.ref_doctype, action)]:
 			continue
 		grouped.setdefault((ev.ref_doctype, ev.ref_name, ev.user, lane, action), []).append((ev.ts, allowed[(ev.ref_doctype, action)]))
+	_check_moves(case, allowed, lanes, grouped)
 	return [_role_exc(case, key, rows) for key, rows in sorted(grouped.items(), key=lambda kv: str(kv[0]))]
+
+
+def _check_moves(case, allowed: dict, lanes: list, grouped: dict) -> None:
+	"""Status moves (E3) as action Status Change, by the log row's user; unlogged moves have no known user (noted)."""
+	for doctype, name, _a, b, ts, user, logged in getattr(case, "moves", None) or []:
+		if not logged:
+			_note(case, f"role not checked: {nodes.label(b)} was set without a status log row")
+			continue
+		key = (doctype, STATUS_ACTION)
+		if user in IGNORED_USERS or key not in allowed:
+			continue
+		lane = _lane_at(lanes, user, case.company, ts)
+		if lane not in allowed[key]:
+			grouped.setdefault((doctype, name, user, lane, STATUS_ACTION), []).append((ts, allowed[key]))
 
 
 def _role_exc(case, key, rows) -> dict:

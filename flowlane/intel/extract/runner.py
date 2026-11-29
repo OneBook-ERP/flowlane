@@ -6,6 +6,7 @@ import json
 import frappe
 from frappe.utils import now_datetime
 
+from flowlane.intel import status
 from flowlane.intel.extract.code_edges import add_code_edges, mark_overrides
 from flowlane.intel.extract.dashboards import scan_dashboards
 from flowlane.intel.extract.hooks import handler_hits, override_hits
@@ -86,6 +87,7 @@ def _extract(run) -> None:
 	members = _cycle_members()
 	_add_new_transitions(seen, members)
 	_add_link_specs(seen, members)
+	_add_status_logs(seen, members)
 	_add_dashboards(seen, [m["name"] for m in members])
 	_fill_missing_links(seen)
 	add_code_edges(seen, _put, code_hits + file_hits)
@@ -259,6 +261,22 @@ def _add_link_specs(seen: dict, members: list[dict]) -> None:
 				method=method,
 				link_child_doctype=spec.child_doctype,
 				link_field=spec.name_field,
+			)
+
+
+def _add_status_logs(seen: dict, members: list[dict]) -> None:
+	"""One Status Change transition per member DocType with a status log spec (E3). Not a link kind: never mined."""
+	names = {m["name"] for m in members}
+	for row in status.specs():
+		if row["doctype"] in names:
+			_put(
+				seen,
+				from_doctype=row["doctype"],
+				to_doctype=row["doctype"],
+				kind=status.KIND,
+				method=f"statuslog:{row['log_table']}",
+				link_child_doctype=row["log_table"],
+				link_field=row["to_field"],
 			)
 
 

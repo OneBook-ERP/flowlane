@@ -1,0 +1,28 @@
+[
+ {
+  "doctype": "CRM Lead",
+  "status_field": "status",
+  "status_doctype": "CRM Lead Status",
+  "order_field": "position",
+  "type_field": "type",
+  "log_table": "CRM Status Change Log",
+  "from_field": "from",
+  "to_field": "to",
+  "from_date_field": "from_date",
+  "to_date_field": "to_date",
+  "user_field": "log_owner"
+ },
+ {
+  "doctype": "CRM Deal",
+  "status_field": "status",
+  "status_doctype": "CRM Deal Status",
+  "order_field": "position",
+  "type_field": "type",
+  "log_table": "CRM Status Change Log",
+  "from_field": "from",
+  "to_field": "to",
+  "from_date_field": "from_date",
+  "to_date_field": "to_date",
+  "user_field": "log_owner"
+ }
+]

@@ -11,8 +11,9 @@ from dataclasses import dataclass, field
 
 import frappe
 
+from flowlane.intel import status
 from flowlane.intel.govern.keys import fingerprint
-from flowlane.intel.nodes import NodeIndex, label
+from flowlane.intel.nodes import COMPANY_OWNER_FIELDS, STATUS_KIND, NodeIndex, label, node_id
 
 NEW = "__new__"
 CASE = "Intel Case"
@@ -37,6 +38,9 @@ class CaseCtx:
 	notes: list = field(default_factory=list)
 	anchored: object = None  # anchor creation timestamp: selects the pack in force
 	node_of: dict = field(default_factory=dict)  # {(doctype, name): node id} for sub-typed documents only
+	# status moves of the case's status-flow documents (E3): [(doctype, name, from node, to node, ts, user, logged)]
+	moves: list = field(default_factory=list)
+	span_extra: list = field(default_factory=list)  # status visit times: widen the case span
 
 	def node(self, doc: tuple) -> str:
 		return self.node_of.get(doc, doc[0])
@@ -59,7 +63,9 @@ class Membership:
 		self.node_of: dict = {}
 		for doctype in sorted(self.doctypes):
 			filters, field = self.index.member_filters(doctype), self.index.field(doctype)
-			if field:
+			if not _has_fields(doctype, filters):
+				self.allowed[doctype] = set()  # a filter on a field this site lacks (Quotation.crm_deal) claims nothing
+			elif field:
 				self.allowed[doctype] = self._subtyped(doctype, filters, field)
 			elif filters:
 				self.allowed[doctype] = set(frappe.get_all(doctype, filters=filters, pluck="name", limit_page_length=0))
@@ -117,6 +123,16 @@ class Graph:
 		self.inbound: set = set()
 		self.cancelled = self._cancelled()
 		self._load()
+		self.walks = self._walks()
+		self._born: dict = {}
+
+	def _walks(self) -> dict:
+		"""{(doctype, name): [status.Visit]} for the cycle's status-flow documents (E3)."""
+		out = {}
+		for doctype in sorted(self.membership.index.status_doctypes()):
+			names = self.membership.allowed.get(doctype, set())
+			out.update(((doctype, n), v) for n, v in status.walks(doctype, names).items())
+		return out
 
 	def _load(self):
 		rows = frappe.get_all(
@@ -237,12 +253,44 @@ class Graph:
 		return {d: self.membership.node_of[d] for d in docs if d in self.membership.node_of}
 
 	def used(self, docs: list) -> list:
-		"""Transitions inside the case as (from node, to node, kind, from_name, to_name): the path pair is node-level (R18)."""
+		"""Transitions inside the case as (from node, to node, kind, from_name, to_name): the path pair is node-level (R18).
+		A status-flow document adds its status moves; its ends of a link are its statuses at that moment (link_nodes)."""
 		inside = set(docs)
-		node = self.node
-		used = [(node(a), node(b), kind, a[1], b[1]) for a in docs for (b, kind) in self.out.get(a, ()) if b in inside]
-		used += [(NEW, node(d), "Manual", "", d[1]) for d in docs if d not in self.inbound and d not in self.cancelled]
+		used = [(*self.link_nodes(a, b), kind, a[1], b[1]) for a in docs for (b, kind) in self.out.get(a, ()) if b in inside]
+		used += [(NEW, self.entry_node(d), "Manual", "", d[1]) for d in docs if d not in self.inbound and d not in self.cancelled]
+		used += [(m[2], m[3], STATUS_KIND, m[1], m[1]) for m in self.moves(docs)]
 		return sorted(used)
+
+	def moves(self, docs) -> list:
+		"""[(doctype, name, from node, to node, ts, user, logged)] of the status-flow documents among `docs`."""
+		out = []
+		for doc in docs:
+			for a, b in status.moves(self.walks.get(doc, [])):
+				out.append((doc[0], doc[1], node_id(doc[0], a.status), node_id(doc[0], b.status), b.ts, b.user, b.logged))
+		return out
+
+	def entry_node(self, doc: tuple) -> str:
+		"""A status-flow document's first status; else its node."""
+		visits = self.walks.get(doc)
+		return node_id(doc[0], visits[0].status) if visits else self.node(doc)
+
+	def link_nodes(self, a: tuple, b: tuple) -> tuple[str, str]:
+		"""Nodes of a link a -> b: a's status when b was born and b's entry status (plain documents: their nodes)."""
+		source = self.node(a)
+		if a in self.walks:
+			source = node_id(a[0], status.at(self.walks[a], self.born(b)))
+		return source, self.entry_node(b)
+
+	def born(self, doc: tuple):
+		visits = self.walks.get(doc)
+		if visits:
+			return visits[0].ts
+		if doc not in self._born:
+			self._born[doc] = frappe.db.get_value(doc[0], doc[1], "creation")
+		return self._born[doc]
+
+	def visit_times(self, docs) -> list:
+		return [v.ts for d in docs for v in self.walks.get(d, ()) if v.ts]
 
 
 def build_cases(cycle: str, since: str | None = None, company: str | None = None) -> dict:
@@ -257,6 +305,7 @@ def build_cases(cycle: str, since: str | None = None, company: str | None = None
 	if app and app not in frappe.get_installed_apps():
 		return stats  # e.g. EXP without hrms: its employee payments would be orphans of a cycle the site cannot run
 	graph = Graph(cycle)
+	frappe.local.intel_owner_company = {}  # owner -> default company, read once per run
 	covered: set = set()
 	changed = graph.changed_docs(since, company) if since else None
 	for ctx in _anchor_cases(graph, changed, covered, company):
@@ -284,16 +333,48 @@ def _remove_unproduced(cycle: str, produced: set, company: str | None) -> int:
 
 
 def _doc_info(doctype: str, name: str):
-	meta = frappe.get_meta(doctype)
-	fields = ["name", "creation"] + (["company"] if meta.has_field("company") else [])
-	return frappe.db.get_value(doctype, name, fields, as_dict=True)
+	row = frappe.db.get_value(doctype, name, _row_fields(doctype), as_dict=True)
+	return _with_company(doctype, [row])[0] if row else None
 
 
 def _doc_rows(doctype: str, company: str | None = None) -> list:
 	meta = frappe.get_meta(doctype)
-	fields = ["name", "creation"] + (["company"] if meta.has_field("company") else [])
 	filters = {"company": company} if company and meta.has_field("company") else {}
-	return frappe.get_all(doctype, filters=filters, fields=fields, order_by="creation asc", limit_page_length=0)
+	rows = _with_company(doctype, frappe.get_all(doctype, filters=filters, fields=_row_fields(doctype), order_by="creation asc", limit_page_length=0))
+	return [r for r in rows if not company or r.get("company") in (None, company)]
+
+
+def _row_fields(doctype: str) -> list:
+	meta = frappe.get_meta(doctype)
+	if meta.has_field("company"):
+		return ["name", "creation", "company"]
+	owner = COMPANY_OWNER_FIELDS.get(doctype)
+	return ["name", "creation", "owner"] + ([owner] if owner and meta.has_field(owner) else [])
+
+
+def _with_company(doctype: str, rows: list) -> list:
+	"""A DocType without a company field (CRM Lead / Deal) takes its owner's default company (R48)."""
+	if doctype not in COMPANY_OWNER_FIELDS or frappe.get_meta(doctype).has_field("company"):
+		return rows
+	field = COMPANY_OWNER_FIELDS[doctype]
+	for row in rows:
+		row["company"] = owner_company(row.get(field) or row.get("owner"))
+	return rows
+
+
+def owner_company(user: str | None) -> str | None:
+	"""The user's default company (User Permission / user default), else the site default company."""
+	cache = getattr(frappe.local, "intel_owner_company", None)
+	if cache is None:
+		cache = frappe.local.intel_owner_company = {}
+	if user not in cache:
+		cache[user] = frappe.defaults.get_user_default("company", user) if user else frappe.defaults.get_global_default("company")
+	return cache[user]
+
+
+def _has_fields(doctype: str, filters: dict) -> bool:
+	meta = frappe.get_meta(doctype)
+	return all(meta.has_field(f) or f in ("name", "docstatus", "owner") for f in filters)
 
 
 def _anchor_cases(graph: Graph, changed, covered: set, company=None):
@@ -310,9 +391,15 @@ def _anchor_cases(graph: Graph, changed, covered: set, company=None):
 			continue
 		docs = graph.component(start)
 		covered.update(docs)
-		ctx = CaseCtx(None, row.get("company"), start[0], start[1], docs, graph.used(docs), node_of=graph.node_map(docs))
-		ctx.anchored = row.creation
-		yield ctx
+		yield _ctx(graph, row, start, docs)
+
+
+def _ctx(graph: Graph, row, start: tuple, docs: list, name=None, pack=None) -> CaseCtx:
+	ctx = CaseCtx(name, row.get("company"), start[0], start[1], docs, graph.used(docs), pack, node_of=graph.node_map(docs))
+	ctx.moves = graph.moves(docs)
+	ctx.anchored = row.get("creation")
+	ctx.span_extra = graph.visit_times(docs)
+	return ctx
 
 
 def _orphan_cases(cycle: str, graph: Graph, changed, covered: set, company=None):
@@ -331,9 +418,7 @@ def _orphan_cases(cycle: str, graph: Graph, changed, covered: set, company=None)
 		covered.update(docs)
 		if changed is not None:
 			doctype, row = _orphan_key(cycle, doctype, row, docs)
-		ctx = CaseCtx(None, row.get("company"), doctype, row.name, docs, graph.used(docs), node_of=graph.node_map(docs))
-		ctx.anchored = row.creation
-		yield ctx
+		yield _ctx(graph, row, (doctype, row.name), docs)
 
 
 def _orphan_key(cycle: str, doctype: str, row, docs: list):
@@ -362,7 +447,7 @@ def pack_in_force(cycle: str, company: str | None, at) -> str | None:
 
 def _upsert(cycle: str, ctx: CaseCtx, stats: dict) -> None:
 	pack = pack_in_force(cycle, ctx.company, ctx.anchored)
-	ts = _event_span(ctx.docs)
+	ts = _span(_event_span(ctx.docs), ctx.span_extra)
 	values = {
 		"pack": pack,
 		"company": ctx.company,
@@ -419,6 +504,14 @@ def _event_span(docs: list):
 	return first, last
 
 
+def _span(events: tuple, extra: list | None) -> tuple:
+	"""Event span widened by status visits (E3); unchanged when there are none."""
+	if not extra:
+		return events
+	times = [t for t in (*events, *extra) if t]
+	return min(times), max(times)
+
+
 def _by_doctype(docs: list) -> dict:
 	out: dict = {}
 	for doctype, name in docs:
@@ -429,5 +522,4 @@ def _by_doctype(docs: list) -> dict:
 def case_ctx(graph: Graph, case) -> CaseCtx:
 	"""Rebuild the in-memory context of a stored case."""
 	start = (case.anchor_doctype, case.anchor_name)
-	docs = graph.component(start)
-	return CaseCtx(case.name, case.company, start[0], start[1], docs, graph.used(docs), case.pack, node_of=graph.node_map(docs))
+	return _ctx(graph, {"company": case.company}, start, graph.component(start), case.name, case.pack)

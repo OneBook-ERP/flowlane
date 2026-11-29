@@ -6,7 +6,7 @@ from statistics import median
 import frappe
 from frappe.utils import add_days, now_datetime
 
-from flowlane.intel import nodes
+from flowlane.intel import nodes, status
 from flowlane.intel.govern.cases import CASE, Graph, pack_in_force
 
 EDGE, NODE = "Intel Edge Stat", "Intel Node Stat"
@@ -26,8 +26,8 @@ def compute_stats(cycle: str, company: str | None = None, exact_only: bool = Fal
 	for comp in companies:
 		_clear(cycle, comp)
 		docs = _case_docs(graph, cycle, comp)
-		out["edges"] += _edges(cycle, comp, members, events, docs, graph.node)
-		out["nodes"] += _nodes(cycle, comp, members, events, docs, graph.node)
+		out["edges"] += _edges(cycle, comp, members, events, docs, graph)
+		out["nodes"] += _nodes(cycle, comp, members, events, docs, graph)
 	return out
 
 
@@ -67,13 +67,14 @@ def _period(ts) -> str:
 	return ts.strftime("%Y-%m")
 
 
-def _edges(cycle: str, company: str, members: list, events: dict, docs: set, node_of) -> int:
+def _edges(cycle: str, company: str, members: list, events: dict, docs: set, graph) -> int:
 	links = frappe.get_all(
 		"Intel Doc Link",
 		filters={"company": company, "from_doctype": ["in", members], "to_doctype": ["in", members]},
 		fields=["from_doctype", "from_name", "to_doctype", "to_name"],
 		limit_page_length=0,
 	)
+	links += _companyless_links(members)
 	groups: dict = defaultdict(list)
 	for link in links:
 		if (link.from_doctype, link.from_name) not in docs or (link.to_doctype, link.to_name) not in docs:
@@ -85,8 +86,9 @@ def _edges(cycle: str, company: str, members: list, events: dict, docs: set, nod
 		start = up.get("Submitted") or _created(up)
 		hours = max((down - start).total_seconds() / 3600, 0) if start else None
 		pack = pack_in_force(cycle, company, down)
-		a, b = node_of((link.from_doctype, link.from_name)), node_of((link.to_doctype, link.to_name))
+		a, b = graph.link_nodes((link.from_doctype, link.from_name), (link.to_doctype, link.to_name))
 		groups[(pack, _period(down), a, b)].append(hours)
+	_status_edges(cycle, company, docs, graph, groups)
 	for (pack, period, a, b), hours in groups.items():
 		known = sorted(h for h in hours if h is not None)
 		(from_dt, from_sub), (to_dt, to_sub) = nodes.split(a), nodes.split(b)
@@ -109,6 +111,30 @@ def _edges(cycle: str, company: str, members: list, events: dict, docs: set, nod
 	return len(groups)
 
 
+def _companyless_links(members: list) -> list:
+	"""Links into a DocType without a company field (CRM Deal): stored without company, counted for the case's company."""
+	targets = [d for d in members if d in nodes.COMPANY_OWNER_FIELDS and not frappe.get_meta(d).has_field("company")]
+	if not targets:
+		return []
+	return frappe.get_all(
+		"Intel Doc Link",
+		filters={"company": ["is", "not set"], "from_doctype": ["in", members], "to_doctype": ["in", targets]},
+		fields=["from_doctype", "from_name", "to_doctype", "to_name"],
+		limit_page_length=0,
+	)
+
+
+def _status_edges(cycle: str, company: str, docs: set, graph, groups: dict) -> None:
+	"""A status move's stat is the time spent in the from-status (E3), in the month of the move."""
+	for doc in sorted(d for d in docs if d in graph.walks):
+		for prev, nxt in status.moves(graph.walks[doc]):
+			if not nxt.ts:
+				continue
+			hours = max((nxt.ts - prev.ts).total_seconds() / 3600, 0) if prev.ts else None
+			ends = (nodes.node_id(doc[0], prev.status), nodes.node_id(doc[0], nxt.status))
+			groups[(pack_in_force(cycle, company, nxt.ts), _period(nxt.ts), *ends)].append(hours)
+
+
 def _percentile(values: list, q: float) -> float:
 	pos = (len(values) - 1) * q
 	low = int(pos)
@@ -116,7 +142,8 @@ def _percentile(values: list, q: float) -> float:
 	return values[low] + (values[high] - values[low]) * (pos - low)
 
 
-def _nodes(cycle: str, company: str, members: list, events: dict, docs: set, node_of) -> int:
+def _nodes(cycle: str, company: str, members: list, events: dict, docs: set, graph) -> int:
+	node_of = graph.node
 	in_cycle = {"company": company, "to_doctype": ["in", list(members) or [""]]}  # only hand-offs inside this cycle count
 	# "waiting" is gated DocType-level: a node counts waiting only if its DocType has any outbound hand-off in the cycle,
 	# so a sub-typed node (Stock Entry·Manufacture) inherits its DocType's outbound links (e.g. from Stock Entry·Transfer)
@@ -129,6 +156,9 @@ def _nodes(cycle: str, company: str, members: list, events: dict, docs: set, nod
 		if not names:
 			continue
 		for name, docstatus in names.items():
+			if (doctype, name) in graph.walks:
+				_count_visits(cycle, company, graph.walks[(doctype, name)], doctype, groups)
+				continue
 			ev = events.get((doctype, name), {})
 			created = _created(ev)
 			if not created:
@@ -149,6 +179,13 @@ def _nodes(cycle: str, company: str, members: list, events: dict, docs: set, nod
 	if rows:
 		frappe.db.bulk_insert(NODE, cols, rows)
 	return len(groups)
+
+
+def _count_visits(cycle: str, company: str, visits: list, doctype: str, groups) -> None:
+	"""A status-flow document counts once per status it entered, in the month it entered it (E3)."""
+	for visit in visits:
+		if visit.ts:
+			groups[(pack_in_force(cycle, company, visit.ts), _period(visit.ts), nodes.node_id(doctype, visit.status))]["count"] += 1
 
 
 def _case_doc_status(doctype: str, docs: set) -> dict:

@@ -11,7 +11,8 @@
   "is_end",
   "discriminator_field",
   "discriminator_values",
-  "system_booked"
+  "system_booked",
+  "status_flow"
  ],
  "fields": [
   {
@@ -58,12 +59,19 @@
    "label": "System Booked",
    "default": "0",
    "description": "The application books this step by itself inside another step's request (e.g. the payroll accrual journal). Role checks skip it; cases note the skip."
+  },
+  {
+   "fieldname": "status_flow",
+   "fieldtype": "Check",
+   "label": "Status Flow",
+   "default": "0",
+   "description": "Each status of this DocType is its own step; status moves are read from its status change log (catalogue status_logs.json)."
   }
  ],
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-11-29 16:00:00.000000",
+ "modified": "2026-11-29 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "name": "Intel Cycle Member",
