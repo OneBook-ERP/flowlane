@@ -56,7 +56,7 @@ Status: ✅ built · ◐ partly covered by an existing cycle · — not started.
 
 | # | Cycle | Main flow | Status |
 |---|---|---|---|
-| 30 | **Lead management** | CRM Lead → assignment → status flow → convert to Deal + Contact + Organization | step 3 |
+| 30 | **Lead management** | CRM Lead → assignment → status flow → convert to Deal + Contact + Organization | step 3 (§4.7) |
 | 31 | **Deal pipeline** | CRM Deal Qualification → Demo → Proposal → Negotiation → Won / Lost (SLA) | step 3 |
 | 32 | CRM → ERPNext | Deal Won → Customer + Quotation → joins O2C | step 3 |
 
@@ -83,7 +83,8 @@ Engine extensions discovered for the next cycles (verified against ERPNext v16 s
   source doctype), seeded per cycle; extractor adds them as transitions; miner reads them.
 - **E3 · Status-based cycles (Frappe CRM only, step 3).** CRM Lead/Deal stages are status
   changes on one document; a cycle mode where nodes are `(doctype, status)` and transitions are
-  status changes from Intel Event `State Changed` / Version diffs. Not needed for steps 1–2.
+  status changes. Not needed for steps 1–2. Designed in §4.7: read from CRM's own status change log, not
+  from Intel Events or Version diffs.
 - **E4 · App install.** HRMS cycles require `hrms` on intel.localhost; CRM cycles require `crm`.
 
 ## 4. Step 1 — Manufacturing (Plan-to-Produce) and Inventory: design
@@ -196,6 +197,116 @@ ground truth + verify by names per cycle.
   node (also hand-posted payroll journals) and is read from the live catalogue, not the signed snapshot. N3: an employee
   Payment Entry with any Journal Entry reference row leaves EXP even if it also pays a claim. N4: HRMS demo reset does
   not clean Advance Payment Ledger Entry rows.
+
+### 4.7 Step 3 — Frappe CRM: design (E3 status-based cycles, 2026-11-29)
+
+Verified against `apps/crm` 16.3.0 on intel.localhost: CRM Lead / CRM Deal `status` is a Link to CRM Lead Status / CRM
+Deal Status (records with `position` and `type` ∈ Open / Ongoing / On Hold / Won / Lost; seeded New, Contacted, Nurture,
+Qualified, Converted, Unqualified, Junk and Qualification, Demo/Making, Proposal/Quotation, Negotiation, Ready to Close,
+Won, Lost). Both keep a child table `status_change_log` (CRM Status Change Log: `from`, `to`, `from_date`, `to_date`,
+`log_owner`, `from_type`, `to_type`, `duration`), appended by `add_status_change_log` in `validate` whenever `status`
+changes: one row per stay, `from` = the status entered at `from_date`, `to` = the next status set at `to_date` by
+`log_owner` (blank while the stay is open). `convert_to_deal` builds the Deal by hand (`CRM Deal.lead` = the lead) and then
+`mark_converted` sets the lead to Qualified with `db_set` — **no log row**. Neither DocType is submittable or has a
+`company` field. The ERPNext integration (ERPNext CRM Settings, same site) adds Data field `crm_deal` on Quotation and
+Customer and `erpnext_customer` on CRM Deal; it is off on intel.localhost.
+
+#### 4.7.1 Engine extension E3
+
+- **Status nodes reuse E1 ids.** A member row flagged `status_flow` (new Check on Intel Cycle Member) is one node per
+  status: `CRM Deal·Proposal/Quotation`, label "CRM Deal · Proposal/Quotation". The values are read from the site's status
+  records, ordered by `position` (explicit `discriminator_values` still win). Node `is_start` = status type Open, `is_end` =
+  type Won or Lost; the graph node carries `status: {position, type}` for the layout. `discriminator_field` = the status
+  field. Status rows never feed `nodes.discriminator_fields()` (mining stores no sub-type for them: a status is a point in
+  time, not a property of the document) (R39).
+- **Status log spec** — a seeded JSON registry `catalog/seed/status_logs.json`, read by `flowlane/intel/status.py`:
+  `{doctype, status_field, status_doctype, order_field, type_field, log_table, from_field, to_field, from_date_field,
+  to_date_field, user_field}`. CRM Lead and CRM Deal ship; any status-logged DocType (a custom app's included) reuses it with
+  one row and a member flag (R40).
+- **Transition kind `Status Change`** (Intel Transition kind option). The extractor adds one transition per spec'd member
+  DocType (`from = to = DocType`, method `statuslog:<log_table>`, `link_child_doctype` = the log table, `link_field` = the
+  to-field). It is not a link kind: the miner never writes Doc Links for it.
+- **Edge rule.** Status Change edges are the (from status, to status) pairs that variant steps name (E1 rule 3). With no
+  variant naming them, the explorer shows the position ladder (each status to the next), `in_variant` False (R50).
+- **Walks.** `status.walks(doctype, names)` reads the log once per run and returns each document's visits
+  `(status, ts, user, logged)`: the first row's `from` at its `from_date` (else creation) by the document owner, then each
+  row's `to` at its `to_date` by `log_owner`. A chain gap (row *n*.to ≠ row *n+1*.from) or a current status that differs
+  from the last logged one adds an **unlogged** visit (ts = the next row's from_date, or `modified`; user unknown). That
+  covers `convert_to_deal`'s silent Qualified (R42). Status moves are not stored as Doc Links or Intel Events (R41).
+
+#### 4.7.2 Cases
+
+- A case still is the document set reachable from the anchor over Doc Links; a status document contributes its walk:
+  `used` gains one `(from status node, to status node, "Status Change", name, name)` per move, and the document's entry is
+  `(__new__, <entry status node>, Manual)` when no link leads into it. `node_of` keeps the current status (panel display).
+  The case span (`first_ts` / `last_ts`) includes the visits.
+- **Cross-document links attach at a moment** (R43): a link a → b reads a's node as a's status in force when b was created
+  and b's node as b's entry status. So a conversion is `CRM Lead·Qualified → CRM Deal·Qualification` (Header Link) and a
+  hand-off `CRM Deal·Won → Quotation`. Plain documents are unchanged (P2P / O2C / MFG / INV / HTP / EXP byte-identical).
+- **Cross-cycle members are plain nodes.** CRM Deal is a plain end node of LEAD and CRM Lead a plain start node of DEAL,
+  so each document's status walk is measured once, in its home cycle.
+- **Back-moves and re-opens** (Negotiation → Proposal/Quotation, Lost → Qualification) are ordinary Status Change edges drawn
+  against the position order; designed by a variant or a Path exception. No loop semantics (R44).
+- **Terminal statuses** (Won / Lost) end the walk only by convention: a later move is just another move (R45).
+
+#### 4.7.3 Checks
+
+- **Path:** an undesigned status move — a deal jumping Qualification → Won skips the designed stages, so the pair itself is
+  undesigned (unlike backflush, R37) — or an undesigned entry status or hand-off.
+- **Role:** each *logged* move is checked as action `Status Change` against the design's role rows (lanes with write
+  permission on the DocType; the generator adds them only for status-flow DocTypes); the lane is `log_owner`'s Intel User
+  Lane for the case company at the move time. Unlogged moves are not role-checked (the case notes it). Created as usual (R46).
+- **Approval:** none. CRM documents are never submitted, so a Workflow on a status DocType has no cutoff to check against;
+  backlog (R47).
+
+#### 4.7.4 Company (R48)
+
+CRM Lead / CRM Deal carry no company. A case of a document without a `company` field takes the company of the
+document's owner field (`lead_owner` / `deal_owner`, else `owner`): that user's default company
+(`frappe.defaults.get_user_default("company", user)`: a User Permission / user default, else the site default company).
+`nodes.COMPANY_OWNER_FIELDS` lists the owner field per DocType; the rule is applied to the case anchor (orphans: the keying
+document). The hand-off Quotation's company is not used, so a lead's LEAD case and its deal's DEAL case always share a company.
+
+#### 4.7.5 Cycles (R38)
+
+Two cycles, not one L2Q cycle: lead qualification and the deal pipeline have different owners and are signed separately,
+and most leads never convert (a Deal-anchored cycle would hold them as orphans).
+
+- **LEAD — Lead management** (anchor CRM Lead, `required_app = crm`): CRM Lead (status flow, Sales, start), CRM Deal (plain,
+  Sales, end, cross-cycle).
+- **DEAL — Deal pipeline** (anchor CRM Deal, `required_app = crm`): CRM Lead (plain, Sales, start, cross-cycle), CRM Deal
+  (status flow, Sales, start), Quotation (plain, Sales, end, cross-cycle into O2C).
+- **Links:** Header Link `CRM Deal.lead` ← CRM Lead (explains CRM's hand-built `create_deal` Code edge, which is dropped);
+  Header Link `Quotation.crm_deal` ← CRM Deal (the integration's Data field; not mined where the field is missing).
+- **Quotation in DEAL** is claimed only when `crm_deal` is set (`MEMBER_FILTERS`; a filter on a field the site lacks
+  claims nothing), so O2C quotations keep their orphan behaviour (R49).
+- **Variants** name CRM's default statuses (a renamed status makes the step unavailable, R52).
+  LEAD: Standard qualification (default: new → New, New → Contacted, Contacted → Qualified, Lead·Qualified → CRM Deal);
+  Nurture (Contacted → Nurture → Qualified); Convert before qualifying (Lead·Contacted → CRM Deal + the silent Contacted →
+  Qualified); Disqualify (New → Junk, Contacted / Nurture → Unqualified); Re-open (Unqualified → Contacted).
+  DEAL: Standard pipeline (default: Lead → Qualification, Qualification → Demo/Making → Proposal/Quotation → Negotiation →
+  Ready to Close → Won, Deal·Won → Quotation); Direct deal (new → Qualification); Deal fast-track (Qualification →
+  Proposal/Quotation, Negotiation → Won); Lost with reason (every open stage → Lost); Re-open (Lost → Qualification,
+  Negotiation → Proposal/Quotation); Quote at proposal (Deal·Proposal/Quotation → Quotation).
+- **No setting gates** (no CRM setting switches a hand-off on or off; FCRM Settings only change UI and SLA).
+
+#### 4.7.6 UI, stats, demo
+
+- Explorer / designer / pack / governance reuse the swimlane with a **state-machine layout** for status nodes: one row in
+  position order, Won and Lost stacked in the last column, back-moves routed below. Labels "CRM Deal · Proposal/Quotation".
+- Stats: a move's edge stat is the time spent in the from-status; node stats count visits by entry month (R51). The
+  governance drawer lists the documents behind a status edge from the walks.
+- Demo (both companies, Jun–Nov 2026): ~80 leads and ~50 deals each with back-dated logs; Trading planted: deals jumping to
+  Won from Qualification / Demo (Path), stage moves by Meena (Accounts lane, Role); Retail planted: leads converted before
+  qualifying and re-opened deals (Path, not designed there). A subset of Won deals hands off a Quotation (stays a quotation:
+  O2C numbers unchanged). New demo user Rhea (Sales lane, default company Demo Retail Co) owns Retail's CRM records.
+
+#### 4.7.7 Rulings (E3)
+
+R38 two cycles · R39 status nodes from status records · R40 JSON log spec · R41 moves read from the log, not stored ·
+R42 unlogged moves path-checked only · R43 links attach at the target's creation · R44 back-moves are edges ·
+R45 terminal by convention · R46 role per logged move, action Status Change · R47 no approval · R48 owner's company ·
+R49 Quotation claimed by `crm_deal` · R50 ladder fallback · R51 time-in-status stats · R52 variants name default statuses.
 
 ## 5. Later steps (outline)
 
