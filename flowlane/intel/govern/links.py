@@ -5,7 +5,8 @@ import re
 import frappe
 
 from flowlane.intel.govern.keys import fingerprint
-from flowlane.intel.nodes import discriminator_fields
+from flowlane.intel.govern.cases import owner_company
+from flowlane.intel.nodes import COMPANY_OWNER_FIELDS, discriminator_fields
 
 _IDENT = re.compile(r"^[A-Za-z0-9_]+$")
 # Mining priority: a pair reachable by several kinds is stored under the first kind listed, so its kind is deterministic.
@@ -32,6 +33,7 @@ def mine_links(since: str | None = None) -> dict:
 	`to_subtype`), read from the documents in the same query; an existing link whose documents changed sub-type is updated.
 	"""
 	stats = {"transitions": 0, "scanned": 0, "created": 0, "existing": 0}
+	frappe.local.intel_owner_company = {}  # owner -> default company, read once per run
 	fields = discriminator_fields()
 	for (from_dt, to_dt, kind), group in sorted(_groups().items(), key=lambda g: LINK_KINDS.index(g[0][2])):
 		stored = group[0]  # first by name; governance matches by (from, to, kind), so which fingerprint is stored is immaterial
@@ -134,11 +136,12 @@ def _pairs(tr, since, subtype_fields: dict | None = None):
 		values["since"] = since
 	join = "c.parent = p.name" if is_child else "c.name = p.name"
 	company = "p.company" if frappe.get_meta(to_dt).has_field("company") else "null"
+	owner = _owner_column(to_dt)
 	from_sub = _subtype_column("f", tr.from_doctype, subtype_fields)
 	to_sub = _subtype_column("p", to_dt, subtype_fields)
 	rows = frappe.db.sql(
 		f"""select distinct p.name as to_name, c.`{tr.link_field}` as from_name, {company} as company,
-		{from_sub} as from_subtype, {to_sub} as to_subtype
+		{from_sub} as from_subtype, {to_sub} as to_subtype, {owner} as owner_user
 		from `tab{child}` c join `tab{to_dt}` p on {join}
 		join `tab{tr.from_doctype}` f on f.name = c.`{tr.link_field}`
 		where {" and ".join(conds)}""",
@@ -147,7 +150,17 @@ def _pairs(tr, since, subtype_fields: dict | None = None):
 	)
 	for row in rows:
 		row.update(from_dt=tr.from_doctype, to_dt=to_dt)
+		if owner != "null":
+			row["company"] = owner_company(row.pop("owner_user"))
 	return rows
+
+
+def _owner_column(doctype: str) -> str:
+	"""A target without a company field (CRM Deal) takes its owner's company (R48); else no owner is read."""
+	if doctype not in COMPANY_OWNER_FIELDS or frappe.get_meta(doctype).has_field("company"):
+		return "null"
+	field = COMPANY_OWNER_FIELDS[doctype]
+	return f"ifnull(p.`{field}`, p.owner)" if frappe.get_meta(doctype).has_field(field) else "p.owner"
 
 
 def _subtype_column(alias: str, doctype: str, subtype_fields: dict | None) -> str:

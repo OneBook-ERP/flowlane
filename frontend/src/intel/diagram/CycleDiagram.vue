@@ -108,6 +108,9 @@ function flagged(node) {
 }
 const info = (node) => nodeById.value[node.id] || {}
 const nodeLook = (node) => (props.nodeStyleFn ? props.nodeStyleFn(info(node)) : {})
+// status steps (E3): a terminal status keeps its outcome colour under any lane tint
+const STATUS_STROKE = { Won: '#16a34a', Lost: '#dc2626' }
+const statusStroke = (node) => STATUS_STROKE[info(node).status?.type]
 const splitLabel = (node) => {
   const [main, sub] = (info(node).label || node.id).split(' · ')
   return { main, sub }
@@ -200,7 +203,7 @@ const trunc = (s, n = 22) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
                 :height="n.h"
                 rx="8"
                 :fill="nodeLook(n).fill || tint(n.lane).fill"
-                :stroke="selectedId === n.id ? '#111827' : nodeLook(n).stroke || tint(n.lane).stroke"
+                :stroke="selectedId === n.id ? '#111827' : nodeLook(n).stroke || statusStroke(n) || tint(n.lane).stroke"
                 :stroke-width="selectedId === n.id ? 2.5 : nodeLook(n).width || 1.25"
                 :stroke-dasharray="nodeLook(n).dash || (info(n).missing ? '4 3' : undefined)"
                 :opacity="nodeLook(n).opacity ?? 1"

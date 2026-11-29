@@ -170,8 +170,10 @@ def get_documents(pack: str, from_doctype: str, to_doctype: str) -> dict:
 		return _new_documents(doc, to_doctype)
 	edge_ends = (from_doctype, to_doctype)
 	(from_doctype, from_sub), (to_doctype, to_sub) = nodes.split(from_doctype), nodes.split(to_doctype)
-	filters = {"company": doc.company, "from_doctype": from_doctype, "to_doctype": to_doctype}
 	index = nodes.NodeIndex(doc.cycle)
+	if {from_doctype, to_doctype} & (index.status_doctypes() | set(nodes.COMPANY_OWNER_FIELDS)):
+		return _documents_response(edge_ends, from_doctype, to_doctype, status_documents(doc, *edge_ends))
+	filters = {"company": doc.company, "from_doctype": from_doctype, "to_doctype": to_doctype}
 	_subtype_filter(filters, "from_subtype", index, from_doctype, from_sub)
 	_subtype_filter(filters, "to_subtype", index, to_doctype, to_sub)
 	rows = frappe.get_all("Intel Doc Link", filters=filters, fields=["from_name", "to_name"], order_by="creation desc", limit_page_length=DOC_LIMIT)
@@ -182,6 +184,47 @@ def get_documents(pack: str, from_doctype: str, to_doctype: str) -> dict:
 		"to_doctype": edge_ends[1],
 		"total": total,
 		"rows": [{"from_name": r.from_name, "to_name": r.to_name, "from_url": _desk(from_doctype, r.from_name, can_open), "to_url": _desk(to_doctype, r.to_name, can_open)} for r in rows],
+	}
+
+
+def status_documents(pack, from_node: str, to_node: str) -> list[tuple]:
+	"""(from_name, to_name) behind an edge touching a status step (E3), newest first: a status move is read from the
+	walks, a link is matched on the statuses it joined (Graph.link_nodes); documents of the pack's company only."""
+	from flowlane.intel.govern import cases
+
+	graph = cases.Graph(pack.cycle)
+	mine = {}
+	for doctype in {nodes.split(from_node)[0], nodes.split(to_node)[0]}:
+		if doctype in nodes.COMPANY_OWNER_FIELDS:
+			mine[doctype] = {r.name for r in cases._doc_rows(doctype, pack.company)}
+	ok = lambda d: d[0] not in mine or d[1] in mine[d[0]]  # noqa: E731
+	from_dt, to_dt = nodes.split(from_node)[0], nodes.split(to_node)[0]
+	if from_dt == to_dt and from_node != to_node and from_dt in graph.walks_doctypes():
+		docs = [d for d in graph.walks if d[0] == from_dt and ok(d)]
+		rows = [(m[4], m[1], m[1]) for m in graph.moves(docs) if (m[2], m[3]) == (from_node, to_node)]
+	else:
+		links = frappe.get_all(
+			"Intel Doc Link", filters={"from_doctype": from_dt, "to_doctype": to_dt}, fields=["from_name", "to_name", "company", "creation"], limit_page_length=0
+		)
+		rows = []
+		for link in links:
+			a, b = (from_dt, link.from_name), (to_dt, link.to_name)
+			if ok(a) and ok(b) and link.company == pack.company and graph.link_nodes(a, b) == (from_node, to_node):
+				rows.append((graph.born(b), a[1], b[1]))
+	rows.sort(key=lambda r: str(r[0] or ""), reverse=True)
+	return [(a, b) for _, a, b in rows]
+
+
+def _documents_response(edge_ends: tuple, from_doctype: str, to_doctype: str, pairs: list) -> dict:
+	can_open = {d: frappe.has_permission(d, "read") for d in (from_doctype, to_doctype)}
+	return {
+		"from_doctype": edge_ends[0],
+		"to_doctype": edge_ends[1],
+		"total": len(pairs),
+		"rows": [
+			{"from_name": a, "to_name": b, "from_url": _desk(from_doctype, a, can_open), "to_url": _desk(to_doctype, b, can_open)}
+			for a, b in pairs[:DOC_LIMIT]
+		],
 	}
 
 

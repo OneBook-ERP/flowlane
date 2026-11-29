@@ -114,8 +114,9 @@ class StatusTestCase(IntegrationTestCase):
 			).insert(ignore_permissions=True)
 
 	def link(self, lead: str, deal: str) -> None:
+		"""As the miner writes it: company = the deal owner's company (R48)."""
 		frappe.get_doc(
-			{"doctype": "Intel Doc Link", "from_doctype": LEAD, "from_name": lead, "to_doctype": DEAL, "to_name": deal, "transition": self.transition, "fingerprint": frappe.generate_hash()}
+			{"doctype": "Intel Doc Link", "from_doctype": LEAD, "from_name": lead, "to_doctype": DEAL, "to_name": deal, "transition": self.transition, "company": TEST_COMPANY, "fingerprint": frappe.generate_hash()}
 		).insert(ignore_permissions=True)
 
 	def deal_case(self, deal: str) -> cases.CaseCtx:
@@ -231,3 +232,27 @@ class StatusTestCase(IntegrationTestCase):
 		po = frappe.get_all("Purchase Order", limit=1, pluck="name")
 		if po:
 			self.assertEqual(graph.link_nodes(("Material Request", "x"), ("Purchase Order", po[0])), ("Material Request", "Purchase Order"))
+
+	def test_documents_status_edge(self):
+		from flowlane.intel.api.govern import status_documents
+
+		lead = make_doc(LEAD, [("New", at(0), SELLER), ("Qualified", at(1), SELLER)])
+		deal = make_doc(DEAL, [("Qualification", at(2), SELLER), ("Won", at(4), SELLER)])
+		other = make_doc(DEAL, [("Qualification", at(2), SELLER), ("Lost", at(3), SELLER)], lost_reason="Pricing")
+		self.link(lead, deal)
+		frappe.local.intel_owner_company = {}
+		pack = frappe._dict(cycle=CYCLE, company=TEST_COMPANY)
+		self.assertEqual(status_documents(pack, node(DEAL, "Qualification"), node(DEAL, "Won")), [(deal, deal)])
+		self.assertEqual(status_documents(pack, node(DEAL, "Qualification"), node(DEAL, "Lost")), [(other, other)])
+		self.assertEqual(status_documents(pack, node(LEAD, "Qualified"), node(DEAL, "Qualification")), [(lead, deal)])
+		self.assertEqual(status_documents(frappe._dict(cycle=CYCLE, company="Demo Retail Co"), node(DEAL, "Qualification"), node(DEAL, "Won")), [])
+
+	def test_mined_link_company_from_owner(self):
+		from flowlane.intel.govern import links
+
+		lead = make_doc(LEAD, [("New", at(0), SELLER)])
+		deal = make_doc(DEAL, [("Qualification", at(1), SELLER)], lead=lead)
+		frappe.local.intel_owner_company = {}
+		tr = frappe.get_all("Intel Transition", filters={"from_doctype": LEAD, "to_doctype": DEAL, "kind": "Header Link", "active": 1, "link_field": "lead"}, fields=links._FIELDS)
+		pairs = [p for p in links._pairs(tr[0], None) if p["to_name"] == deal]
+		self.assertEqual([(p["from_name"], p["company"]) for p in pairs], [(lead, TEST_COMPANY)])

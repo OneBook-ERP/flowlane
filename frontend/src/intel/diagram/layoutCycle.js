@@ -1,7 +1,9 @@
 import ELK from 'elkjs/lib/elk.bundled.js'
+import { hasStatusNodes, stateMachineX } from './stateLayout.js'
 
 const NODE_W = 160
 const NODE_W_SUBTYPED = 260
+const NODE_W_STATUS = 190
 const NODE_H = 56
 const START_SIZE = 40
 const ROW_GAP = 24
@@ -21,7 +23,7 @@ function laneOrder(lanes) {
 function nodeSize(node) {
   return node.id === '__new__'
     ? { w: START_SIZE, h: START_SIZE, shape: 'start' }
-    : { w: node.id.includes('·') ? NODE_W_SUBTYPED : NODE_W, h: NODE_H, shape: 'box' }
+    : { w: node.status ? NODE_W_STATUS : node.id.includes('·') ? NODE_W_SUBTYPED : NODE_W, h: NODE_H, shape: 'box' }
 }
 
 // ELK decides the left-to-right order (layers); lane bands decide y, because
@@ -234,7 +236,8 @@ function buildEdges(graph, byId, ctx) {
 
 export async function layoutCycle(graph, { direction = 'RIGHT', manual = {} } = {}) {
   const lanes = laneOrder([...new Set([...graph.lanes, ...graph.nodes.map((n) => n.lane)])])
-  const xs = await layerX(graph, direction)
+  const elkX = await layerX(graph, direction)
+  const xs = hasStatusNodes(graph) ? stateMachineX(graph, elkX, (n) => nodeSize(n).w) : elkX
   const { placed, bands, height } = placeNodes(graph, xs, lanes)
   for (const n of placed) {
     if (manual[n.id]) Object.assign(n, manual[n.id])

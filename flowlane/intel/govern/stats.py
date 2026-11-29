@@ -74,7 +74,6 @@ def _edges(cycle: str, company: str, members: list, events: dict, docs: set, gra
 		fields=["from_doctype", "from_name", "to_doctype", "to_name"],
 		limit_page_length=0,
 	)
-	links += _companyless_links(members)
 	groups: dict = defaultdict(list)
 	for link in links:
 		if (link.from_doctype, link.from_name) not in docs or (link.to_doctype, link.to_name) not in docs:
@@ -109,19 +108,6 @@ def _edges(cycle: str, company: str, members: list, events: dict, docs: set, gra
 			}
 		).insert(ignore_permissions=True)
 	return len(groups)
-
-
-def _companyless_links(members: list) -> list:
-	"""Links into a DocType without a company field (CRM Deal): stored without company, counted for the case's company."""
-	targets = [d for d in members if d in nodes.COMPANY_OWNER_FIELDS and not frappe.get_meta(d).has_field("company")]
-	if not targets:
-		return []
-	return frappe.get_all(
-		"Intel Doc Link",
-		filters={"company": ["is", "not set"], "from_doctype": ["in", members], "to_doctype": ["in", targets]},
-		fields=["from_doctype", "from_name", "to_doctype", "to_name"],
-		limit_page_length=0,
-	)
 
 
 def _status_edges(cycle: str, company: str, docs: set, graph, groups: dict) -> None:

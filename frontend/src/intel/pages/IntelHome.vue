@@ -18,6 +18,8 @@ const CYCLES = [
   { key: 'INV', title: 'Inventory', blurb: 'Stock transfers, issues, receipts, repacks, pick lists and stock counts.' },
   { key: 'HTP', title: 'Hire to Pay', blurb: 'Salary structure, payroll entry, salary slips, salary accrual and bank payment (HRMS).' },
   { key: 'EXP', title: 'Expense', blurb: 'Employee advances, expense claims, approval and reimbursement (HRMS).' },
+  { key: 'LEAD', title: 'Lead management', blurb: 'Lead statuses from new to qualified, disqualified or converted into a deal (Frappe CRM).' },
+  { key: 'DEAL', title: 'Deal pipeline', blurb: 'Deal stages from qualification to won or lost, and the quotation handed to ERPNext (Frappe CRM).' },
 ]
 
 // A cycle whose catalogue has no variants yet is shown as "coming soon".

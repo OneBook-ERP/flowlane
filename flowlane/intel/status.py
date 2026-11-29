@@ -98,6 +98,18 @@ def status_types(doctype: str) -> dict:
 	return {s.name: s.type for s in statuses(doctype)}
 
 
+def node_status(doctype: str | None, value: str | None) -> dict | None:
+	"""{position, type} of a status step (design / pack graphs, for the layout); None for any other step."""
+	if not (doctype and value and spec(doctype)):
+		return None
+	cache = getattr(frappe.local, "intel_status_records", None)
+	if cache is None:
+		cache = frappe.local.intel_status_records = {}
+	if doctype not in cache:
+		cache[doctype] = {s.name: {"position": s.position, "type": s.type} for s in statuses(doctype)}
+	return cache[doctype].get(value)
+
+
 # ---------------------------------------------------------------- internals
 
 

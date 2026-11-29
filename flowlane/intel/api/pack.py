@@ -6,6 +6,7 @@ import frappe
 from frappe.utils.file_manager import save_file
 
 from flowlane.intel import nodes
+from flowlane.intel.api import design as design_api
 from flowlane.intel.api.design import READ_ROLES
 from flowlane.intel.api.scope import allowed_companies
 from flowlane.intel.design.generate import NEW, START_ID
@@ -201,6 +202,7 @@ def _node(step: dict, node_id: str, gaps: int) -> dict:
 		"intel_state": "Gap" if gaps else step["intel_state"],
 		"gap_count": gaps,
 		**({"subtype": step["subtype"]} if step.get("subtype") else {}),
+		**design_api._status(step.get("doctype"), step.get("subtype")),
 	}
 
 

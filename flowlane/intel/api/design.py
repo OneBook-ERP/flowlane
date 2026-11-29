@@ -5,6 +5,7 @@ import json
 import frappe
 
 from flowlane.intel import nodes as cycle_nodes
+from flowlane.intel import status
 from flowlane.intel.design import clone as clone_module
 from flowlane.intel.design import generate, regen
 from flowlane.intel.design.guard import intel_write
@@ -203,7 +204,14 @@ def _node(step, node_id: str, gap_count: int) -> dict:
 		"intel_state": "Gap" if gap_count else step.intel_state,
 		"gap_count": gap_count,
 		**({"subtype": step.intel_subtype} if step.intel_subtype else {}),
+		**_status(doctype, step.intel_subtype),
 	}
+
+
+def _status(doctype: str | None, subtype: str | None) -> dict:
+	"""A status step (E3) carries {position, type} for the state-machine layout."""
+	found = status.node_status(doctype, subtype)
+	return {"status": found} if found else {}
 
 
 def _lanes(nodes: list[dict]) -> list[str]:

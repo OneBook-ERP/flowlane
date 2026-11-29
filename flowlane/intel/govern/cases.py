@@ -289,6 +289,9 @@ class Graph:
 			self._born[doc] = frappe.db.get_value(doc[0], doc[1], "creation")
 		return self._born[doc]
 
+	def walks_doctypes(self) -> set:
+		return {d for d, _ in self.walks}
+
 	def visit_times(self, docs) -> list:
 		return [v.ts for d in docs for v in self.walks.get(d, ()) if v.ts]
 
