@@ -1,0 +1,190 @@
+[
+ {
+  "cycle": "DEAL",
+  "variant_name": "Standard pipeline",
+  "is_default": 1,
+  "plain_description": "A deal from a converted lead moves through every stage to Won and is handed to ERPNext as a quotation.",
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "CRM Lead",
+    "to_doctype": "CRM Deal",
+    "kind": "Header Link",
+    "to_subtype": "Qualification"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "CRM Deal",
+    "to_doctype": "CRM Deal",
+    "kind": "Status Change",
+    "from_subtype": "Qualification",
+    "to_subtype": "Demo/Making"
+   },
+   {
+    "sequence": 3,
+    "from_doctype": "CRM Deal",
+    "to_doctype": "CRM Deal",
+    "kind": "Status Change",
+    "from_subtype": "Demo/Making",
+    "to_subtype": "Proposal/Quotation"
+   },
+   {
+    "sequence": 4,
+    "from_doctype": "CRM Deal",
+    "to_doctype": "CRM Deal",
+    "kind": "Status Change",
+    "from_subtype": "Proposal/Quotation",
+    "to_subtype": "Negotiation"
+   },
+   {
+    "sequence": 5,
+    "from_doctype": "CRM Deal",
+    "to_doctype": "CRM Deal",
+    "kind": "Status Change",
+    "from_subtype": "Negotiation",
+    "to_subtype": "Ready to Close"
+   },
+   {
+    "sequence": 6,
+    "from_doctype": "CRM Deal",
+    "to_doctype": "CRM Deal",
+    "kind": "Status Change",
+    "from_subtype": "Ready to Close",
+    "to_subtype": "Won"
+   },
+   {
+    "sequence": 7,
+    "from_doctype": "CRM Deal",
+    "to_doctype": "Quotation",
+    "kind": "Header Link",
+    "from_subtype": "Won"
+   }
+  ]
+ },
+ {
+  "cycle": "DEAL",
+  "variant_name": "Direct deal",
+  "is_default": 0,
+  "plain_description": "A deal is created directly, without a lead.",
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "__new__",
+    "to_doctype": "CRM Deal",
+    "kind": "Manual",
+    "to_subtype": "Qualification"
+   }
+  ]
+ },
+ {
+  "cycle": "DEAL",
+  "variant_name": "Deal fast-track",
+  "is_default": 0,
+  "plain_description": "A qualified deal skips the demo, and a negotiated deal closes without the ready-to-close stage.",
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "CRM Deal",
+    "to_doctype": "CRM Deal",
+    "kind": "Status Change",
+    "from_subtype": "Qualification",
+    "to_subtype": "Proposal/Quotation"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "CRM Deal",
+    "to_doctype": "CRM Deal",
+    "kind": "Status Change",
+    "from_subtype": "Negotiation",
+    "to_subtype": "Won"
+   }
+  ]
+ },
+ {
+  "cycle": "DEAL",
+  "variant_name": "Lost with reason",
+  "is_default": 0,
+  "plain_description": "A deal is lost at any open stage (CRM asks for the lost reason).",
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "CRM Deal",
+    "to_doctype": "CRM Deal",
+    "kind": "Status Change",
+    "from_subtype": "Qualification",
+    "to_subtype": "Lost"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "CRM Deal",
+    "to_doctype": "CRM Deal",
+    "kind": "Status Change",
+    "from_subtype": "Demo/Making",
+    "to_subtype": "Lost"
+   },
+   {
+    "sequence": 3,
+    "from_doctype": "CRM Deal",
+    "to_doctype": "CRM Deal",
+    "kind": "Status Change",
+    "from_subtype": "Proposal/Quotation",
+    "to_subtype": "Lost"
+   },
+   {
+    "sequence": 4,
+    "from_doctype": "CRM Deal",
+    "to_doctype": "CRM Deal",
+    "kind": "Status Change",
+    "from_subtype": "Negotiation",
+    "to_subtype": "Lost"
+   },
+   {
+    "sequence": 5,
+    "from_doctype": "CRM Deal",
+    "to_doctype": "CRM Deal",
+    "kind": "Status Change",
+    "from_subtype": "Ready to Close",
+    "to_subtype": "Lost"
+   }
+  ]
+ },
+ {
+  "cycle": "DEAL",
+  "variant_name": "Re-open",
+  "is_default": 0,
+  "plain_description": "A lost deal is re-opened, or a negotiation goes back to the proposal.",
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "CRM Deal",
+    "to_doctype": "CRM Deal",
+    "kind": "Status Change",
+    "from_subtype": "Lost",
+    "to_subtype": "Qualification"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "CRM Deal",
+    "to_doctype": "CRM Deal",
+    "kind": "Status Change",
+    "from_subtype": "Negotiation",
+    "to_subtype": "Proposal/Quotation"
+   }
+  ]
+ },
+ {
+  "cycle": "DEAL",
+  "variant_name": "Quote at proposal",
+  "is_default": 0,
+  "plain_description": "The ERPNext quotation is made at the proposal stage, before the deal is won.",
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "CRM Deal",
+    "to_doctype": "Quotation",
+    "kind": "Header Link",
+    "from_subtype": "Proposal/Quotation"
+   }
+  ]
+ }
+]

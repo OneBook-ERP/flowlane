@@ -309,5 +309,55 @@
     "discriminator_values": "Journal Entry"
    }
   ]
+ },
+ {
+  "cycle_name": "LEAD",
+  "title": "Lead management",
+  "anchor_doctype": "CRM Lead",
+  "required_app": "crm",
+  "members": [
+   {
+    "member_doctype": "CRM Lead",
+    "default_lane_hint": "Sales",
+    "is_start": 1,
+    "is_end": 0,
+    "discriminator_field": "status",
+    "status_flow": 1
+   },
+   {
+    "member_doctype": "CRM Deal",
+    "default_lane_hint": "Sales",
+    "is_start": 0,
+    "is_end": 1
+   }
+  ]
+ },
+ {
+  "cycle_name": "DEAL",
+  "title": "Deal pipeline",
+  "anchor_doctype": "CRM Deal",
+  "required_app": "crm",
+  "members": [
+   {
+    "member_doctype": "CRM Lead",
+    "default_lane_hint": "Sales",
+    "is_start": 1,
+    "is_end": 0
+   },
+   {
+    "member_doctype": "CRM Deal",
+    "default_lane_hint": "Sales",
+    "is_start": 1,
+    "is_end": 0,
+    "discriminator_field": "status",
+    "status_flow": 1
+   },
+   {
+    "member_doctype": "Quotation",
+    "default_lane_hint": "Sales",
+    "is_start": 0,
+    "is_end": 1
+   }
+  ]
  }
 ]

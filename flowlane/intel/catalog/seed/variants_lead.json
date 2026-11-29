@@ -1,0 +1,135 @@
+[
+ {
+  "cycle": "LEAD",
+  "variant_name": "Standard qualification",
+  "is_default": 1,
+  "plain_description": "A new lead is contacted, qualified and converted into a deal.",
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "__new__",
+    "to_doctype": "CRM Lead",
+    "kind": "Manual",
+    "to_subtype": "New"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "CRM Lead",
+    "to_doctype": "CRM Lead",
+    "kind": "Status Change",
+    "from_subtype": "New",
+    "to_subtype": "Contacted"
+   },
+   {
+    "sequence": 3,
+    "from_doctype": "CRM Lead",
+    "to_doctype": "CRM Lead",
+    "kind": "Status Change",
+    "from_subtype": "Contacted",
+    "to_subtype": "Qualified"
+   },
+   {
+    "sequence": 4,
+    "from_doctype": "CRM Lead",
+    "to_doctype": "CRM Deal",
+    "kind": "Header Link",
+    "from_subtype": "Qualified"
+   }
+  ]
+ },
+ {
+  "cycle": "LEAD",
+  "variant_name": "Nurture",
+  "is_default": 0,
+  "plain_description": "A contacted lead that is not ready is nurtured before it qualifies.",
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "CRM Lead",
+    "to_doctype": "CRM Lead",
+    "kind": "Status Change",
+    "from_subtype": "Contacted",
+    "to_subtype": "Nurture"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "CRM Lead",
+    "to_doctype": "CRM Lead",
+    "kind": "Status Change",
+    "from_subtype": "Nurture",
+    "to_subtype": "Qualified"
+   }
+  ]
+ },
+ {
+  "cycle": "LEAD",
+  "variant_name": "Convert before qualifying",
+  "is_default": 0,
+  "plain_description": "A contacted lead is converted straight into a deal; CRM then marks it Qualified without a log entry.",
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "CRM Lead",
+    "to_doctype": "CRM Deal",
+    "kind": "Header Link",
+    "from_subtype": "Contacted"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "CRM Lead",
+    "to_doctype": "CRM Lead",
+    "kind": "Status Change",
+    "from_subtype": "Contacted",
+    "to_subtype": "Qualified"
+   }
+  ]
+ },
+ {
+  "cycle": "LEAD",
+  "variant_name": "Disqualify",
+  "is_default": 0,
+  "plain_description": "A lead is dropped: junk on arrival, or unqualified after contact or nurture.",
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "CRM Lead",
+    "to_doctype": "CRM Lead",
+    "kind": "Status Change",
+    "from_subtype": "New",
+    "to_subtype": "Junk"
+   },
+   {
+    "sequence": 2,
+    "from_doctype": "CRM Lead",
+    "to_doctype": "CRM Lead",
+    "kind": "Status Change",
+    "from_subtype": "Contacted",
+    "to_subtype": "Unqualified"
+   },
+   {
+    "sequence": 3,
+    "from_doctype": "CRM Lead",
+    "to_doctype": "CRM Lead",
+    "kind": "Status Change",
+    "from_subtype": "Nurture",
+    "to_subtype": "Unqualified"
+   }
+  ]
+ },
+ {
+  "cycle": "LEAD",
+  "variant_name": "Re-open",
+  "is_default": 0,
+  "plain_description": "An unqualified lead is contacted again.",
+  "steps": [
+   {
+    "sequence": 1,
+    "from_doctype": "CRM Lead",
+    "to_doctype": "CRM Lead",
+    "kind": "Status Change",
+    "from_subtype": "Unqualified",
+    "to_subtype": "Contacted"
+   }
+  ]
+ }
+]

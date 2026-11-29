@@ -72,6 +72,8 @@ MEMBER_FILTERS = {
 	("P2P", "Payment Entry"): {"party_type": "Supplier"},
 	("O2C", "Payment Entry"): {"party_type": "Customer"},
 	("EXP", "Payment Entry"): {"party_type": "Employee"},
+	# a quotation handed over from a CRM deal (ERPNext CRM integration field); a site without the field claims none
+	("DEAL", "Quotation"): {"crm_deal": ["is", "set"]},
 }
 # (cycle, member doctype) -> claim by the document's child rows: `child`.`field` must have a value in `include` (when
 # given) and none in `exclude`. A Journal Entry belongs to the cycle whose documents it references (R30, one owner):
