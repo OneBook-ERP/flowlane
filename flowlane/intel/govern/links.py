@@ -9,7 +9,9 @@ from flowlane.intel.nodes import discriminator_fields
 
 _IDENT = re.compile(r"^[A-Za-z0-9_]+$")
 # Mining priority: a pair reachable by several kinds is stored under the first kind listed, so its kind is deterministic.
-LINK_KINDS = ("Mapper", "Header Link", "Payment Reference", "Return", "Amend")
+# Code is last: a pair a mapper or link spec also explains keeps that kind. Only custom-app Code edges are mined (core
+# hand-built documents are already covered by link specs, and mining them would add links no signed design expects).
+LINK_KINDS = ("Mapper", "Header Link", "Payment Reference", "Return", "Amend", "Code")
 DOCTYPE_FIELD_KINDS = ("Payment Reference", "Header Link")  # kinds whose rows may be filtered on a sibling doctype column
 # Direct-link filters: ERPNext copies the PO/SO reference onto the invoice rows of a receipt/delivery, so a PO->PI (SO->SI)
 # link only counts for rows that were NOT billed through the intermediate document.
@@ -17,7 +19,7 @@ DIRECT_ONLY = {
 	("Purchase Order", "Purchase Invoice"): "purchase_receipt",
 	("Sales Order", "Sales Invoice"): "delivery_note",
 }
-_FIELDS = ["name", "from_doctype", "to_doctype", "kind", "link_child_doctype", "link_field", "condition_text"]
+_FIELDS = ["name", "from_doctype", "to_doctype", "kind", "link_child_doctype", "link_field", "condition_text", "is_custom_app"]
 
 
 def mine_links(since: str | None = None) -> dict:
@@ -79,6 +81,8 @@ def _groups() -> dict:
 
 
 def _mineable(tr) -> bool:
+	if tr.kind == "Code" and not tr.is_custom_app:
+		return False
 	if not all(frappe.db.exists("DocType", d) for d in (tr.from_doctype, tr.to_doctype, tr.link_child_doctype)):
 		return False
 	return frappe.get_meta(tr.link_child_doctype).has_field(tr.link_field)

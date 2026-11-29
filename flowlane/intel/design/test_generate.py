@@ -78,6 +78,26 @@ class TestGenerate(IntelDesignTestCase):
 		self.addCleanup(self._drop_field, field.name)
 		self.assertTrue(_is_configured("Purchase Invoice"))
 
+	def test_custom_code_edge_marks_both_steps_configured(self):
+		self.assertFalse(_is_configured("Purchase Invoice"))
+		self.assertFalse(_is_configured("Purchase Receipt"))
+		row = {
+			"doctype": "Intel Transition",
+			"from_doctype": "Purchase Receipt",
+			"to_doctype": "Purchase Invoice",
+			"kind": "Code",
+			"method": "code:fixture.make_pi:1",
+			"active": 1,
+		}
+		core = frappe.get_doc({**row, "fingerprint": frappe.generate_hash(length=40), "is_custom_app": 0}).insert(ignore_permissions=True)
+		self.addCleanup(frappe.db.delete, "Intel Transition", {"name": core.name})
+		self.assertFalse(_is_configured("Purchase Invoice"))
+		custom = frappe.get_doc({**row, "fingerprint": frappe.generate_hash(length=40), "is_custom_app": 1, "method": "code:fixture.make_pi:2"})
+		custom.insert(ignore_permissions=True)
+		self.addCleanup(frappe.db.delete, "Intel Transition", {"name": custom.name})
+		self.assertTrue(_is_configured("Purchase Invoice"))
+		self.assertTrue(_is_configured("Purchase Receipt"))
+
 	def test_deviation_variant_marked(self):
 		apply_variants(self.map, ["Skip receipt"])
 		row = self._edges()[("Purchase Order", "Purchase Invoice")]

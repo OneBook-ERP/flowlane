@@ -4,6 +4,10 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from flowlane.intel.extract.runner import fingerprint, run_extraction
+from flowlane.intel.extract.test_hooks import HANDLER_SOURCE, fake_hooks, fake_module
+
+PO_TO_PR = "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt"
+CUSTOM = "flowlane.demo_fixture.events"
 
 PAIRS = [
 	("Material Request", "Purchase Order"),
@@ -119,3 +123,56 @@ class TestRunner(IntegrationTestCase):
 			self.assertTrue(rows, (frm, to))
 			for row in rows:
 				self.assertTrue(row.link_field and row.link_child_doctype, f"{frm}->{to} {row.method}")
+
+
+def _code(frm, to, **filters):
+	return frappe.get_all(
+		"Intel Transition",
+		filters={"from_doctype": frm, "to_doctype": to, "kind": "Code", "active": 1, **filters},
+		fields=["name", "app", "is_custom_app", "inferred_via", "link_child_doctype", "link_field", "method"],
+	)
+
+
+class TestCodeTransitions(IntegrationTestCase):
+	def test_core_code_edge_not_custom(self):
+		run_extraction()
+		(row,) = [r for r in _code("Work Order", "BOM") if r.method.endswith(".WorkOrder.make_bom:" + r.method.rsplit(":", 1)[1])]
+		self.assertEqual((row.app, row.is_custom_app, row.inferred_via), ("erpnext", 0, "Controller"))
+		self.assertTrue(row.method.startswith("code:erpnext.manufacturing.doctype.work_order.work_order.WorkOrder.make_bom:"))
+
+	def test_code_edge_deduped_against_mapper(self):
+		with fake_hooks({"Sales Order": {"on_submit": ["erpnext.intel_fixture.events.make_mr"]}}), fake_module(
+			HANDLER_SOURCE, "erpnext.intel_fixture.events"
+		):
+			run_extraction()
+		# Work Order -> Stock Entry is a Header Link spec; Sales Order -> Material Request a Mapper
+		self.assertEqual(_code("Work Order", "Stock Entry"), [])
+		self.assertEqual(_code("Sales Order", "Material Request"), [])
+		mapper = _get("Sales Order", "Material Request", "Mapper")
+		self.assertFalse(frappe.db.get_value("Intel Transition", mapper.name, "overridden_by"))
+
+	def test_custom_app_code_edge_kept_beside_mapper(self):
+		with fake_hooks({"Sales Order": {"on_submit": [f"{CUSTOM}.make_mr"]}}), fake_module(HANDLER_SOURCE, CUSTOM):
+			run_extraction()
+		(row,) = _code("Sales Order", "Material Request")
+		self.assertEqual((row.app, row.is_custom_app, row.inferred_via), ("flowlane", 1, "Hook:on_submit"))
+		self.assertEqual((row.link_child_doctype, row.link_field), ("Material Request Item", "sales_order"))
+		self.assertTrue(row.method.startswith(f"code:{CUSTOM}.make_mr:"))
+		self.assertTrue(_get("Sales Order", "Material Request", "Mapper"))
+		run_extraction()  # hook gone: the inferred edge is deactivated
+		self.assertEqual(_code("Sales Order", "Material Request"), [])
+
+	def test_bad_hook_path_ignored(self):
+		events = {"*": {"on_submit": ["erpnext.x.y"]}, "Sales Order": {"on_submit": ["nope.a.b", "erpnext.no.such.f", "x"]}}
+		with fake_hooks(events, {"Work Order": ["erpnext.no.such.Cls", "bad"]}):
+			run = run_extraction()
+		self.assertEqual(frappe.db.get_value("Intel Extractor Run", run, "status"), "Done")
+
+	def test_override_marks_original(self):
+		with fake_hooks(methods={PO_TO_PR: ["flowlane.demo_fixture.overrides.make_purchase_receipt"]}):
+			run_extraction()
+		rows = frappe.get_all("Intel Transition", filters={"method": PO_TO_PR, "active": 1}, fields=["kind", "overridden_by"])
+		self.assertTrue(rows)
+		self.assertTrue(all(r.overridden_by == "flowlane.demo_fixture.overrides.make_purchase_receipt" for r in rows))
+		run_extraction()
+		self.assertFalse(frappe.db.get_value("Intel Transition", {"method": PO_TO_PR, "active": 1}, "overridden_by"))

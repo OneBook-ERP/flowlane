@@ -19,6 +19,9 @@
   "partial_allowed",
   "condition_text",
   "is_dynamic",
+  "is_custom_app",
+  "inferred_via",
+  "overridden_by",
   "active",
   "last_run"
  ],
@@ -48,14 +51,15 @@
    "fieldname": "kind",
    "fieldtype": "Select",
    "label": "Kind",
-   "options": "Mapper\nDashboard\nLink Field\nPayment Reference\nReturn\nAmend\nHeader Link\nManual",
+   "options": "Mapper\nDashboard\nLink Field\nPayment Reference\nReturn\nAmend\nHeader Link\nManual\nCode",
    "reqd": 1,
    "in_list_view": 1
   },
   {
    "fieldname": "method",
    "fieldtype": "Data",
-   "label": "Method"
+   "label": "Method",
+   "length": 255
   },
   {
    "fieldname": "app",
@@ -103,6 +107,21 @@
    "label": "Is Dynamic"
   },
   {
+   "fieldname": "is_custom_app",
+   "fieldtype": "Check",
+   "label": "Is Custom App"
+  },
+  {
+   "fieldname": "inferred_via",
+   "fieldtype": "Data",
+   "label": "Inferred Via"
+  },
+  {
+   "fieldname": "overridden_by",
+   "fieldtype": "Data",
+   "label": "Overridden By"
+  },
+  {
    "fieldname": "active",
    "fieldtype": "Check",
    "label": "Active",
@@ -119,7 +138,7 @@
  "index_web_pages_for_search": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-11-27 00:00:00.000000",
+ "modified": "2026-11-29 12:30:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "name": "Intel Transition",

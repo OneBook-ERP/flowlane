@@ -30,7 +30,8 @@ IGNORED_USERS = ("Administrator", "Guest")
 REWORK_KINDS = ("Return", "Amend")
 # Forward "creation link" kinds: a pair a design draws as one of them is designed under any of them (a pair can be
 # reachable by both a Mapper and a Header Link; the kind stored on the case is mining's priority, not the designer's).
-CREATION_KINDS = ("Mapper", "Header Link")
+# A custom app's Code edge creates the next document too, so a design that draws the pair as a Mapper covers it.
+CREATION_KINDS = ("Mapper", "Header Link", "Code")
 OPS = {">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le, "==": operator.eq, "=": operator.eq, "!=": operator.ne}
 START_IDS = ("START", NEW)
 

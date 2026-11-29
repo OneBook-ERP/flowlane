@@ -158,7 +158,15 @@ def _ensure_lane(lane: str) -> str:
 
 def _is_configured(doctype: str) -> bool:
 	"""Configured = the site differs from standard: workflow, scripts, or user-made customizations."""
-	return bool(workflows_for(doctype)) or any(user_customizations_for(doctype).values())
+	return bool(workflows_for(doctype)) or any(user_customizations_for(doctype).values()) or _custom_code_touches(doctype)
+
+
+def _custom_code_touches(doctype: str) -> bool:
+	"""A custom app builds this document from code, or this document builds another (a Code edge from that app)."""
+	return any(
+		frappe.db.exists("Intel Transition", {"kind": "Code", "active": 1, "is_custom_app": 1, side: doctype})
+		for side in ("from_doctype", "to_doctype")
+	)
 
 
 def user_customizations_for(doctype: str) -> dict:

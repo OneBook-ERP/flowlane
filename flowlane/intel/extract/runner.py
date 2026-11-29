@@ -6,6 +6,7 @@ import json
 import frappe
 from frappe.utils import now_datetime
 
+from flowlane.intel.extract.code_edges import add_code_edges, mark_overrides
 from flowlane.intel.extract.dashboards import scan_dashboards
 from flowlane.intel.extract.mappers import scan_app
 
@@ -27,6 +28,9 @@ COPY_FIELDS = (
 	"partial_allowed",
 	"condition_text",
 	"is_dynamic",
+	"is_custom_app",
+	"inferred_via",
+	"overridden_by",
 )
 
 
@@ -66,6 +70,8 @@ def _extract(run) -> None:
 	_add_link_specs(seen, members)
 	_add_dashboards(seen, [m["name"] for m in members])
 	_fill_missing_links(seen)
+	add_code_edges(seen, _put, apps)
+	mark_overrides(seen)
 	diff = _upsert(seen, run.name)
 	run.db_set(
 		{
@@ -111,7 +117,7 @@ def _child_tables(doctype: str) -> list[str]:
 
 def _put(seen: dict, **row) -> None:
 	fp = fingerprint(row["from_doctype"], row["to_doctype"], row["kind"], row["method"])
-	seen.setdefault(fp, {"fingerprint": fp, "active": 1, **row})
+	seen.setdefault(fp, {"fingerprint": fp, "active": 1, "is_custom_app": 0, "inferred_via": None, "overridden_by": None, **row})
 
 
 def _add_hit(seen: dict, app: str, hit) -> None:

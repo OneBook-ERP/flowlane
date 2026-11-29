@@ -9,7 +9,8 @@
   "mining_schedule",
   "visibility_mode",
   "last_mined_at",
-  "last_mining_summary"
+  "last_mining_summary",
+  "standard_apps"
  ],
  "fields": [
   {
@@ -43,12 +44,19 @@
    "fieldtype": "Small Text",
    "label": "Last Mining Summary",
    "read_only": 1
+  },
+  {
+   "fieldname": "standard_apps",
+   "fieldtype": "Small Text",
+   "label": "Standard Apps",
+   "default": "frappe\nerpnext\nhrms\ncrm\npayments\nlending\nindia_compliance\neducation\nhealthcare\nwebshop",
+   "description": "One app per line. Code-inferred edges from any other app count as custom."
   }
  ],
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-27 00:00:00.000000",
+ "modified": "2026-11-29 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "name": "Intel Settings",

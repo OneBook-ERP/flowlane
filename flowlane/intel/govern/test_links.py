@@ -156,3 +156,45 @@ class TestSubtypeLinks(IntegrationTestCase):
 		mine_links(self.since)
 		row = frappe.get_all("Intel Doc Link", filters={"to_name": chain["pr"]}, fields=["from_subtype", "to_subtype"])
 		self.assertEqual([(r.from_subtype, r.to_subtype) for r in row], [(None, None)])
+
+
+def _code_transition(frm, to, child, field, custom):
+	method = f"code:fixture.{frm}.{to}:{int(custom)}"
+	return frappe.get_doc(
+		{
+			"doctype": "Intel Transition",
+			"fingerprint": frappe.generate_hash(length=40),
+			"from_doctype": frm,
+			"to_doctype": to,
+			"kind": "Code",
+			"method": method,
+			"link_child_doctype": child,
+			"link_field": field,
+			"is_custom_app": int(custom),
+			"active": 1,
+		}
+	).insert(ignore_permissions=True)
+
+
+class TestCodeLinks(IntegrationTestCase):
+	def setUp(self):
+		self.addCleanup(frappe.db.rollback)
+
+	def test_only_custom_code_edges_mined(self):
+		from flowlane.intel.govern.links import _groups
+
+		_code_transition("Sales Order", "Material Request", "Material Request Item", "sales_order", True)
+		_code_transition("Work Order", "Stock Entry", "Stock Entry", "work_order", False)
+		groups = _groups()
+		self.assertIn(("Sales Order", "Material Request", "Code"), groups)
+		self.assertNotIn(("Work Order", "Stock Entry", "Code"), groups)
+
+	def test_custom_code_pair_keeps_the_mapper_kind(self):
+		ensure_test_company()
+		since = add_to_date(now_datetime(), minutes=-1)
+		chain = build_p2p_chain(TEST_COMPANY, start="2026-11-01")
+		code = _code_transition("Material Request", "Purchase Order", "Purchase Order Item", "material_request", True)
+		mine_links(since)
+		transition = frappe.db.get_value("Intel Doc Link", {"from_name": chain["mr"], "to_name": chain["po"]}, "transition")
+		self.assertNotEqual(transition, code.name)
+		self.assertEqual(frappe.db.get_value("Intel Transition", transition, "kind"), "Mapper")

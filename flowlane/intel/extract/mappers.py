@@ -189,23 +189,45 @@ def scan_source(source: str, module_path: str, source_file: str) -> list[MapperH
 	return hits
 
 
-def scan_app(app: str, app_root: str) -> list[MapperHit]:
-	"""Scan every non-test .py file of `app`; `app_root` is the app's package directory."""
+SKIP_DIRS = {"node_modules", "__pycache__", "patches", "tests", "demo"}
+SKIP_PACKAGES = {os.path.join("flowlane", "intel")}  # this module's own scanners and fixtures
+
+
+def iter_modules(app_root: str):
+	"""(file path, dotted module) of every scannable .py file under an app's package directory."""
 	base = os.path.dirname(os.path.abspath(app_root))
-	hits = []
 	for dirpath, dirnames, filenames in os.walk(app_root):
-		dirnames[:] = [d for d in dirnames if d not in ("node_modules", "__pycache__")]
+		rel_dir = os.path.relpath(dirpath, base)
+		dirnames[:] = sorted(
+			d for d in dirnames if d not in SKIP_DIRS and os.path.join(rel_dir, d) not in SKIP_PACKAGES
+		)
 		for name in sorted(filenames):
 			if not name.endswith(".py") or name.startswith("test_"):
 				continue
 			path = os.path.join(dirpath, name)
-			rel = os.path.relpath(path, base)[: -len(".py")]
-			module_path = rel.replace(os.sep, ".")
+			module_path = os.path.relpath(path, base)[: -len(".py")].replace(os.sep, ".")
 			if module_path.endswith(".__init__"):
 				module_path = module_path[: -len(".__init__")]
-			try:
-				with open(path, encoding="utf-8") as f:
-					hits.extend(scan_source(f.read(), module_path, path))
-			except (SyntaxError, UnicodeDecodeError, ValueError):
-				continue
+			yield path, module_path
+
+
+def read_source(path: str) -> str | None:
+	try:
+		with open(path, encoding="utf-8") as f:
+			return f.read()
+	except (OSError, UnicodeDecodeError):
+		return None
+
+
+def scan_app(app: str, app_root: str) -> list[MapperHit]:
+	"""Scan every scannable .py file of `app`; `app_root` is the app's package directory."""
+	hits = []
+	for path, module_path in iter_modules(app_root):
+		source = read_source(path)
+		if source is None:
+			continue
+		try:
+			hits.extend(scan_source(source, module_path, path))
+		except (SyntaxError, ValueError):
+			continue
 	return hits
