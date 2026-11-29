@@ -5,6 +5,7 @@ import os
 from dataclasses import dataclass
 
 _UNRESOLVED = object()
+MARKER = "get_mapped_doc"  # a file without this text has no mapper call
 
 
 @dataclass
@@ -172,7 +173,11 @@ def _build_hit(call, func_node, method, source_file):
 
 
 def scan_source(source: str, module_path: str, source_file: str) -> list[MapperHit]:
-	tree = ast.parse(source)
+	return scan_tree(ast.parse(source), module_path, source_file)
+
+
+def scan_tree(tree, module_path: str, source_file: str) -> list[MapperHit]:
+	"""`scan_source` on an already parsed module (the extractor parses each file once for every scanner)."""
 	hits = []
 	for top in tree.body:
 		if isinstance(top, ast.ClassDef):
@@ -189,7 +194,7 @@ def scan_source(source: str, module_path: str, source_file: str) -> list[MapperH
 	return hits
 
 
-SKIP_DIRS = {"node_modules", "__pycache__", "patches", "tests", "demo"}
+SKIP_DIRS = {"node_modules", "__pycache__", "patches", "tests", "test", "demo"}
 SKIP_PACKAGES = {os.path.join("flowlane", "intel")}  # this module's own scanners and fixtures
 
 
@@ -217,17 +222,3 @@ def read_source(path: str) -> str | None:
 			return f.read()
 	except (OSError, UnicodeDecodeError):
 		return None
-
-
-def scan_app(app: str, app_root: str) -> list[MapperHit]:
-	"""Scan every scannable .py file of `app`; `app_root` is the app's package directory."""
-	hits = []
-	for path, module_path in iter_modules(app_root):
-		source = read_source(path)
-		if source is None:
-			continue
-		try:
-			hits.extend(scan_source(source, module_path, path))
-		except (SyntaxError, ValueError):
-			continue
-	return hits

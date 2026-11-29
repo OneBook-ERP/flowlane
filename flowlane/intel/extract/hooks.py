@@ -9,7 +9,8 @@ from dataclasses import dataclass
 
 import frappe
 
-from flowlane.intel.extract.handbuilt import CodeHit, scan_function, scan_source
+from flowlane.intel.extract.handbuilt import CodeHit, scan_function_tree, scan_tree
+from flowlane.intel.extract.scan import ParsedFiles
 
 SKIP_MODULE = "flowlane.intel."  # the scanner's own package, as in mappers.SKIP_PACKAGES
 
@@ -35,16 +36,18 @@ def handler_targets() -> list[HookTarget]:
 	return out
 
 
-def handler_hits() -> list[tuple[str, CodeHit]]:
-	"""(app, hit) for documents the doc_events handlers build."""
+def handler_hits(files: ParsedFiles | None = None) -> list[tuple[str, CodeHit]]:
+	"""(app, hit) for documents the doc_events handlers build. The app is the handler's own app: a custom app's hook
+	pointing at an ERPNext helper reads as ERPNext (rare; the hook declarer is not tracked)."""
+	files = files or ParsedFiles()
 	out = []
 	for target in handler_targets():
 		module, function = target.dotted_path.rsplit(".", 1)
-		found = _read_module(module)
+		found = _module_tree(module, files)
 		if not found:
 			continue
-		source, path = found
-		hits = scan_function(source, module, path, function, target.doctype, f"Hook:{target.event}")
+		tree, path = found
+		hits = scan_function_tree(tree, module, path, function, target.doctype, f"Hook:{target.event}")
 		out += [(target.app, hit) for hit in hits]
 	return out
 
@@ -55,19 +58,20 @@ def doctype_overrides() -> dict[str, str]:
 	return {dt: paths[-1] for dt, paths in hooks.items() if isinstance(paths, list) and paths and isinstance(paths[-1], str)}
 
 
-def override_hits() -> list[tuple[str, CodeHit]]:
+def override_hits(files: ParsedFiles | None = None) -> list[tuple[str, CodeHit]]:
 	"""(app, hit) for documents the override controller classes build."""
+	files = files or ParsedFiles()
 	out = []
 	for doctype, dotted in doctype_overrides().items():
 		if "." not in dotted:
 			continue
 		module, cls = dotted.rsplit(".", 1)
-		found = _read_module(module)
+		found = _module_tree(module, files)
 		if not found:
 			continue
-		source, path = found
+		tree, path = found
 		prefix = f"{module}.{cls}."
-		hits = scan_source(source, module, path, controller_doctype=doctype, controller_class=cls)
+		hits = scan_tree(tree, module, path, controller_doctype=doctype, controller_class=cls)
 		out += [(module.split(".", 1)[0], hit) for hit in hits if hit.method.startswith(prefix)]
 	return out
 
@@ -83,17 +87,19 @@ def method_overrides() -> dict[str, str]:
 	return out
 
 
-def _read_module(dotted: str) -> tuple[str, str] | None:
-	"""(source, file path) of a dotted module of an installed app, or None."""
+def _module_tree(dotted: str, files: ParsedFiles):
+	"""(parsed module, file path) of a dotted module of an installed app, or None."""
+	path = _module_file(dotted)
+	tree = files.get(path, keep=True) if path else None
+	return (tree, path) if tree is not None else None
+
+
+def _module_file(dotted: str) -> str | None:
 	app, *parts = dotted.split(".")
 	if app not in frappe.get_installed_apps() or not parts or dotted.startswith(SKIP_MODULE):
 		return None
 	base = frappe.get_app_path(app, *parts)
 	for path in (base + ".py", os.path.join(base, "__init__.py")):
 		if os.path.isfile(path):
-			try:
-				with open(path, encoding="utf-8") as f:
-					return f.read(), path
-			except (OSError, UnicodeDecodeError):
-				return None
+			return path
 	return None

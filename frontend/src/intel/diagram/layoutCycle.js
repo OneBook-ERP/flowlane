@@ -40,8 +40,9 @@ async function layerX(graph, direction) {
       const { w, h } = nodeSize(n)
       return { id: n.id, width: w, height: h }
     }),
+    // core Code (inferred) edges are hidden by default: they must not move the boxes
     edges: graph.edges
-      .filter((e) => e.from !== e.to && ids.has(e.from) && ids.has(e.to))
+      .filter((e) => e.from !== e.to && ids.has(e.from) && ids.has(e.to) && !(e.kind === 'Code' && !e.is_custom_app))
       .map((e) => ({ id: e.id, sources: [e.from], targets: [e.to] })),
   })
   return Object.fromEntries(res.children.map((c) => [c.id, c.x]))

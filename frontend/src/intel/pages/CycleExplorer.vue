@@ -76,6 +76,7 @@ const CYCLE_TITLES = { P2P: 'Procure to Pay', O2C: 'Order to Cash', MFG: 'Plan t
           :node="selectedNode"
           :edges="graph.edges"
           :outside="graph.code_outside || []"
+          :show-core-code="!!filters.code"
           class="absolute inset-y-0 right-0 z-20 w-80 shadow-xl"
           @close="selectedId = null"
         />

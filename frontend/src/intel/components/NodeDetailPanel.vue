@@ -8,6 +8,7 @@ const props = defineProps({
   node: { type: Object, required: true },
   edges: { type: Array, default: () => [] },
   outside: { type: Array, default: () => [] }, // custom Code edges to DocTypes outside this cycle
+  showCoreCode: { type: Boolean, default: false }, // the Code (inferred) filter: standard-app Code edges too
 })
 defineEmits(['close'])
 
@@ -31,6 +32,7 @@ const markerRows = computed(() => {
 const codeRows = computed(() =>
   [...props.edges, ...props.outside.map((e) => ({ ...e, outside: true }))]
     .filter((e) => (e.kind === 'Code' || e.overridden_by) && (e.from === props.node.id || e.to === props.node.id))
+    .filter((e) => e.kind !== 'Code' || e.is_custom_app || props.showCoreCode)
     .map((e) => ({
       id: `${e.id}|${e.from}|${e.to}`,
       other: (e.from === props.node.id ? `→ ${e.to}` : `← ${e.from}`) + (e.outside ? ' (outside this cycle)' : ''),

@@ -12,7 +12,7 @@ _IDENT = re.compile(r"^[A-Za-z0-9_]+$")
 # Code is last: a pair a mapper or link spec also explains keeps that kind. Only custom-app Code edges are mined (core
 # hand-built documents are already covered by link specs, and mining them would add links no signed design expects).
 LINK_KINDS = ("Mapper", "Header Link", "Payment Reference", "Return", "Amend", "Code")
-DOCTYPE_FIELD_KINDS = ("Payment Reference", "Header Link")  # kinds whose rows may be filtered on a sibling doctype column
+DOCTYPE_FIELD_KINDS = ("Payment Reference", "Header Link", "Code")  # Code: a Dynamic Link written by a custom app  # kinds whose rows may be filtered on a sibling doctype column
 # Direct-link filters: ERPNext copies the PO/SO reference onto the invoice rows of a receipt/delivery, so a PO->PI (SO->SI)
 # link only counts for rows that were NOT billed through the intermediate document.
 DIRECT_ONLY = {
@@ -114,7 +114,8 @@ def _pairs(tr, since, subtype_fields: dict | None = None):
 		values["to_dt"] = to_dt
 	if tr.kind in DOCTYPE_FIELD_KINDS:
 		dt_field = _doctype_field(tr)
-		if not dt_field and tr.kind == "Payment Reference":
+		# a Payment Reference, or a Code edge that names its discriminator, is never mined unfiltered
+		if not dt_field and (tr.kind == "Payment Reference" or (tr.kind == "Code" and tr.condition_text)):
 			return []
 	if tr.kind in DOCTYPE_FIELD_KINDS and dt_field:
 		conds.append(f"c.`{dt_field}` = %(from_dt)s")

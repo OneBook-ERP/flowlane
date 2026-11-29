@@ -3,6 +3,15 @@ import graph from './fixtures/p2pGraph.json'
 import { layoutCycle } from './layoutCycle.js'
 
 describe('layoutCycle', () => {
+  it('keeps box positions when core Code edges are added', async () => {
+    const base = await layoutCycle(graph)
+    const ids = graph.nodes.map((n) => n.id).filter((id) => id !== '__new__')
+    const core = { id: 'code1', from: ids.at(-1), to: ids[0], kind: 'Code', is_custom_app: false, in_variant: false }
+    const out = await layoutCycle({ ...graph, edges: [...graph.edges, core] })
+    expect(out.nodes.map((n) => [n.id, n.x, n.y])).toEqual(base.nodes.map((n) => [n.id, n.x, n.y]))
+    expect(out.edges.some((e) => e.ids.includes('code1'))).toBe(true) // still drawable when the filter is on
+  })
+
   it('puts nodes fully inside their lane band', async () => {
     const out = await layoutCycle(graph)
     for (const n of out.nodes) {

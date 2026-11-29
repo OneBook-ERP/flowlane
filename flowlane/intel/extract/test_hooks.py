@@ -7,6 +7,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from flowlane.intel.extract import hooks
+from flowlane.intel.extract.handbuilt import parse
 from flowlane.intel.extract.mappers import iter_modules
 
 FIXTURE = "erpnext.intel_fixture.events"
@@ -33,9 +34,9 @@ def fake_hooks(doc_events=None, doctype_classes=None, methods=None):
 
 
 def fake_module(source: str, dotted: str = FIXTURE):
-	real = hooks._read_module
+	real = hooks._module_tree
 	return mock.patch.object(
-		hooks, "_read_module", side_effect=lambda d: (source, "events.py") if d == dotted else real(d)
+		hooks, "_module_tree", side_effect=lambda d, files: (parse(source), "events.py") if d == dotted else real(d, files)
 	)
 
 
@@ -89,3 +90,29 @@ class TestSkipDirs(unittest.TestCase):
 				open(os.path.join(app, name), "w").close()
 			found = sorted(module for _path, module in iter_modules(app))
 		self.assertEqual(found, ["flowlane.keep", "flowlane.ok.m"])
+
+
+class TestCodeEdges(IntegrationTestCase):
+	def test_whitelisted_code_row_marked_by_override(self):
+		from flowlane.intel.extract.code_edges import mark_overrides
+
+		seen = {
+			"w": {"kind": "Code", "method": "code:a.b.make:12", "inferred_via": "Whitelisted"},
+			"f": {"kind": "Code", "method": "code:a.b.make:30", "inferred_via": "Function"},
+		}
+		with fake_hooks(methods={"a.b.make": ["z.make"]}):
+			mark_overrides(seen)
+		self.assertEqual((seen["w"]["overridden_by"], seen["f"]["overridden_by"]), ("z.make", None))
+
+	def test_child_and_single_doctypes_never_edge_ends(self):
+		from flowlane.intel.extract.code_edges import add_code_edges
+		from flowlane.intel.extract.handbuilt import CodeHit
+		from flowlane.intel.extract.runner import _put
+
+		def hit(frm, to):
+			return CodeHit(frm, to, "m.f", "f", "f.py", 1, None, "Function", False)
+
+		seen: dict = {}
+		pairs = [("Stock Settings", "Item Price"), ("Sales Order Item", "Material Request"), ("Project", "Task")]
+		add_code_edges(seen, _put, [("demo_app", hit(*p)) for p in pairs])
+		self.assertEqual([(r["from_doctype"], r["to_doctype"]) for r in seen.values()], [("Project", "Task")])

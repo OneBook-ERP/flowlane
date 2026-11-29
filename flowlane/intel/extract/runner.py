@@ -8,7 +8,8 @@ from frappe.utils import now_datetime
 
 from flowlane.intel.extract.code_edges import add_code_edges, mark_overrides
 from flowlane.intel.extract.dashboards import scan_dashboards
-from flowlane.intel.extract.mappers import scan_app
+from flowlane.intel.extract.hooks import handler_hits, override_hits
+from flowlane.intel.extract.scan import ParsedFiles, scan_apps
 
 NEW = "__new__"
 PAYMENT_ENTRY = "Payment Entry"
@@ -62,15 +63,18 @@ def run_extraction() -> str:
 def _extract(run) -> None:
 	seen: dict[str, dict] = {}
 	apps = frappe.get_installed_apps()
-	for app in apps:
-		for hit in scan_app(app, frappe.get_app_path(app)):
-			_add_hit(seen, app, hit)
+	files = ParsedFiles()
+	# hook handlers and override classes first: their `via` wins over a plain scan of the same line
+	code_hits = handler_hits(files) + override_hits(files)
+	mapper_hits, file_hits = scan_apps(apps, files)
+	for app, hit in mapper_hits:
+		_add_hit(seen, app, hit)
 	members = _cycle_members()
 	_add_new_transitions(seen, members)
 	_add_link_specs(seen, members)
 	_add_dashboards(seen, [m["name"] for m in members])
 	_fill_missing_links(seen)
-	add_code_edges(seen, _put, apps)
+	add_code_edges(seen, _put, code_hits + file_hits)
 	mark_overrides(seen)
 	diff = _upsert(seen, run.name)
 	run.db_set(

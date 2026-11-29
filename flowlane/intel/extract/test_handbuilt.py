@@ -122,3 +122,53 @@ class TestHandbuilt(unittest.TestCase):
 			self.assertEqual(controller_doctype_for(os.path.join(folder, "work_order.py")), "Work Order")
 			self.assertIsNone(controller_doctype_for(os.path.join(folder, "utils.py")))
 			self.assertIsNone(controller_doctype_for(os.path.join(root, "app", "x.py")))
+
+
+KEYWORD_AND_ANNOTATED = '''
+class WorkOrder(Document):
+	def make(self):
+		frappe.get_doc(doctype="Job Card", work_order=self.name).insert()
+		se: Document = frappe.new_doc("Stock Entry")
+		se.work_order = self.name
+'''
+
+TWO_FETCHES = '''
+def make_mr(item_code, so_name):
+	item = frappe.get_cached_doc("Item", item_code)
+	so = frappe.get_doc("Sales Order", so_name)
+	mr = frappe.new_doc("Material Request")
+	mr.append("items", {"item_code": item.item_code, "sales_order": so.name})
+'''
+
+UNPASSED = '''
+def on_submit(doc, /, method=None):
+	_log()
+	_raise(doc)
+
+def _log():
+	frappe.new_doc("Comment").insert()
+
+def _raise(so):
+	frappe.new_doc("Material Request").insert()
+'''
+
+
+class TestHandbuiltForms(unittest.TestCase):
+	def test_keyword_get_doc_and_annotated_target(self):
+		hits = scan_source(KEYWORD_AND_ANNOTATED, MOD, "wo.py", controller_doctype="Work Order")
+		self.assertEqual([(h.to_doctype, h.link_field) for h in hits], [("Job Card", "work_order"), ("Stock Entry", "work_order")])
+
+	def test_fetched_source_prefers_the_one_whose_name_is_written(self):
+		(hit,) = scan_source(TWO_FETCHES, MOD, "x.py")
+		self.assertEqual((hit.from_doctype, hit.link_field), ("Sales Order", "items.sales_order"))
+
+	def test_callee_not_given_the_document_is_skipped(self):
+		hits = scan_function(UNPASSED, "app.events", "e.py", "on_submit", "Sales Order", "Hook:on_submit")
+		self.assertEqual([h.to_doctype for h in hits], ["Material Request"])
+
+	def test_target_text_prefilter_matches_every_scanned_form(self):
+		from flowlane.intel.extract.handbuilt import TARGET_TEXT
+
+		for source in (CONTROLLER, GET_DOC_DICT, KEYWORD_AND_ANNOTATED, "x = frappe.get_doc(\n\t{\n'doctype': 'A'})"):
+			self.assertTrue(TARGET_TEXT.search(source), source)
+		self.assertIsNone(TARGET_TEXT.search('doc = frappe.get_doc("Sales Order", name)\ndoctype = "X"'))

@@ -7,7 +7,7 @@ from flowlane.intel.extract.runner import fingerprint, run_extraction
 from flowlane.intel.extract.test_hooks import HANDLER_SOURCE, fake_hooks, fake_module
 
 PO_TO_PR = "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt"
-CUSTOM = "flowlane.demo_fixture.events"
+CUSTOM = "acme_custom.events"  # not installed: fake_module serves its source
 
 PAIRS = [
 	("Material Request", "Purchase Order"),
@@ -154,8 +154,8 @@ class TestCodeTransitions(IntegrationTestCase):
 	def test_custom_app_code_edge_kept_beside_mapper(self):
 		with fake_hooks({"Sales Order": {"on_submit": [f"{CUSTOM}.make_mr"]}}), fake_module(HANDLER_SOURCE, CUSTOM):
 			run_extraction()
-		(row,) = _code("Sales Order", "Material Request")
-		self.assertEqual((row.app, row.is_custom_app, row.inferred_via), ("flowlane", 1, "Hook:on_submit"))
+		(row,) = [r for r in _code("Sales Order", "Material Request") if r.method.startswith(f"code:{CUSTOM}.")]
+		self.assertEqual((row.app, row.is_custom_app, row.inferred_via), ("acme_custom", 1, "Hook:on_submit"))
 		self.assertEqual((row.link_child_doctype, row.link_field), ("Material Request Item", "sales_order"))
 		self.assertTrue(row.method.startswith(f"code:{CUSTOM}.make_mr:"))
 		self.assertTrue(_get("Sales Order", "Material Request", "Mapper"))

@@ -21,8 +21,9 @@ Entry point: `extract/runner.py` → `_extract()`.
 - **Apps:** `frappe.get_installed_apps()`. Every installed app is scanned: frappe, erpnext, hrms,
   india_compliance and any client custom app. Nothing is hard-coded to ERPNext.
 - **Files:** `extract/mappers.py` → `iter_modules()` walks `frappe.get_app_path(app)` and reads every
-  `.py` file, skipping `test_*.py`, `node_modules`, `__pycache__`, any `patches` / `tests` / `demo` folder and
-  this `flowlane/intel` package.
+  `.py` file, skipping `test_*.py`, `node_modules`, `__pycache__`, any `patches` / `tests` / `test` / `demo` folder
+  and this `flowlane/intel` package. Each file is read and parsed once per run (`extract/scan.py`) and the tree
+  is handed to every scanner.
 - **Method:** the files are parsed with Python's `ast` module. Code is never imported or run.
   The scanner finds every `get_mapped_doc(...)` call (Frappe's standard "make the next document"
   helper), including mapping dicts held in local variables or built up by subscript assignment.
@@ -43,15 +44,18 @@ Transition kinds: `Mapper`, `Dashboard`, `Link Field`, `Payment Reference`, `Ret
   with a literal DocType.
 - Source, first match wins: the controller class of `doctype/<x>/<x>.py` (`via = Controller`); a
   `frappe.get_doc("Y", ...)` / `get_cached_doc` / `get_last_doc` in the same function (`Whitelisted` or
-  `Function`); a `doc_events` handler's DocType (`Hook:<event>`, following direct calls in the same module one
-  level deep); an `override_doctype_class` class. No source, no edge.
+  `Function`; the fetched document whose `.name` is written wins over the first one); a `doc_events` handler's
+  DocType (`Hook:<event>`, following direct calls in the same module one level deep, when the document is passed
+  on); an `override_doctype_class` class. No source, no edge. Child tables and Singles are never edge ends.
 - Link field: `<target>.<field> = <source>.name`, a `"<field>": <source>.name` entry, or a child row added with
   `<target>.append("<table>", {...})` (`<table>.<field>`).
 - Stored as `kind = Code`, `method = code:<module>.<function>:<line>`, `inferred_via`, and
-  `is_custom_app = app not in Intel Settings › Standard Apps`. A standard-app Code edge on a pair that a
+  `is_custom_app = app not in Intel Settings › Standard Apps` (the app is the handler's own module app). The line is
+  part of the method and so of the fingerprint: an upgrade that moves code deactivates and re-adds those rows. A standard-app Code edge on a pair that a
   Mapper / Header Link / Link Field already explains is dropped; a custom app's edge is kept (it is a separate
   automation).
-- `override_whitelisted_methods`: the original transition stays and gets `overridden_by = <replacement>`.
+- `override_whitelisted_methods`: the original transition stays and gets `overridden_by = <replacement>` (also a
+  whitelisted hand-built Code row, matched on its method without `code:` and the line).
 
 ## 2. Site configuration
 
@@ -115,13 +119,15 @@ submit / cancel; steps outside ERPNext come from manual entries or an **Intel Im
 
 **How inferred edges are shown and governed**
 
-- Explorer: dashed violet, labelled "inferred · <app> · seen N×" (N = hand-offs mining counted between the two
-  steps). Custom-app Code edges always show; the many ERPNext / Frappe ones appear only with the
+- Explorer: dashed violet, labelled "inferred · <app> · seen N×" (N = Doc Links mined between the two DocTypes,
+  all companies; links stored under a Mapper of the same pair count too, so N is per pair, not per hook). Custom-app Code edges always show; the many ERPNext / Frappe ones appear only with the
   *Code (inferred)* filter. The node panel lists them under "From code" with file and line.
 - Code edges are never part of a variant, so they never enter a design or a signed pack by themselves.
 - A custom-app Code edge marks both steps *Configured* in a new design.
-- Mining: custom-app Code edges with a link field are mined last (a pair a Mapper also explains keeps the Mapper
-  kind); standard-app Code edges are not mined. For path checks a Code link counts as a creation link, like a
+- Mining: custom-app Code edges are mined last (a pair a Mapper also explains keeps the Mapper kind), and only
+  through a field that really points at the source: a Link whose options are the source DocType, or a Dynamic Link
+  filtered on its DocType column (`doctype_field=<col>`). A Data field or a Link to another DocType keeps the edge
+  on the map but is never mined. Standard-app Code edges are not mined. For path checks a Code link counts as a creation link, like a
   Mapper or Header Link.
 
 **Demo:** the `intel_custom_demo` app (own repo, installed on the demo site only) raises a draft Material Request

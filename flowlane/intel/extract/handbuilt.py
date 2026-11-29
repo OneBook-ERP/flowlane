@@ -12,6 +12,8 @@ from dataclasses import dataclass
 
 FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef)
 SOURCE_GETTERS = ("get_doc", "get_cached_doc", "get_last_doc")
+# text a file must contain to hold a hand-built target the scanner reads (cheap pre-filter before parsing)
+TARGET_TEXT = re.compile(r"new_doc\s*\(|get_doc\s*\(\s*(\{|dict\s*\(|doctype\s*=)")
 DOCTYPE_MODULE = re.compile(r"[/\\]doctype[/\\](\w+)[/\\](\w+)\.py$")
 
 
@@ -40,9 +42,14 @@ def scan_source(
 ) -> list[CodeHit]:
 	"""Every hand-built document of a module whose source DocType can be read. `controller_class` names an override
 	class that is not a plain `Document` subclass."""
-	tree = _parse(source)
-	if tree is None:
-		return []
+	tree = parse(source)
+	return scan_tree(tree, module_path, source_file, controller_doctype, controller_class) if tree else []
+
+
+def scan_tree(
+	tree, module_path: str, source_file: str, controller_doctype: str | None = None, controller_class: str | None = None
+) -> list[CodeHit]:
+	"""`scan_source` on an already parsed module (the extractor parses each file once for every scanner)."""
 	hits = []
 	for top in tree.body:
 		if isinstance(top, FUNCS):
@@ -60,14 +67,21 @@ def scan_function(
 ) -> list[CodeHit]:
 	"""Hand-built documents of one top-level function whose first argument is a `from_doctype` document (a doc_events
 	handler), following direct calls to functions of the same module one level deep."""
-	tree = _parse(source)
+	tree = parse(source)
+	return scan_function_tree(tree, module_path, source_file, function, from_doctype, via) if tree else []
+
+
+def scan_function_tree(tree, module_path: str, source_file: str, function: str, from_doctype: str, via: str) -> list[CodeHit]:
 	funcs = {n.name: n for n in tree.body if isinstance(n, FUNCS)} if tree else {}
 	fn = funcs.get(function)
 	if fn is None:
 		return []
-	var = fn.args.args[0].arg if fn.args.args else None
+	params = [*fn.args.posonlyargs, *fn.args.args]
+	var = params[0].arg if params else None
 	hits = _Scope(fn, f"{module_path}.{function}", source_file).hits(Source(from_doctype, var, via))
 	for callee, callee_var in _local_calls(fn, funcs, var):
+		if callee_var is None:  # the hooked document is not handed on: its targets have no known source
+			continue
 		scope = _Scope(funcs[callee], f"{module_path}.{callee}", source_file)
 		hits += scope.hits(Source(from_doctype, callee_var, via))
 	return sorted(hits, key=lambda h: h.source_line)
@@ -95,11 +109,7 @@ class _Scope:
 		self.source_file = source_file
 		self.whitelisted = any(_call_name(_unwrap(d)) == "whitelist" for d in fn.decorator_list)
 		self.nodes = list(ast.walk(fn))
-		self.assigned = {
-			id(n.value): n.targets[0].id
-			for n in self.nodes
-			if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
-		}
+		self.assigned = {id(n.value): name for n in self.nodes if (name := _assigned_name(n))}
 
 	def hits(self, forced: Source | None = None) -> list[CodeHit]:
 		out = []
@@ -127,14 +137,17 @@ class _Scope:
 		return out
 
 	def _fetched_source(self, to_doctype: str) -> Source | None:
-		"""First `frappe.get_doc("Y", ...)` (or cached / last) in the function with a literal Y other than the target."""
+		"""A `frappe.get_doc("Y", ...)` (or cached / last) in the function with a literal Y other than the target:
+		the one whose `.name` the function writes, else the first."""
 		via = "Whitelisted" if self.whitelisted else "Function"
+		fetched = []
 		for call in sorted((n for n in self.nodes if isinstance(n, ast.Call)), key=lambda c: (c.lineno, c.col_offset)):
 			if _call_name(call) in SOURCE_GETTERS and call.args:
 				doctype = _literal_str(call.args[0])
 				if doctype and doctype != to_doctype:
-					return Source(doctype, self.assigned.get(id(call)), via)
-		return None
+					fetched.append(Source(doctype, self.assigned.get(id(call)), via))
+		named = {n.value.id for n in self.nodes if isinstance(n, ast.Attribute) and n.attr == "name" and isinstance(n.value, ast.Name)}
+		return next((f for f in fetched if f.var in named), fetched[0] if fetched else None)
 
 	def _link_field(self, target_var: str | None, values, source_var: str | None) -> str | None:
 		if not source_var:
@@ -207,10 +220,23 @@ def _target(call) -> tuple[str, list | None] | None:
 	if name == "new_doc" and call.args:
 		doctype = _literal_str(call.args[0])
 		return (doctype, None) if doctype else None
+	if name == "get_doc" and not call.args and call.keywords:  # frappe.get_doc(doctype="X", ...)
+		values = [(kw.arg, kw.value) for kw in call.keywords if kw.arg]
+		doctype = next((_literal_str(v) for k, v in values if k == "doctype"), None)
+		return (doctype, values) if doctype else None
 	if name == "get_doc" and call.args:
 		values = _pairs(call.args[0])
 		doctype = next((_literal_str(v) for k, v in values if k == "doctype"), None)
 		return (doctype, values) if doctype else None
+	return None
+
+
+def _assigned_name(node) -> str | None:
+	"""`x = <value>` or `x: T = <value>` -> "x"."""
+	if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+		return node.targets[0].id
+	if isinstance(node, ast.AnnAssign) and node.value is not None and isinstance(node.target, ast.Name):
+		return node.target.id
 	return None
 
 
@@ -267,7 +293,7 @@ def _literal_str(node) -> str | None:
 	return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
-def _parse(source: str):
+def parse(source: str):
 	try:
 		return ast.parse(source)
 	except (SyntaxError, ValueError):

@@ -198,3 +198,57 @@ class TestCodeLinks(IntegrationTestCase):
 		transition = frappe.db.get_value("Intel Doc Link", {"from_name": chain["mr"], "to_name": chain["po"]}, "transition")
 		self.assertNotEqual(transition, code.name)
 		self.assertEqual(frappe.db.get_value("Intel Transition", transition, "kind"), "Mapper")
+
+
+class TestCodeLinkFields(IntegrationTestCase):
+	"""A Code edge is mined only through a field that really points at its source."""
+
+	def setUp(self):
+		self.addCleanup(frappe.db.rollback)
+		self.since = add_to_date(now_datetime(), minutes=-1)
+
+	def _mined(self, frm, to, field, custom=True):
+		from flowlane.intel.extract.code_edges import code_link
+
+		child, link_field, condition = code_link(frm, to, field)
+		tr = _code_transition(frm, to, child, link_field, custom)
+		frappe.db.set_value("Intel Transition", tr.name, "condition_text", condition)
+		mine_links(self.since)
+		return tr, frappe.get_all("Intel Doc Link", filters={"transition": tr.name}, fields=["from_name", "to_name"])
+
+	def test_code_link_requires_link_to_source(self):
+		from flowlane.intel.extract.code_edges import code_link
+
+		self.assertEqual(code_link("Sales Order", "Material Request", "items.sales_order"), ("Material Request Item", "sales_order", ""))
+		# a Link to another DocType is not a reference to the source
+		self.assertEqual(code_link("Purchase Order", "Material Request", "items.sales_order"), (None, "sales_order", ""))
+		self.assertEqual(code_link("Sales Order", "Material Request", "nope.sales_order"), (None, "sales_order", ""))
+		# Code is the only kind covering Project -> Task: its links are stored under the Code transition
+		ensure_test_company()
+		project = frappe.get_doc({"doctype": "Project", "project_name": "Intel Code Test", "company": TEST_COMPANY}).insert(ignore_permissions=True)
+		task = frappe.get_doc({"doctype": "Task", "subject": "Intel code task", "project": project.name}).insert(ignore_permissions=True)
+		_tr, links = self._mined("Project", "Task", "project")
+		self.assertEqual([(x.from_name, x.to_name) for x in links], [(project.name, task.name)])
+
+	def test_code_dynamic_link_filtered(self):
+		from flowlane.intel.extract.code_edges import code_link
+
+		self.assertEqual(code_link("Customer", "ToDo", "reference_name"), ("ToDo", "reference_name", "doctype_field=reference_type"))
+		customer = frappe.db.get_value("Customer", {}, "name")
+		row = {"doctype": "ToDo", "description": "intel code test", "reference_name": customer}
+		real = frappe.get_doc({**row, "reference_type": "Customer"}).insert(ignore_permissions=True)
+		# same name under another DocType: must not be read as a Customer reference
+		other = frappe.get_doc({**row, "reference_type": "Supplier", "name": frappe.generate_hash(length=10)})
+		other.db_insert()  # skips link validation: the Supplier need not exist for the collision
+		_tr, links = self._mined("Customer", "ToDo", "reference_name")
+		self.assertEqual({x.to_name for x in links}, {real.name})
+
+	def test_code_data_field_not_mined(self):
+		from flowlane.intel.extract.code_edges import code_link
+		from flowlane.intel.govern.links import _groups
+
+		child, field, _condition = code_link("Sales Order", "Material Request", "items.item_name")
+		self.assertEqual((child, field), (None, "item_name"))
+		tr = _code_transition("Sales Order", "Material Request", child, field, True)
+		mined = {t.name for group in _groups().values() for t in group}
+		self.assertNotIn(tr.name, mined)
