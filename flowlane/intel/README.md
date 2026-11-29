@@ -102,9 +102,13 @@ HRMS link specs (`link_specs.json`):
 | Expense Claim, Employee Advance | Payment Entry | Payment Reference | `Payment Entry Reference.reference_doctype / reference_name` |
 | Payroll Entry, Salary Slip, Additional Salary, Expense Claim, Employee Advance, Journal Entry | itself | Amend | `amended_from` |
 
-Journal Entry is sub-typed by `voucher_type` (*Journal Entry* = payroll accrual, *Bank Entry* = payment). A Payment
-Entry belongs to exactly one cycle by `party_type` (Supplier → P2P, Customer → O2C, Employee → EXP). The Journal
-Entry Account spec only maps the HRMS reference types, so ERPNext's own journal references stay unmapped.
+Journal Entry is sub-typed by `voucher_type` (*Journal Entry* = payroll accrual, *Bank Entry* / *Cash Entry* = payment).
+Every document belongs to at most one cycle (R30). A Payment Entry by `party_type` (Supplier → P2P, Customer → O2C,
+Employee → EXP, except an employee payment against a journal). A Journal Entry by what its accounts rows reference
+(`nodes.CHILD_FILTERS`): Payroll Entry → HTP, Expense Claim / Employee Advance → EXP, both → HTP, neither → no cycle.
+The Journal Entry Account spec only maps the HRMS reference types, so ERPNext's own journal references stay unmapped.
+A member row flagged `system_booked` (HTP's accrual journal, booked by HRMS inside the HR user's slip submission) is not
+role-checked; the case notes the skip. An Expense Claim advance row links advance → claim only when it allocates an amount.
 
 ## 4. Real documents (governance)
 

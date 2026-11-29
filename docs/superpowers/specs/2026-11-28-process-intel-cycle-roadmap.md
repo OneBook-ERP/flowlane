@@ -169,8 +169,18 @@ ground truth + verify by names per cycle.
 - **Approval** of Expense Claim is the `approval_status` field in HRMS; it is checked only through a Workflow rule frozen
   in the pack (demo Workflow "Intel Expense Approval", approver role Expense Approver). Without one the case carries a
   note, never an exception (`checks.FIELD_APPROVALS`).
+- **One owner per Journal Entry** (review fix I1): JEs are claimed by their accounts-row references
+  (`nodes.CHILD_FILTERS`; payroll wins when both are referenced; unreferenced journals are in no cycle). HTP
+  "Manual bank payment" was retired (`seed.RETIRED_VARIANTS`): an unreferenced bank entry can never be measured. Trading's
+  HTP design was re-signed as v1.1 without it (v1.0 superseded, still in force for earlier cases).
+- **System-booked steps** (review fix I2): Intel Cycle Member `system_booked`; HTP JE·Journal Entry (accrual) is set. Role
+  checks skip it and the case notes "role not checked …"; the demo records the accrual as Hema, as capture would.
+- **Cash Entry** joins the bank node row in both cycles (HRMS books a Cash Entry for an advance return without a bank mode
+  of payment, and for payroll paid from a cash account); "Advance return" names both.
+- **Lanes:** a member hint naming a family that only creates the DocType wins over the submitters, so Expense Claim and
+  Employee Advance sit in the Employee lane (no other cycle's lanes change).
 - **Missing app.** `Intel Cycle.required_app`; `NodeIndex` drops member DocTypes the site lacks, so extraction, mining
-  and cases run on a site without hrms and the explorer says "App not installed".
+  and cases run on a site without hrms (cases of a cycle whose app is missing are not built) and the explorer says "App not installed".
 - **Demo** (`demo/chains_hrms.py`, `demo/generate_hrms.py`): 12 employees per company, structure assignments dated
   before the window (unmeasured orphan cases), 6 monthly payroll runs Jun–Nov 2026 through HRMS itself (inline, ≤ 30
   employees), ~60 claims per company (70 % claim → PE, 20 % advance → PE → claim, 10 % claim → bank journal). Planted:
