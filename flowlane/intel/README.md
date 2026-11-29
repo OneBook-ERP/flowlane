@@ -86,6 +86,26 @@ Code does not know what a "cycle" is, so this app seeds it (`catalog/seed/*.json
 - **Setting gates and phrases**: which settings switch an edge, and plain-English text for status rules.
 - **Created directly**: every standalone member DocType also gets a `Manual` edge from "new".
 
+Cycles seeded today: **P2P** (Procure to Pay), **O2C** (Order to Cash), **MFG** (Plan to Produce), **INV** (Inventory),
+**HTP** (Hire to Pay, payroll) and **EXP** (Expense). HTP and EXP carry `required_app = hrms`: on a site without
+HRMS they are still seeded, their missing DocTypes are left out of the graph, mining and cases, and the explorer
+says "App not installed".
+
+HRMS link specs (`link_specs.json`):
+
+| From | To | Kind | Where the link lives |
+|---|---|---|---|
+| Payroll Entry | Salary Slip | Header Link | `Salary Slip.payroll_entry` |
+| Additional Salary | Salary Slip | Header Link | `Salary Detail.additional_salary` (earning / deduction row) |
+| Employee Advance | Expense Claim | Header Link | `Expense Claim Advance.employee_advance` |
+| Payroll Entry, Employee Advance, Expense Claim | Journal Entry | Payment Reference | `Journal Entry Account.reference_type / reference_name` |
+| Expense Claim, Employee Advance | Payment Entry | Payment Reference | `Payment Entry Reference.reference_doctype / reference_name` |
+| Payroll Entry, Salary Slip, Additional Salary, Expense Claim, Employee Advance, Journal Entry | itself | Amend | `amended_from` |
+
+Journal Entry is sub-typed by `voucher_type` (*Journal Entry* = payroll accrual, *Bank Entry* = payment). A Payment
+Entry belongs to exactly one cycle by `party_type` (Supplier → P2P, Customer → O2C, Employee → EXP). The Journal
+Entry Account spec only maps the HRMS reference types, so ERPNext's own journal references stay unmapped.
+
 ## 4. Real documents (governance)
 
 Governance reads what users actually did (`govern/links.py`, `cases.py`, `checks.py`):
@@ -97,7 +117,8 @@ Governance reads what users actually did (`govern/links.py`, `cases.py`, `checks
 3. **Checks** against the signed pack in force for that company and date:
    - **Path**: (from step, to step, kind) not in the design
    - **Role**: submitter's lane not the designed owner
-   - **Approval**: workflow state skipped
+   - **Approval**: workflow state skipped (an approval an app keeps in a field, such as Expense Claim
+     `approval_status`, is checked only through a Workflow rule in the signed design; otherwise the case notes it)
 4. **Intel Exception** rows with justification workflow; audit PDF/CSV per pack.
 
 Optional live capture (`govern/capture.py`, off by default) records Intel Events on every save /

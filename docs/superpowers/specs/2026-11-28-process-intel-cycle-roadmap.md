@@ -44,8 +44,8 @@ Status: ✅ built · ◐ partly covered by an existing cycle · — not started.
 | 20 | Hire (Recruitment) | Staffing Plan → Job Requisition → Job Opening → Job Applicant → Interview → Job Offer → Employee | — |
 | 21 | Onboarding | Employee Onboarding → tasks → active Employee | — |
 | 22 | Attendance & leave | Shift Assignment → Checkin → Attendance; Leave Allocation → Leave Application | — |
-| 23 | **Hire-to-Pay (Payroll)** | Salary Structure Assignment → Payroll Entry → Salary Slip → accrual JE → bank payment | step 2 |
-| 24 | **Expense** | Employee Advance → PE; Expense Claim → approval → PE / JE | step 2 |
+| 23 | **Hire-to-Pay (Payroll)** | Salary Structure Assignment → Payroll Entry → Salary Slip → accrual JE → bank payment | ✅ |
+| 24 | **Expense** | Employee Advance → PE; Expense Claim → approval → PE / JE | ✅ |
 | 25 | Travel | Travel Request → Employee Advance → Expense Claim | — |
 | 26 | Performance | Appraisal Cycle → Appraisal → Feedback → Promotion | — |
 | 27 | Exit | Separation → Exit Interview → Full and Final Statement | — |
@@ -155,6 +155,32 @@ ground truth + verify by names per cycle.
 - Sub-type-aware setting gates.
 - In-transit transfer as distinct sub-type nodes (send / receive).
 - Per-sub-type role rows.
+
+### 4.6 Step 2 as built — HRMS (Hire-to-Pay `HTP`, Expense `EXP`, 2026-11-29)
+
+- **Links.** HRMS stores the payroll journals' reference on `Journal Entry Account` (`reference_type = Payroll
+  Entry`), not on the slips, so both journals hang off the Payroll Entry: Standard payroll = Payroll Entry → Salary
+  Slip (Header Link), → JE·Journal Entry (accrual), → JE·Bank Entry (Payment Reference). The Payment Reference spec
+  gained a target DocType (`Journal Entry Account` → Journal Entry) and a per-child allow-list.
+- **Employee Advance → Expense Claim** is a Header Link on the child `Expense Claim Advance.employee_advance` (the
+  `Link Field` kind is not mined). It explains HRMS's hand-built `get_expense_claim` Code edge, which is dropped.
+- **No setting gates** (ruling): no Payroll Settings / HR Settings field switches an edge on or off (they change
+  accounting detail, notifications or approval rules, not which document follows which).
+- **Approval** of Expense Claim is the `approval_status` field in HRMS; it is checked only through a Workflow rule frozen
+  in the pack (demo Workflow "Intel Expense Approval", approver role Expense Approver). Without one the case carries a
+  note, never an exception (`checks.FIELD_APPROVALS`).
+- **Missing app.** `Intel Cycle.required_app`; `NodeIndex` drops member DocTypes the site lacks, so extraction, mining
+  and cases run on a site without hrms and the explorer says "App not installed".
+- **Demo** (`demo/chains_hrms.py`, `demo/generate_hrms.py`): 12 employees per company, structure assignments dated
+  before the window (unmeasured orphan cases), 6 monthly payroll runs Jun–Nov 2026 through HRMS itself (inline, ≤ 30
+  employees), ~60 claims per company (70 % claim → PE, 20 % advance → PE → claim, 10 % claim → bank journal). Planted:
+  Trading 2 direct salary slips (Path), Retail 3 payroll bank entries by HR (Role), Trading 4 claims submitted without
+  the Approved state (Approval), Retail claims paid by journal (Path; not designed there). New demo users Hema (HR),
+  Kiran (Employee, claimant) and Asha (Expense Approver); the accrual journal's events are recorded as Administrator
+  (a system step, ignored by role checks).
+- **Backlog.** An Additional Salary reaches its Salary Slip but is upstream of a slip that is downstream of the anchor,
+  so it falls in no case; an advance's own Payment Entry likewise falls in no case (the anchor is the claim). A case
+  walk that also collects ancestors of descendants would cover both.
 
 ## 5. Later steps (outline)
 
