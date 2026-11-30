@@ -68,6 +68,8 @@ def _company(company: str, truth: dict) -> dict:
 		result.update(_htp(company, truth["htp"]))
 	if truth.get("exp"):
 		result.update(_exp(company, truth["exp"]))
+	if truth.get("crm"):
+		result.update(_crm(company, truth))
 	return result
 
 
@@ -348,3 +350,40 @@ def _exp(company: str, truth: dict) -> dict:
 	}
 	result.update(_case_metrics(company, "EXP", truth, "exp_"))
 	return result
+
+
+def _crm(company: str, truth: dict) -> dict:
+	"""Lead conversions, quotation hand-offs, time in Proposal and LEAD / DEAL exceptions, by names (Frappe CRM)."""
+	from flowlane.intel import status
+	from flowlane.intel.demo import chains_crm as cc
+
+	crm = truth["crm"]
+	abbr = frappe.get_cached_value("Company", company, "abbr")
+	deals = cc.demo_names("CRM Deal", abbr)
+	converted = {x.from_name for x in _company_links("CRM Lead", "CRM Deal", company)}
+	born = {x.to_name for x in _company_links("CRM Lead", "CRM Deal", company)}
+	quotes = {x.to_name for x in _company_links("CRM Deal", QT, company)}
+	days = []
+	for visits in status.walks("CRM Deal", deals).values():
+		days += [(b.ts - a.ts).total_seconds() / 86400 for a, b in status.moves(visits) if a.status == "Proposal/Quotation"]
+	names = lambda kind, cycle: sorted({e.ref_name for e in _exceptions(company, kind, cycle)})  # noqa: E731
+	result = {
+		"crm_converted_leads": _metric(crm["converted_leads"], sorted(converted)),
+		"crm_direct_deals": _metric(crm["direct_deals"], sorted(set(deals) - born)),
+		"crm_quotations": _metric(crm["quotations"], sorted(quotes)),
+		"crm_proposal_median_days": _metric(crm["proposal_median_days"], round(median(days), 2) if days else None, DAY_TOL),
+		"lead_path_exceptions": _metric(truth["lead"]["path_exception_leads"], names("Path", "LEAD")),
+		"lead_role_exceptions": _metric(truth["lead"]["role_exception_leads"], names("Role", "LEAD")),
+		"deal_path_exceptions": _metric(truth["deal"]["path_exception_deals"], names("Path", "DEAL")),
+		"deal_role_exceptions": _metric(truth["deal"]["role_exception_deals"], names("Role", "DEAL")),
+		"crm_approval_exceptions": _metric([], names("Approval", "LEAD") + names("Approval", "DEAL")),
+	}
+	result.update(_case_metrics(company, "LEAD", truth["lead"], "lead_"))
+	result.update(_case_metrics(company, "DEAL", truth["deal"], "deal_"))
+	return result
+
+
+def _company_links(from_doctype: str, to_doctype: str, company: str) -> list:
+	return frappe.get_all(
+		"Intel Doc Link", filters={"from_doctype": from_doctype, "to_doctype": to_doctype, "company": company}, fields=["from_name", "to_name"], limit_page_length=0
+	)

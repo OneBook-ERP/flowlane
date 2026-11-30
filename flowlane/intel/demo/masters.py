@@ -33,6 +33,9 @@ USERS = {
 	"Hema": (("HR Manager", "HR User"), "HR"),
 	"Kiran": (("Employee",), "Employee"),
 	"Asha": (("Expense Approver",), "Expense Approver"),
+	# Frappe CRM: Rhea owns Demo Retail Co's leads and deals (Sales lane there; default company Demo Retail Co, so the CRM
+	# owner rule puts her records in Retail). Sana owns Trading's.
+	"Rhea": (("Sales User",), "Sales"),
 }
 
 

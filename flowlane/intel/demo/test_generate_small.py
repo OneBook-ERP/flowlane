@@ -246,3 +246,67 @@ class TestGenerateHrms(IntegrationTestCase):
 		approved = set(trading["pe_claims"]) - set(trading["approval_bypass_claims"])
 		for claim in approved:
 			self.assertEqual(frappe.db.get_value("Expense Claim", claim, ["workflow_state", "approval_status"]), ("Approved", "Approved"))
+
+
+class TestGenerateCrm(IntegrationTestCase):
+	"""LEAD and DEAL (Frappe CRM) at a fifth of the demo size, on the test companies only (rolled back)."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		frappe.set_user("Administrator")
+		for name, abbr in zip(TEST_COMPANIES, ("TIC", "TIC2"), strict=True):
+			ensure_test_company(name, abbr)
+		# Quotation.crm_deal is a custom field (DDL commits the transaction), so it is made first
+		from flowlane.intel.demo.chains_crm import ensure_crm_masters
+
+		ensure_crm_masters()
+		frappe.db.commit()
+		cls.quotes_before = frappe.db.count("Sales Order")
+		kw = {"months": 6, "seed": 7, "commit": False, "design": False, "write_file": False}
+		cls.truth = generate.run(TEST_COMPANIES, cycles=("LEAD", "DEAL"), crm_scale=0.2, **kw)
+
+	@classmethod
+	def tearDownClass(cls):
+		frappe.set_user("Administrator")
+		frappe.db.rollback()
+		frappe.clear_cache()
+		super().tearDownClass()
+
+	def test_leads_and_deals_with_logs(self):
+		from flowlane.intel import status
+
+		for company in TEST_COMPANIES:
+			crm = self.truth["companies"][company]["crm"]
+			abbr = frappe.get_cached_value("Company", company, "abbr")
+			self.assertEqual(frappe.db.count("CRM Lead", {"first_name": "Intel Demo", "last_name": abbr}), crm["leads"])
+			self.assertEqual(frappe.db.count("CRM Deal", {"first_name": "Intel Demo", "last_name": abbr}), crm["deals"])
+			for lead in crm["converted_leads"]:
+				self.assertEqual(frappe.db.get_value("CRM Lead", lead, ["status", "converted"]), ("Qualified", 1))
+				self.assertTrue(frappe.db.exists("CRM Deal", {"lead": lead}))
+			names = frappe.get_all("CRM Deal", filters={"last_name": abbr}, pluck="name")
+			for visits in status.walks("CRM Deal", names).values():
+				self.assertTrue(all(v.logged for v in visits))  # every deal move is logged
+				self.assertEqual(visits, sorted(visits, key=lambda v: v.ts))
+
+	def test_planted_crm_deviations(self):
+		from flowlane.intel import status
+
+		trading, retail = (self.truth["companies"][c]["crm"] for c in TEST_COMPANIES)
+		for deal in trading["jump_deals"]:
+			walk = [v.status for v in status.walks("CRM Deal", [deal])[deal]]
+			self.assertEqual(walk[-1], "Won")
+			self.assertNotIn("Proposal/Quotation", walk)
+		for lead in retail["early_leads"]:
+			walk = status.walks("CRM Lead", [lead])[lead]
+			self.assertEqual([(v.status, v.logged) for v in walk][-2:], [("Contacted", True), ("Qualified", False)])
+		foreign = masters.user_email("Mohan")
+		for deal in trading["foreign_deals"]:
+			self.assertIn(foreign, [v.user for v in status.walks("CRM Deal", [deal])[deal]])
+
+	def test_quotations_stay_quotations(self):
+		for company in TEST_COMPANIES:
+			for q in self.truth["companies"][company]["crm"]["quotations"]:
+				self.assertEqual(frappe.db.get_value("Quotation", q, ["docstatus", "company"]), (1, company))
+				self.assertTrue(frappe.db.get_value("Quotation", q, "crm_deal"))
+		self.assertEqual(frappe.db.count("Sales Order"), self.quotes_before)

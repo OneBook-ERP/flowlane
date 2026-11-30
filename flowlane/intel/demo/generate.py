@@ -73,11 +73,12 @@ def run(
 	commit=True,
 	design=True,
 	write_file=True,
-	cycles=("P2P", "O2C", "MFG", "INV", "HTP", "EXP"),
+	cycles=("P2P", "O2C", "MFG", "INV", "HTP", "EXP", "LEAD", "DEAL"),
 	o2c_per_company=150,
 	mfg_per_company=80,
 	inv_per_company=120,
 	exp_per_company=60,
+	crm_scale=1.0,
 ):
 	"""Generate the demo data (idempotent per company, cycle and seed); returns the ground truth.
 
@@ -88,6 +89,8 @@ def run(
 
 	if "hrms" not in frappe.get_installed_apps():
 		cycles = tuple(c for c in cycles if c not in ("HTP", "EXP"))  # payroll and expense need the hrms app
+	if "crm" not in frappe.get_installed_apps():
+		cycles = tuple(c for c in cycles if c not in ("LEAD", "DEAL"))  # lead and deal cycles need the crm app
 	start = masters.window_start(months)
 	truth = ground_truth.load() if write_file else {}
 	truth.setdefault("companies", {})
@@ -130,7 +133,27 @@ def run(
 					save()
 			if "HTP" in cycles or "EXP" in cycles:
 				_hrms(entry, company, trading, months, exp_per_company, seed, users, start, commit, design, cycles, save)
+			if "LEAD" in cycles or "DEAL" in cycles:
+				_crm(entry, company, trading, seed, users, start, commit, design, save, crm_scale)
 	return truth
+
+
+def _crm(entry, company, trading, seed, users, start, commit, design, save, scale=1.0) -> None:
+	"""Leads and deals are generated together (a deal is born from its lead); LEAD and DEAL truths are derived."""
+	from flowlane.intel.demo import generate_crm as gc
+
+	gc.ensure_crm_users(users)
+	profile = gc.scaled(gc.TRADING_CRM if trading else gc.RETAIL_CRM, scale)
+	entry["crm"] = gc.crm_truth(company, profile, seed, users, start, commit, entry.get("crm"))
+	save()
+	for cycle, key, variants, derive in (
+		("LEAD", "lead", gc.TRADING_LEAD_VARIANTS if trading else gc.RETAIL_LEAD_VARIANTS, gc.lead_truth),
+		("DEAL", "deal", gc.TRADING_DEAL_VARIANTS if trading else gc.RETAIL_DEAL_VARIANTS, gc.deal_truth),
+	):
+		entry[key] = derive(entry["crm"], variants)
+		if design:
+			entry[key]["design"] = _design(company, variants, start, commit, cycle)
+		save()
 
 
 def _hrms(entry, company, trading, months, exp_n, seed, users, start, commit, design, cycles, save) -> None:
@@ -622,8 +645,8 @@ def reset(companies=("Demo Trading Co", "Demo Retail Co"), commit=True) -> dict:
 	removed = {}
 	with _capture_off():
 		for company in companies:
-			removed[company] = {**_reset_hrms(company), **_reset_inventory(company), **_reset_o2c(company), **_reset_company(company)}
-			for marker in (MARKER, O2C_MARKER, "flowlane_intel_demo_mfg_{}", "flowlane_intel_demo_inv_{}", "flowlane_intel_demo_htp_{}", "flowlane_intel_demo_exp_{}"):
+			removed[company] = {**_reset_crm(company), **_reset_hrms(company), **_reset_inventory(company), **_reset_o2c(company), **_reset_company(company)}
+			for marker in (MARKER, O2C_MARKER, "flowlane_intel_demo_crm_{}", "flowlane_intel_demo_mfg_{}", "flowlane_intel_demo_inv_{}", "flowlane_intel_demo_htp_{}", "flowlane_intel_demo_exp_{}"):
 				frappe.db.set_default(marker.format(frappe.scrub(company)), "")
 				frappe.db.sql("delete from `tabDefaultValue` where defkey=%s and defvalue=''", marker.format(frappe.scrub(company)))
 			_commit(commit)
@@ -661,6 +684,26 @@ def _remove(doctype: str, names: list[str]) -> None:
 			doc.cancel()
 	for name in names:
 		frappe.delete_doc(doctype, name, force=True, ignore_permissions=True)
+
+
+def _reset_crm(company: str) -> dict:
+	"""Quotations handed over from demo deals, then deals, then leads (a deal links its lead), with their events."""
+	if "crm" not in frappe.get_installed_apps():
+		return {}
+	from flowlane.intel.demo import chains_crm as cc
+
+	abbr = frappe.get_cached_value("Company", company, "abbr")
+	docs = {"Quotation": cc.demo_quotations(company), "CRM Deal": cc.demo_names("CRM Deal", abbr), "CRM Lead": cc.demo_names("CRM Lead", abbr)}
+	for doctype, names in docs.items():
+		if names:
+			frappe.db.delete("Intel Event", {"ref_doctype": doctype, "ref_name": ["in", names]})
+			frappe.db.delete("ToDo", {"reference_type": doctype, "reference_name": ["in", names]})
+			# deleting the newest documents rewinds their naming series, so a regenerated lead or quotation can take a
+			# removed one's name: its mined links must go with it
+			for side in ("from", "to"):
+				frappe.db.delete("Intel Doc Link", {f"{side}_doctype": doctype, f"{side}_name": ["in", names]})
+		_remove(doctype, names)
+	return {f"CRM {doctype}": len(names) for doctype, names in docs.items()}
 
 
 def _reset_hrms(company: str) -> dict:
