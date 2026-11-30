@@ -269,7 +269,8 @@ rows valid at once (a manager in two companies): the latest `valid_from` wins, t
 the user's session defaults, which the user changes at will. The company is re-resolved on every run until the case is
 **governed by a pack**; from then on it is **frozen** on the case, so a later lane, owner or session change does not move a
 measured case (review fixes I2, N1). Lanes entered after the first exploratory mining therefore still re-home the
-unmeasured cases. `nodes.COMPANY_OWNER_FIELDS` lists
+unmeasured cases — but only on a **full** mining run (or when one of the case's documents changes): incremental runs
+select cases by modification time, so run a full mining after entering or editing lanes. `nodes.COMPANY_OWNER_FIELDS` lists
 the owner field per DocType; the rule is applied to the case anchor (orphans: the keying document), and the miner gives a
 link into such a document its target owner's company.
 
