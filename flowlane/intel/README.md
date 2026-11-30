@@ -133,8 +133,14 @@ A Frappe CRM lead or deal is one document that moves through statuses, so its st
 - **Cycles:** LEAD (anchor CRM Lead; CRM Deal is its plain end node) and DEAL (anchor CRM Deal; CRM Lead is a plain start
   node, Quotation a plain end node into O2C). Each document's walk is measured once, in its home cycle.
 - **Company:** CRM documents have no company. A case (and a mined link into such a document) takes the company of the
-  owner field (`lead_owner` / `deal_owner`, else `owner`): that user's default company, else the site default
-  (`nodes.COMPANY_OWNER_FIELDS`).
+  owner field's user (`lead_owner` / `deal_owner`, else `owner`) from their Intel User Lane valid at the document's
+  creation, else the site default (Global Defaults); never session defaults. It is frozen on the case when first built
+  (`nodes.COMPANY_OWNER_FIELDS`). LEAD/DEAL stats and the drawer count a lead → deal hand-off by case membership.
+- **Time:** each status move and later link is judged by the pack in force when it happened; a deal created before the
+  first signature is governed from its first step after it.
+- **Untrusted history:** an entry without a log row (no log, or CRM's one-minute catch-up first row) and a move into or
+  out of a status that no longer exists are noted on the case, not path-checked; the pack page warns when signed statuses
+  no longer exist.
 - **Checks:** Path — an undesigned move (a deal jumping Qualification → Won), entry status or hand-off. Role — each logged
   move is action `Status Change` for the move's user (design role rows: lanes that may write the DocType). Approval —
   none (CRM documents are never submitted).
@@ -152,7 +158,8 @@ CRM link specs (`link_specs.json`):
 Governance reads what users actually did (`govern/links.py`, `cases.py`, `checks.py`):
 
 1. **Link mining**: item-row link fields, header links and payment references become
-   **Intel Doc Link** rows (source doc → target doc, kind, sub-types).
+   **Intel Doc Link** rows (source doc → target doc, kind, sub-types, both creations). A full run prunes links whose source
+   or target was deleted or whose name now belongs to another document (other creation); cases skip such links too.
 2. **Cases**: links are walked from the cycle anchor into one chain per business case
    (e.g. MR → PO → PR → PI → PE).
 3. **Checks** against the signed pack in force for that company and date:

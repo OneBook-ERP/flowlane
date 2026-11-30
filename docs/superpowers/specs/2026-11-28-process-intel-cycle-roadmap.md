@@ -262,10 +262,16 @@ Customer and `erpnext_customer` on CRM Deal; it is off on intel.localhost.
 #### 4.7.4 Company (R48)
 
 CRM Lead / CRM Deal carry no company. A case of a document without a `company` field takes the company of the
-document's owner field (`lead_owner` / `deal_owner`, else `owner`): that user's default company
-(`frappe.defaults.get_user_default("company", user)`: a User Permission / user default, else the site default company).
-`nodes.COMPANY_OWNER_FIELDS` lists the owner field per DocType; the rule is applied to the case anchor (orphans: the keying
-document). The hand-off Quotation's company is not used, so a lead's LEAD case and its deal's DEAL case always share a company.
+document's owner field (`lead_owner` / `deal_owner`, else `owner`): the company of that user's **Intel User Lane valid at
+the document's creation** (the latest company-scoped row on or before that day), else the site default company (Global
+Defaults). Never the user's session defaults, which the user changes at will. The company is **frozen on the case** when it
+is first built: a later lane, owner or session change does not move it (review fix I2). `nodes.COMPANY_OWNER_FIELDS` lists
+the owner field per DocType; the rule is applied to the case anchor (orphans: the keying document), and the miner gives a
+link into such a document its target owner's company.
+
+A lead's LEAD case and its deal's DEAL case can therefore be in different companies (an SDR's lead converted into an AE's
+deal, owners in different companies). LEAD/DEAL statistics and the governance drawer count a hand-off by case membership,
+not by the link's company, so the hand-off is never dropped from either side. The Quotation's own company is not used.
 
 #### 4.7.5 Cycles (R38)
 
@@ -306,7 +312,8 @@ and most leads never convert (a Deal-anchored cycle would hold them as orphans).
 R38 two cycles · R39 status nodes from status records · R40 JSON log spec · R41 moves read from the log, not stored ·
 R42 unlogged moves path-checked only · R43 links attach at the target's creation · R44 back-moves are edges ·
 R45 terminal by convention · R46 role per logged move, action Status Change · R47 no approval · R48 owner's company ·
-R49 Quotation claimed by `crm_deal` · R50 ladder fallback · R51 time-in-status stats · R52 variants name default statuses.
+R49 Quotation claimed by `crm_deal` · R50 ladder fallback · R51 time-in-status stats · R52 variants name default statuses ·
+R53 each step judged by the pack in force when it happened · R54 untrusted history is noted, not checked.
 
 #### 4.7.8 As built (2026-11-29)
 
@@ -326,9 +333,43 @@ R49 Quotation claimed by `crm_deal` · R50 ladder fallback · R51 time-in-status
   generated: Quotation stays *Standard*), without enabling the integration (no form script, no Item permissions).
 - **Backlog:** a Workflow on a status DocType is not checked (no submit cutoff); the Customer hand-off (`Customer.crm_deal`,
   `CRM Deal.erpnext_customer`) is not mapped; status walks are loaded for every claimed document per run (fine at demo size,
-  page them for large CRMs); Doc Links of deleted documents are never pruned by the miner (a reused name inherits them; the
-  CRM demo reset deletes its own); plain cross-cycle members (CRM Deal in LEAD) are claimed by name without an existence
-  check, like every unfiltered member.
+  page them for large CRMs) — fixed in §4.7.9 (I3, I4).
+
+#### 4.7.9 Review fixes (Plan 9 re-review, 2026-11-30)
+
+- **I1 / R53 — pack per step.** A plain case is still judged whole by the pack in force at its anchor's creation. A case
+  with status moves (E3) is judged step by step: each move and each link by the pack in force when it happened (a link: its
+  target's creation), creation and Created/Submitted events by the pack at the anchor's creation. A deal created before the
+  first signature is Measured from its first step after it; earlier steps are noted ("steps before the first signed pack are
+  not checked"). An exception records the pack that judged it, and a status move's Path exception carries the move's time.
+- **I2 — frozen, lane-based company** (§4.7.4 rewritten).
+- **I3 — deleted and re-used documents (all cycles).** Intel Doc Link stores `from_creation` / `to_creation`. A full mining
+  run prunes links whose source or target is gone or now has another creation (one anti-join per DocType), and fills the
+  creations of older links. `Graph._load` reads the creation of every link end (existence check for unfiltered members too)
+  and skips a link to a missing or re-born document, also on incremental runs. P2P/O2C/MFG/INV/HTP/EXP numbers unchanged
+  (no such links existed). The CRM demo reset's own link cleanup was removed (redundant).
+- **I4 — scoped walks.** Status logs are read on demand for the documents being walked (incremental runs: the changed
+  cases only; full runs: once). `run_mining` builds one Graph per cycle and shares it with cases, checks and stats. The
+  governance drawer answers a status move with one query on the log table (joined to the company's cases, limited) and a
+  status link from the link rows plus the logs of their ends only. Mining on the demo site: full 19.1 s → 20.7 s (first
+  run also back-fills link creations; the existence check reads ~3k creations), incremental 10.5 s → 8.0 s, drawer
+  50 ms → 10–30 ms.
+- **I5 / R54 — history the log cannot vouch for.** A visit records its source: `log`, `creation` (no log at all),
+  `synthetic` (CRM's one-minute catch-up first row written after creation) or `unlogged`, and whether its status is a
+  current record. An entry that is not from the log, and a move into or out of a status that no longer exists (renamed or
+  deleted after the log was written), become case notes instead of Path checks. Stats ignore untrusted times. The pack page
+  shows "statuses changed since signing" when a signed status step is no longer a status record.
+- **Minors:** m1 plain-cycle test covers HTP/EXP, a real MR → PO link and the rebuilt hash of every signed O2C / MFG / INV /
+  HTP / EXP pack; m2 a signed test pack proves the pack in force follows the owner's company; m3 `_has_fields` accepts
+  Frappe's default fields; m4 the owner company always falls back to Global Defaults; m5 stats skip unlogged times.
+  Deferred to the backlog: m6, m7, m8, m9 (below).
+- **Backlog (re-review):** m6 a converted lead later moved in the UI closes the open log row (`Contacted → Converted`), so the
+  silent Qualified disappears from the walk — infer it from `CRM Lead.converted`; m7 drawer and case lists use `get_all`,
+  bypassing CRM's org-hierarchy permission query for CRM Lead / Deal names; m8 pack and design diagrams read live status
+  records (order, Won / Lost colour) — freeze `status {position, type}` in new E3 snapshots; m9 long status names are cut
+  at 22 characters in plain node labels and the state-machine layout assumes one status DocType per cycle; stats are still
+  recomputed over every case document per run (incremental runs load all walks for stats); unlogged moves are not listed
+  in the drawer.
 
 ## 5. Later steps (outline)
 
