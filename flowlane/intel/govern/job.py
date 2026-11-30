@@ -7,7 +7,7 @@ import frappe
 from frappe.utils import now_datetime
 
 from flowlane.intel.govern.backfill import run_backfill
-from flowlane.intel.govern.cases import build_cases
+from flowlane.intel.govern.cases import Graph, build_cases
 from flowlane.intel.govern.checks import run_checks
 from flowlane.intel.govern.links import mine_links
 from flowlane.intel.govern.stats import compute_stats
@@ -49,12 +49,15 @@ def run_mining(full: bool = False) -> dict:
 	summary["links"] = mine_links(since)
 	summary["cycles"] = {}
 	for cycle in frappe.get_all("Intel Cycle", pluck="name"):
-		built = build_cases(cycle, since)
+		graph = Graph(cycle)  # one link graph (and one read of status logs) per cycle and run
+		if since is None:
+			graph.preload_walks()
+		built = build_cases(cycle, since, graph=graph)
 		touched = built.pop("touched")
 		summary["cycles"][cycle] = {
 			"cases": built,
-			"checks": run_checks(cycle, since, cases=touched if since else None),
-			"stats": compute_stats(cycle),
+			"checks": run_checks(cycle, since, cases=touched if since else None, graph=graph),
+			"stats": compute_stats(cycle, graph=graph),
 		}
 	summary["duration_seconds"] = round(time.monotonic() - t0, 2)
 	frappe.db.set_single_value(SETTINGS, {"last_mined_at": started, "last_mining_summary": json.dumps(summary, default=str)})

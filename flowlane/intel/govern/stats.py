@@ -13,12 +13,12 @@ EDGE, NODE = "Intel Edge Stat", "Intel Node Stat"
 WAITING_DAYS = 3
 
 
-def compute_stats(cycle: str, company: str | None = None, exact_only: bool = False) -> dict:
+def compute_stats(cycle: str, company: str | None = None, exact_only: bool = False, graph=None) -> dict:
 	"""Edge: count + median/p90 hours from upstream Submitted (fallback Created) to downstream Created.
 	Node: documents created in the month, waiting (submitted, no outbound link, older than 3 days; only doctypes that
 	have outbound links at all) and rework (Amended events). Period/pack come from the document's creation event.
 	Rows are per node: a sub-typed document (Stock Entry·Manufacture) counts under its sub-type (`subtype` columns)."""
-	graph = Graph(cycle)
+	graph = graph or Graph(cycle)
 	members = sorted(graph.membership.index.doctypes)
 	companies = [company] if company else sorted({c for c in frappe.get_all("Company", pluck="name")})
 	events = _events(members, exact_only)
@@ -26,6 +26,7 @@ def compute_stats(cycle: str, company: str | None = None, exact_only: bool = Fal
 	for comp in companies:
 		_clear(cycle, comp)
 		docs = _case_docs(graph, cycle, comp)
+		graph.load_walks(docs)
 		out["edges"] += _edges(cycle, comp, members, events, docs, graph)
 		out["nodes"] += _nodes(cycle, comp, members, events, docs, graph)
 	return out
@@ -74,6 +75,7 @@ def _edges(cycle: str, company: str, members: list, events: dict, docs: set, gra
 		fields=["from_doctype", "from_name", "to_doctype", "to_name"],
 		limit_page_length=0,
 	)
+	links += _owner_company_links(members, company)
 	groups: dict = defaultdict(list)
 	for link in links:
 		if (link.from_doctype, link.from_name) not in docs or (link.to_doctype, link.to_name) not in docs:
@@ -110,13 +112,28 @@ def _edges(cycle: str, company: str, members: list, events: dict, docs: set, gra
 	return len(groups)
 
 
+def _owner_company_links(members: list, company: str) -> list:
+	"""Links into a DocType without a company field (CRM Deal) carry the target owner's company, which can differ from
+	the case's (an SDR's lead converted into an AE's deal): they count where the case is, by membership (`docs`)."""
+	targets = [d for d in members if d in nodes.COMPANY_OWNER_FIELDS and not frappe.get_meta(d).has_field("company")]
+	if not targets:
+		return []
+	return frappe.get_all(
+		"Intel Doc Link",
+		filters={"company": ["!=", company], "from_doctype": ["in", members], "to_doctype": ["in", targets]},
+		fields=["from_doctype", "from_name", "to_doctype", "to_name"],
+		limit_page_length=0,
+	)
+
+
 def _status_edges(cycle: str, company: str, docs: set, graph, groups: dict) -> None:
-	"""A status move's stat is the time spent in the from-status (E3), in the month of the move."""
+	"""A status move's stat is the time spent in the from-status (E3), in the month of the move. A move into an unlogged
+	visit has no trusted time and is left out; one out of an untrusted visit counts without hours."""
 	for doc in sorted(d for d in docs if d in graph.walks):
 		for prev, nxt in status.moves(graph.walks[doc]):
-			if not nxt.ts:
+			if not (nxt.ts and nxt.timed):
 				continue
-			hours = max((nxt.ts - prev.ts).total_seconds() / 3600, 0) if prev.ts else None
+			hours = max((nxt.ts - prev.ts).total_seconds() / 3600, 0) if prev.ts and prev.timed else None
 			ends = (nodes.node_id(doc[0], prev.status), nodes.node_id(doc[0], nxt.status))
 			groups[(pack_in_force(cycle, company, nxt.ts), _period(nxt.ts), *ends)].append(hours)
 
@@ -170,7 +187,7 @@ def _nodes(cycle: str, company: str, members: list, events: dict, docs: set, gra
 def _count_visits(cycle: str, company: str, visits: list, doctype: str, groups) -> None:
 	"""A status-flow document counts once per status it entered, in the month it entered it (E3)."""
 	for visit in visits:
-		if visit.ts:
+		if visit.ts and visit.timed:
 			groups[(pack_in_force(cycle, company, visit.ts), _period(visit.ts), nodes.node_id(doctype, visit.status))]["count"] += 1
 
 

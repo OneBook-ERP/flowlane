@@ -40,9 +40,10 @@ START_IDS = ("START", NEW)
 FIELD_APPROVALS = {"Expense Claim": "approval_status"}
 
 
-def run_checks(cycle: str, since: str | None = None, company: str | None = None, cases: list | None = None) -> dict:
-	"""Check the measured cases of the cycle: those named in `cases`, else those (re)built on/after `since` (verdicts never touch `modified`), else all."""
-	graph = Graph(cycle)
+def run_checks(cycle: str, since: str | None = None, company: str | None = None, cases: list | None = None, graph=None) -> dict:
+	"""Check the measured cases of the cycle: those named in `cases`, else those (re)built on/after `since` (verdicts never touch `modified`), else all.
+	`graph`: the mining run's cases.Graph, shared with build_cases and compute_stats."""
+	graph = graph or Graph(cycle)
 	filters = {"cycle": cycle, "status": "Measured"}
 	if company:
 		filters["company"] = company
@@ -57,11 +58,14 @@ def run_checks(cycle: str, since: str | None = None, company: str | None = None,
 	try:
 		system = graph.membership.index.system_booked()
 		names = frappe.get_all(CASE, filters=filters, pluck="name", order_by="name asc", limit_page_length=0)
+		def snap_of(pack):
+			if pack not in snapshots:
+				snapshots[pack] = json.loads(frappe.db.get_value("Intel Signed Pack", pack, "snapshot") or "{}")
+			return snapshots[pack]
+
 		for name in names:
 			case = frappe.get_doc(CASE, name)
-			if case.pack not in snapshots:
-				snapshots[case.pack] = json.loads(frappe.db.get_value("Intel Signed Pack", case.pack, "snapshot") or "{}")
-			_check_case(case, case_ctx(graph, case), snapshots[case.pack], stats, produced, system)
+			_check_case(case, case_ctx(graph, case), snap_of(case.pack), stats, produced, system, snap_of)
 		stats["stale"] = _mark_stale(names, produced)
 	finally:
 		frappe.local.intel_checks_cache = None
@@ -77,8 +81,14 @@ def _cached(key: str, load):
 	return cache[key]
 
 
-def _check_case(case, ctx, snapshot: dict, stats: dict, produced: set, system: set | None = None) -> None:
-	paths, roles, approvals = check_paths(ctx, snapshot), check_roles(ctx, snapshot, system), check_approvals(ctx, snapshot)
+def _check_case(case, ctx, snapshot: dict, stats: dict, produced: set, system: set | None = None, snap_of=None) -> None:
+	if ctx.timed and snap_of:  # E3: each step under the pack in force when it happened
+		from flowlane.intel.govern.timed_checks import check_timed
+
+		paths, roles = check_timed(case, ctx, snapshot, system, snap_of)
+	else:
+		paths, roles = check_paths(ctx, snapshot), check_roles(ctx, snapshot, system)
+	approvals = check_approvals(ctx, snapshot)
 	found = paths + roles + approvals
 	for exc in found:
 		fp, created = _upsert_exception(case, exc)
@@ -378,7 +388,7 @@ def _upsert_exception(case, exc: dict) -> tuple[str, bool]:
 	"""Insert, or refresh the descriptive fields of, the exception with this fingerprint. Returns (fingerprint, inserted)."""
 	fp = exception_fingerprint(exc["exception_type"], exc["ref_doctype"], exc["ref_name"], exc["transition"] or exc["expected"], case.cycle)  # as the doctype's validate()
 	fields = {k: exc[k] for k in ("transition", "expected", "actual", "user", "lane", "ts")}
-	fields.update(case=case.name, cycle=case.cycle, pack=case.pack, company=case.company, stale=0)  # the row follows the latest case that saw it
+	fields.update(case=case.name, cycle=case.cycle, pack=exc.get("pack") or case.pack, company=case.company, stale=0)  # the row follows the latest case that saw it
 	name = frappe.db.get_value(EXCEPTION, {"fingerprint": fp})
 	if name:
 		frappe.db.set_value(EXCEPTION, name, fields, update_modified=False)  # never status/justification/reviewed_*

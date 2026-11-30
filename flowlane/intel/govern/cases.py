@@ -10,6 +10,7 @@ formed only around a document no other cycle claims, so a customer receipt is ne
 from dataclasses import dataclass, field
 
 import frappe
+import frappe.utils
 
 from flowlane.intel import status
 from flowlane.intel.govern.keys import fingerprint
@@ -41,6 +42,9 @@ class CaseCtx:
 	# status moves of the case's status-flow documents (E3): [(doctype, name, from node, to node, ts, user, logged)]
 	moves: list = field(default_factory=list)
 	span_extra: list = field(default_factory=list)  # status visit times: widen the case span
+	# E3 only: [(ts, note)] aligned with `used`: when each step happened (its pack in force judges it) and why a step is
+	# not checked (note). Empty for plain cases, which are judged whole by the pack in force at the anchor's creation.
+	timed: list = field(default_factory=list)
 
 	def node(self, doc: tuple) -> str:
 		return self.node_of.get(doc, doc[0])
@@ -109,6 +113,20 @@ def _by_children(names: set, doctype: str, rule: dict) -> set:
 	return names
 
 
+def _same_doc(live: dict, doc: tuple, stored) -> bool:
+	"""The document exists and is the one the link was mined from (same creation, when the link recorded it)."""
+	if doc not in live:
+		return False
+	return not stored or live[doc] == stored
+
+
+def _move_note(doc: tuple, a, b) -> str | None:
+	for visit in (a, b):
+		if not visit.known:
+			return f"move not checked: '{visit.status}' is no longer a {doc[0]} status (renamed or deleted after the log was written)"
+	return None
+
+
 class Graph:
 	"""Doc Links between the documents a cycle claims, loaded once (links table only, never transactions)."""
 
@@ -122,25 +140,34 @@ class Graph:
 		self.out: dict = {}
 		self.inbound: set = set()
 		self.cancelled = self._cancelled()
+		self._born: dict = {}  # (doctype, name) -> creation of the documents at the ends of links
 		self._load()
-		self.walks = self._walks()
-		self._born: dict = {}
+		self.status_doctypes = self.membership.index.status_doctypes()
+		self.walks: dict = {}  # (doctype, name) -> [status.Visit], loaded on demand (E3)
+		self._walked: set = set()
 
-	def _walks(self) -> dict:
-		"""{(doctype, name): [status.Visit]} for the cycle's status-flow documents (E3)."""
-		out = {}
-		for doctype in sorted(self.membership.index.status_doctypes()):
-			names = self.membership.allowed.get(doctype, set())
-			out.update(((doctype, n), v) for n, v in status.walks(doctype, names).items())
-		return out
+	def load_walks(self, docs) -> None:
+		"""Read the status logs of the status-flow documents among `docs` not read yet (one query per DocType)."""
+		todo: dict = {}
+		for doc in docs:
+			if doc[0] in self.status_doctypes and doc not in self._walked:
+				todo.setdefault(doc[0], []).append(doc[1])
+				self._walked.add(doc)
+		for doctype, names in todo.items():
+			self.walks.update(((doctype, n), v) for n, v in status.walks(doctype, names).items())
+
+	def preload_walks(self) -> None:
+		"""Full runs: every claimed status-flow document at once."""
+		self.load_walks([(d, n) for d in self.status_doctypes for n in self.membership.allowed.get(d, ())])
 
 	def _load(self):
 		rows = frappe.get_all(
 			"Intel Doc Link",
 			filters={"from_doctype": ["in", list(self.members)], "to_doctype": ["in", list(self.members)]},
-			fields=["from_doctype", "from_name", "to_doctype", "to_name", "transition"],
+			fields=["from_doctype", "from_name", "to_doctype", "to_name", "transition", "from_creation", "to_creation"],
 			limit_page_length=0,
 		)
+		live = self._creations(rows)
 		self.adj: dict = {}
 		self.back: dict = {}
 		self.back_rework: dict = {}
@@ -148,6 +175,8 @@ class Graph:
 			a, b = (r.from_doctype, r.from_name), (r.to_doctype, r.to_name)
 			if not (self.belongs(a) and self.belongs(b)):
 				continue
+			if not (_same_doc(live, a, r.from_creation) and _same_doc(live, b, r.to_creation)):
+				continue  # an end was deleted, or its name now belongs to another document
 			kind = self.kinds.get(r.transition)
 			self.out.setdefault(a, []).append((b, kind))
 			self.back.setdefault(b, []).append(a)
@@ -157,6 +186,19 @@ class Graph:
 				self.back_rework.setdefault(b, []).append(a)
 			if kind not in REWORK_KINDS:  # a document amended from / returning another one was still born somewhere else
 				self.inbound.add(b)
+
+	def _creations(self, rows) -> dict:
+		"""{(doctype, name): creation} of every existing document at a link end (one query per DocType and chunk)."""
+		names: dict = {}
+		for r in rows:
+			names.setdefault(r.from_doctype, set()).add(r.from_name)
+			names.setdefault(r.to_doctype, set()).add(r.to_name)
+		for doctype, found in names.items():
+			found = sorted(found)
+			for i in range(0, len(found), 1000):
+				for d in frappe.get_all(doctype, filters={"name": ["in", found[i : i + 1000]]}, fields=["name", "creation"], limit_page_length=0):
+					self._born[(doctype, d.name)] = d.creation
+		return self._born
 
 	def belongs(self, node: tuple) -> bool:
 		return self.membership.claims(node)
@@ -255,19 +297,45 @@ class Graph:
 	def used(self, docs: list) -> list:
 		"""Transitions inside the case as (from node, to node, kind, from_name, to_name): the path pair is node-level (R18).
 		A status-flow document adds its status moves; its ends of a link are its statuses at that moment (link_nodes)."""
+		return [item for item, _ts, _note in self.used_timed(docs)]
+
+	def used_timed(self, docs: list) -> list:
+		"""[(used item, ts, note)] sorted by item. For a case with a status-flow document (E3) `ts` is when the step
+		happened (a link: its target's creation; a move: the move) and `note` explains a step that is not checked (an
+		entry or a move the log cannot vouch for); plain cases carry (None, None)."""
+		self.load_walks(docs)
+		timed = any(d in self.walks for d in docs)
 		inside = set(docs)
-		used = [(*self.link_nodes(a, b), kind, a[1], b[1]) for a in docs for (b, kind) in self.out.get(a, ()) if b in inside]
-		used += [(NEW, self.entry_node(d), "Manual", "", d[1]) for d in docs if d not in self.inbound and d not in self.cancelled]
-		used += [(m[2], m[3], STATUS_KIND, m[1], m[1]) for m in self.moves(docs)]
-		return sorted(used)
+		out = []
+		for a in docs:
+			for b, kind in self.out.get(a, ()):
+				if b in inside:
+					out.append(((*self.link_nodes(a, b), kind, a[1], b[1]), self.born(b) if timed else None, None))
+		for d in docs:
+			if d not in self.inbound and d not in self.cancelled:
+				out.append(((NEW, self.entry_node(d), "Manual", "", d[1]), self.born(d) if timed else None, self._entry_note(d)))
+		for doctype, name, a, b, ts, _user, _logged, note in self._moves(docs):
+			out.append(((a, b, STATUS_KIND, name, name), ts, note))
+		return sorted(out, key=lambda row: row[0])
 
 	def moves(self, docs) -> list:
 		"""[(doctype, name, from node, to node, ts, user, logged)] of the status-flow documents among `docs`."""
+		return [m[:7] for m in self._moves(docs)]
+
+	def _moves(self, docs) -> list:
+		self.load_walks(docs)
 		out = []
 		for doc in docs:
 			for a, b in status.moves(self.walks.get(doc, [])):
-				out.append((doc[0], doc[1], node_id(doc[0], a.status), node_id(doc[0], b.status), b.ts, b.user, b.logged))
+				out.append((doc[0], doc[1], node_id(doc[0], a.status), node_id(doc[0], b.status), b.ts, b.user, b.logged, _move_note(doc, a, b)))
 		return out
+
+	def _entry_note(self, doc: tuple) -> str | None:
+		visits = self.walks.get(doc)
+		if not visits or visits[0].source == "log":
+			return None
+		why = "has no status log" if visits[0].source == "creation" else "has a status log that starts after its creation"
+		return f"entry not checked: {doc[0]} {doc[1]} {why}"
 
 	def entry_node(self, doc: tuple) -> str:
 		"""A status-flow document's first status; else its node."""
@@ -283,7 +351,7 @@ class Graph:
 
 	def born(self, doc: tuple):
 		visits = self.walks.get(doc)
-		if visits:
+		if visits and visits[0].timed:
 			return visits[0].ts
 		if doc not in self._born:
 			self._born[doc] = frappe.db.get_value(doc[0], doc[1], "creation")
@@ -293,10 +361,11 @@ class Graph:
 		return {d for d, _ in self.walks}
 
 	def visit_times(self, docs) -> list:
-		return [v.ts for d in docs for v in self.walks.get(d, ()) if v.ts]
+		self.load_walks(docs)
+		return [v.ts for d in docs for v in self.walks.get(d, ()) if v.ts and v.timed]
 
 
-def build_cases(cycle: str, since: str | None = None, company: str | None = None) -> dict:
+def build_cases(cycle: str, since: str | None = None, company: str | None = None, graph: Graph | None = None) -> dict:
 	"""Upsert an Intel Case per anchor (and per orphan member document).
 
 	With `since`, only the cases that contain a document modified on/after it, or a Doc Link / Event created on/after it, are
@@ -307,8 +376,8 @@ def build_cases(cycle: str, since: str | None = None, company: str | None = None
 	app = frappe.db.get_value("Intel Cycle", cycle, "required_app")
 	if app and app not in frappe.get_installed_apps():
 		return stats  # e.g. EXP without hrms: its employee payments would be orphans of a cycle the site cannot run
-	graph = Graph(cycle)
-	frappe.local.intel_owner_company = {}  # owner -> default company, read once per run
+	graph = graph or Graph(cycle)
+	reset_run_caches()
 	covered: set = set()
 	changed = graph.changed_docs(since, company) if since else None
 	for ctx in _anchor_cases(graph, changed, covered, company):
@@ -356,28 +425,67 @@ def _row_fields(doctype: str) -> list:
 
 
 def _with_company(doctype: str, rows: list) -> list:
-	"""A DocType without a company field (CRM Lead / Deal) takes its owner's default company (R48)."""
+	"""A DocType without a company field (CRM Lead / Deal) gets a company once (R48): the company its existing case was
+	given, else its owner's company at its creation (`owner_company`). A later lane or owner change never moves it."""
 	if doctype not in COMPANY_OWNER_FIELDS or frappe.get_meta(doctype).has_field("company"):
 		return rows
 	field = COMPANY_OWNER_FIELDS[doctype]
+	frozen = _frozen_companies(doctype)
 	for row in rows:
-		row["company"] = owner_company(row.get(field) or row.get("owner"))
+		row["company"] = frozen.get(row.name) or owner_company(row.get(field) or row.get("owner"), row.get("creation"))
 	return rows
 
 
-def owner_company(user: str | None) -> str | None:
-	"""The user's default company (User Permission / user default), else the site default company."""
-	cache = getattr(frappe.local, "intel_owner_company", None)
+def _frozen_companies(doctype: str) -> dict:
+	"""{document: company} of the cases keyed by documents of this DocType, read once per run."""
+	cache = _run_cache("intel_frozen_company")
+	if doctype not in cache:
+		rows = frappe.get_all(CASE, filters={"anchor_doctype": doctype}, fields=["anchor_name", "company"], limit_page_length=0)
+		cache[doctype] = {r.anchor_name: r.company for r in rows if r.company}
+	return cache[doctype]
+
+
+def owner_company(user: str | None, at=None) -> str | None:
+	"""The company of the user's Intel User Lane valid at `at` (the latest company-scoped row on or before that day),
+	else the site default company (Global Defaults). Never the user's session defaults, which the user changes at will."""
+	cache = _run_cache("intel_owner_company")
+	day = str(frappe.utils.getdate(at)) if at else "9999-12-31"
+	key = (user, day)
+	if key not in cache:
+		rows = [r for r in _owner_lanes().get(user, []) if not r.valid_from or str(r.valid_from) <= day]
+		best = max(rows, key=lambda r: str(r.valid_from or "")) if rows else None
+		cache[key] = best.company if best else frappe.db.get_single_value("Global Defaults", "default_company")
+	return cache[key]
+
+
+def _owner_lanes() -> dict:
+	cache = _run_cache("intel_owner_lanes")
+	if not cache:
+		for r in frappe.get_all("Intel User Lane", filters={"company": ["is", "set"]}, fields=["user", "company", "valid_from"], limit_page_length=0):
+			cache.setdefault(r.user, []).append(r)
+		cache.setdefault("__loaded__", [])
+	return cache
+
+
+def _run_cache(key: str) -> dict:
+	cache = getattr(frappe.local, key, None)
 	if cache is None:
-		cache = frappe.local.intel_owner_company = {}
-	if user not in cache:
-		cache[user] = frappe.defaults.get_user_default("company", user) if user else frappe.defaults.get_global_default("company")
-	return cache[user]
+		cache = {}
+		setattr(frappe.local, key, cache)
+	return cache
+
+
+def reset_run_caches() -> None:
+	"""Company caches live for one mining run (or one request)."""
+	for key in ("intel_owner_company", "intel_owner_lanes", "intel_frozen_company"):
+		setattr(frappe.local, key, {})
 
 
 def _has_fields(doctype: str, filters: dict) -> bool:
+	from frappe.model import default_fields
+
 	meta = frappe.get_meta(doctype)
-	return all(meta.has_field(f) or f in ("name", "docstatus", "owner") for f in filters)
+	return all(meta.has_field(f) or f in default_fields for f in filters)
 
 
 def _anchor_cases(graph: Graph, changed, covered: set, company=None):
@@ -398,10 +506,14 @@ def _anchor_cases(graph: Graph, changed, covered: set, company=None):
 
 
 def _ctx(graph: Graph, row, start: tuple, docs: list, name=None, pack=None) -> CaseCtx:
-	ctx = CaseCtx(name, row.get("company"), start[0], start[1], docs, graph.used(docs), pack, node_of=graph.node_map(docs))
+	timed = graph.used_timed(docs)
+	ctx = CaseCtx(name, row.get("company"), start[0], start[1], docs, [t[0] for t in timed], pack, node_of=graph.node_map(docs))
 	ctx.moves = graph.moves(docs)
 	ctx.anchored = row.get("creation")
 	ctx.span_extra = graph.visit_times(docs)
+	if any(d in graph.walks for d in docs):  # E3: each step is judged at its own time (R53)
+		ctx.timed = [(ts, note) for _item, ts, note in timed]
+		ctx.anchored = ctx.anchored or graph.born(start)
 	return ctx
 
 
@@ -432,6 +544,19 @@ def _orphan_key(cycle: str, doctype: str, row, docs: list):
 	return doctype, row
 
 
+def case_pack(cycle: str, ctx: CaseCtx) -> str | None:
+	"""The pack in force at the anchor's creation. A case with status moves (E3) created before the first signature takes
+	the pack in force at its first step after it: its later moves are governed (each by its own pack, see checks)."""
+	pack = pack_in_force(cycle, ctx.company, ctx.anchored)
+	if pack or not ctx.timed:
+		return pack
+	for ts in sorted(t for t, _note in ctx.timed if t):
+		pack = pack_in_force(cycle, ctx.company, ts)
+		if pack:
+			return pack
+	return None
+
+
 def pack_in_force(cycle: str, company: str | None, at) -> str | None:
 	"""Pack with the greatest effective_from <= `at` among Signed/Superseded, unless its successor was already effective."""
 	if not company:
@@ -449,7 +574,7 @@ def pack_in_force(cycle: str, company: str | None, at) -> str | None:
 
 
 def _upsert(cycle: str, ctx: CaseCtx, stats: dict) -> None:
-	pack = pack_in_force(cycle, ctx.company, ctx.anchored)
+	pack = case_pack(cycle, ctx)
 	ts = _span(_event_span(ctx.docs), ctx.span_extra)
 	values = {
 		"pack": pack,

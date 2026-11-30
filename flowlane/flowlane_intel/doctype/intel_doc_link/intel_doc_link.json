@@ -6,7 +6,7 @@
  "engine": "InnoDB",
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-28 20:00:00",
+ "modified": "2026-11-30 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "owner": "Administrator",
@@ -23,7 +23,9 @@
   "to_subtype",
   "transition",
   "company",
-  "fingerprint"
+  "fingerprint",
+  "from_creation",
+  "to_creation"
  ],
  "fields": [
   {
@@ -81,6 +83,20 @@
    "unique": 1,
    "read_only": 1,
    "hidden": 1
+  },
+  {
+   "fieldname": "from_creation",
+   "fieldtype": "Datetime",
+   "label": "From Creation",
+   "read_only": 1,
+   "description": "Creation of the source document when mined: a reused name with another creation is another document"
+  },
+  {
+   "fieldname": "to_creation",
+   "fieldtype": "Datetime",
+   "label": "To Creation",
+   "read_only": 1,
+   "description": "Creation of the target document when mined"
   }
  ],
  "permissions": [

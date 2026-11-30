@@ -13,7 +13,7 @@ from the last logged one adds an unlogged visit (user unknown): CRM's convert_to
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -25,12 +25,26 @@ TERMINAL_TYPES = ("Won", "Lost")
 START_TYPES = ("Open",)
 
 
+# Visit sources: "log" (a log row: time and user known), "creation" (no log at all: the current status at creation),
+# "synthetic" (CRM's first row for a document that predates logging: a status from before, at a made-up time),
+# "unlogged" (a status set without a log row: time = `modified`, user unknown). Only "log" and "creation" times are
+# trusted; only "log" moves are role-checked, and an entry that is not "log" is noted instead of path-checked.
+SYNTHETIC_SECONDS = 61  # CRM writes from_date = now - 1 minute, to_date = now
+TRUSTED_TIMES = ("log", "creation")
+
+
 @dataclass(frozen=True)
 class Visit:
 	status: str
 	ts: object
 	user: str | None
 	logged: bool
+	source: str = "log"
+	known: bool = True  # the status is a current status record (False: renamed or deleted after the log was written)
+
+	@property
+	def timed(self) -> bool:
+		return self.source in TRUSTED_TIMES
 
 
 def spec(doctype: str) -> dict | None:
@@ -72,7 +86,8 @@ def walks(doctype: str, names) -> dict:
 			docs[d.name] = d
 		for r in _log_rows(row, doctype, chunk):
 			logs.setdefault(r.parent, []).append(r)
-	return {name: _walk(doc, logs.get(name, []), row["status_field"]) for name, doc in docs.items()}
+	current = {s.name for s in statuses(doctype)}
+	return {name: _mark(_walk(doc, logs.get(name, []), row["status_field"]), current) for name, doc in docs.items()}
 
 
 def moves(visits: list) -> list[tuple]:
@@ -134,16 +149,30 @@ def _walk(doc, rows: list, field: str) -> list:
 	visits: list = []
 	for r in rows:
 		if r.s_from and not visits:
-			visits.append(Visit(r.s_from, r.from_date or doc.creation, doc.owner, True))
+			source = "synthetic" if _synthetic(doc, r) else "log"
+			visits.append(Visit(r.s_from, r.from_date or doc.creation, doc.owner, source == "log", source))
 		elif r.s_from and r.s_from != visits[-1].status:
-			visits.append(Visit(r.s_from, r.from_date, None, False))
+			visits.append(Visit(r.s_from, r.from_date, None, False, "unlogged"))
 		if r.s_to:
 			visits.append(Visit(r.s_to, r.to_date, r.user, True))
 	if not visits:
-		return [Visit(current, doc.creation, doc.owner, False)] if current else []
+		return [Visit(current, doc.creation, doc.owner, False, "creation")] if current else []
 	if current and current != visits[-1].status:
-		visits.append(Visit(current, doc.modified, None, False))
+		visits.append(Visit(current, doc.modified, None, False, "unlogged"))
 	return visits
+
+
+def _synthetic(doc, row) -> bool:
+	"""CRM's catch-up first row (`add_status_change_log` on a document that had no log): one minute long, written well
+	after the document was created."""
+	if not (row.from_date and row.to_date and doc.creation):
+		return False
+	short = (row.to_date - row.from_date).total_seconds() <= SYNTHETIC_SECONDS
+	return short and (row.from_date - doc.creation).total_seconds() > 2 * SYNTHETIC_SECONDS
+
+
+def _mark(visits: list, current: set) -> list:
+	return [v if v.status in current else replace(v, known=False) for v in visits]
 
 
 def _chunks(names: list, size: int = 1000):

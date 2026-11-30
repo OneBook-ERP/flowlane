@@ -68,15 +68,15 @@ def snapshot(connections: list, roles: list = ()) -> dict:
 	}
 
 
-class StatusTestCase(IntegrationTestCase):
+class StatusFixture(IntegrationTestCase):
+	"""The throw-away status cycle, users and transitions; no tests of its own (shared with test_status_governance)."""
+
 	def setUp(self):
 		frappe.set_user("Administrator")
 		ensure_test_company()
 		for email in (SELLER, CLERK):
 			if not frappe.db.exists("User", email):
 				frappe.get_doc({"doctype": "User", "email": email, "first_name": email.split("@")[0], "send_welcome_email": 0}).insert(ignore_permissions=True)
-		frappe.defaults.set_user_default("company", TEST_COMPANY, SELLER)
-		frappe.defaults.set_user_default("company", TEST_COMPANY, CLERK)
 		if not frappe.db.exists("Intel Cycle", CYCLE):
 			frappe.get_doc(
 				{
@@ -113,16 +113,28 @@ class StatusTestCase(IntegrationTestCase):
 				{"doctype": "Intel Transition", "fingerprint": "_tstat_status", "from_doctype": DEAL, "to_doctype": DEAL, "kind": "Status Change", "method": "statuslog:test", "active": 1}
 			).insert(ignore_permissions=True)
 
-	def link(self, lead: str, deal: str) -> None:
-		"""As the miner writes it: company = the deal owner's company (R48)."""
-		frappe.get_doc(
-			{"doctype": "Intel Doc Link", "from_doctype": LEAD, "from_name": lead, "to_doctype": DEAL, "to_name": deal, "transition": self.transition, "company": TEST_COMPANY, "fingerprint": frappe.generate_hash()}
-		).insert(ignore_permissions=True)
+	def link(self, lead: str, deal: str, company: str = TEST_COMPANY) -> str:
+		"""As the miner writes it: company = the deal owner's company (R48), creations of both ends."""
+		return frappe.get_doc(
+			{
+				"doctype": "Intel Doc Link",
+				"from_doctype": LEAD,
+				"from_name": lead,
+				"to_doctype": DEAL,
+				"to_name": deal,
+				"transition": self.transition,
+				"company": company,
+				"from_creation": frappe.db.get_value(LEAD, lead, "creation"),
+				"to_creation": frappe.db.get_value(DEAL, deal, "creation"),
+			}
+		).insert(ignore_permissions=True).name
 
 	def deal_case(self, deal: str) -> cases.CaseCtx:
 		graph = cases.Graph(CYCLE)
 		return cases._ctx(graph, {"company": TEST_COMPANY}, (DEAL, deal), graph.component((DEAL, deal)))
 
+
+class StatusTestCase(StatusFixture):
 	# ------------------------------------------------------------ nodes and walks
 
 	def test_status_nodes_from_records(self):
@@ -170,6 +182,7 @@ class StatusTestCase(IntegrationTestCase):
 		deal = make_doc(DEAL, [("Proposal/Quotation", at(4), SELLER)])
 		self.link(lead, deal)
 		graph = cases.Graph(CYCLE)
+		graph.load_walks([(LEAD, lead), (DEAL, deal)])
 		self.assertEqual(graph.link_nodes((LEAD, lead), (DEAL, deal)), (node(LEAD, "Qualified"), node(DEAL, "Proposal/Quotation")))
 		used = self.deal_case(deal).used
 		self.assertIn((node(LEAD, "Qualified"), node(DEAL, "Proposal/Quotation"), "Header Link", lead, deal), used)
@@ -207,31 +220,37 @@ class StatusTestCase(IntegrationTestCase):
 
 	def test_crm_case_company_from_owner(self):
 		deal = make_doc(DEAL, [("Qualification", at(0), SELLER)])
-		frappe.local.intel_owner_company = {}
-		self.assertEqual(cases._doc_info(DEAL, deal)["company"], TEST_COMPANY)
+		cases.reset_run_caches()
+		self.assertEqual(cases._doc_info(DEAL, deal)["company"], TEST_COMPANY)  # SELLER's lane company at creation
 		self.assertNotIn(deal, [r.name for r in cases._doc_rows(DEAL, "Demo Retail Co")])
 		cases.build_cases(CYCLE, company=TEST_COMPANY)
 		case = frappe.db.get_value("Intel Case", {"cycle": CYCLE, "anchor_name": deal}, ["company", "status"], as_dict=True)
 		self.assertEqual((case.company, case.status), (TEST_COMPANY, "Unmeasured"))
-		frappe.db.delete("DefaultValue", {"parent": SELLER, "defkey": "company"})
-		frappe.clear_cache(user=SELLER)
-		frappe.local.intel_owner_company = {}
-		self.assertEqual(cases.owner_company(SELLER), frappe.defaults.get_global_default("company"))
+		cases.reset_run_caches()  # an owner without a company-scoped lane: the site default (Global Defaults)
+		self.assertEqual(cases.owner_company(CLERK, at(0)), frappe.db.get_single_value("Global Defaults", "default_company"))
+		self.assertEqual(cases.owner_company(SELLER, "2025-12-31"), frappe.db.get_single_value("Global Defaults", "default_company"))
 
 	def test_plain_cycles_unchanged(self):
 		from flowlane.intel.design.generate import _perm_roles
+		from flowlane.intel.signoff.snapshot import build_snapshot, content_hash
 
-		for cycle in ("P2P", "O2C", "MFG", "INV"):
+		for cycle in ("P2P", "O2C", "MFG", "INV", "HTP", "EXP"):
 			graph = build_cycle_graph(cycle)
 			self.assertFalse(any("status" in n for n in graph["nodes"]), cycle)
 			self.assertFalse(any(e["kind"] == "Status Change" for e in graph["edges"]), cycle)
 			self.assertEqual(nodes.NodeIndex(cycle).status_doctypes(), set())
 		self.assertNotIn("Status Change", _perm_roles("Purchase Order"))
+		# signed designs rebuild to their signed hash (P2P's demo packs predate the frozen approval_state key)
+		for pack in frappe.get_all("Intel Signed Pack", filters={"status": "Signed", "cycle": ["in", ["O2C", "MFG", "INV", "HTP", "EXP"]]}, fields=["name", "process_map", "content_hash"]):
+			self.assertEqual(content_hash(build_snapshot(pack.process_map)), pack.content_hash, pack.name)
 		graph = cases.Graph("P2P")
+		link = frappe.get_all("Intel Doc Link", filters={"from_doctype": "Material Request", "to_doctype": "Purchase Order"}, fields=["from_name", "to_name"], limit=1)
+		if link:
+			a, b = ("Material Request", link[0].from_name), ("Purchase Order", link[0].to_name)
+			self.assertEqual(graph.link_nodes(a, b), (graph.node(a), graph.node(b)))
+			docs = graph.component(b)
+			self.assertEqual([t for t in graph.used_timed(docs) if t[1:] != (None, None)], [])
 		self.assertEqual(graph.walks, {})
-		po = frappe.get_all("Purchase Order", limit=1, pluck="name")
-		if po:
-			self.assertEqual(graph.link_nodes(("Material Request", "x"), ("Purchase Order", po[0])), ("Material Request", "Purchase Order"))
 
 	def test_documents_status_edge(self):
 		from flowlane.intel.api.govern import status_documents
@@ -240,19 +259,19 @@ class StatusTestCase(IntegrationTestCase):
 		deal = make_doc(DEAL, [("Qualification", at(2), SELLER), ("Won", at(4), SELLER)])
 		other = make_doc(DEAL, [("Qualification", at(2), SELLER), ("Lost", at(3), SELLER)], lost_reason="Pricing")
 		self.link(lead, deal)
-		frappe.local.intel_owner_company = {}
+		cases.build_cases(CYCLE, company=TEST_COMPANY)
 		pack = frappe._dict(cycle=CYCLE, company=TEST_COMPANY)
-		self.assertEqual(status_documents(pack, node(DEAL, "Qualification"), node(DEAL, "Won")), [(deal, deal)])
-		self.assertEqual(status_documents(pack, node(DEAL, "Qualification"), node(DEAL, "Lost")), [(other, other)])
-		self.assertEqual(status_documents(pack, node(LEAD, "Qualified"), node(DEAL, "Qualification")), [(lead, deal)])
-		self.assertEqual(status_documents(frappe._dict(cycle=CYCLE, company="Demo Retail Co"), node(DEAL, "Qualification"), node(DEAL, "Won")), [])
+		self.assertEqual(status_documents(pack, node(DEAL, "Qualification"), node(DEAL, "Won")), ([(deal, deal)], 1))
+		self.assertEqual(status_documents(pack, node(DEAL, "Qualification"), node(DEAL, "Lost")), ([(other, other)], 1))
+		self.assertEqual(status_documents(pack, node(LEAD, "Qualified"), node(DEAL, "Qualification")), ([(lead, deal)], 1))
+		self.assertEqual(status_documents(frappe._dict(cycle=CYCLE, company="Demo Retail Co"), node(DEAL, "Qualification"), node(DEAL, "Won")), ([], 0))
 
 	def test_mined_link_company_from_owner(self):
 		from flowlane.intel.govern import links
 
 		lead = make_doc(LEAD, [("New", at(0), SELLER)])
 		deal = make_doc(DEAL, [("Qualification", at(1), SELLER)], lead=lead)
-		frappe.local.intel_owner_company = {}
+		cases.reset_run_caches()
 		tr = frappe.get_all("Intel Transition", filters={"from_doctype": LEAD, "to_doctype": DEAL, "kind": "Header Link", "active": 1, "link_field": "lead"}, fields=links._FIELDS)
 		pairs = [p for p in links._pairs(tr[0], None) if p["to_name"] == deal]
 		self.assertEqual([(p["from_name"], p["company"]) for p in pairs], [(lead, TEST_COMPANY)])

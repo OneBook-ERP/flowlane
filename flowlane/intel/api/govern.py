@@ -5,7 +5,7 @@ import re
 import frappe
 from frappe.utils import cint, now_datetime
 
-from flowlane.intel import nodes
+from flowlane.intel import nodes, status
 from flowlane.intel.api import scope
 from flowlane.intel.api.design import READ_ROLES
 from flowlane.intel.design.guard import intel_write
@@ -187,40 +187,65 @@ def get_documents(pack: str, from_doctype: str, to_doctype: str) -> dict:
 	}
 
 
-def status_documents(pack, from_node: str, to_node: str) -> list[tuple]:
-	"""(from_name, to_name) behind an edge touching a status step (E3), newest first: a status move is read from the
-	walks, a link is matched on the statuses it joined (Graph.link_nodes); documents of the pack's company only."""
-	from flowlane.intel.govern import cases
+def status_documents(pack, from_node: str, to_node: str) -> tuple[list, int]:
+	"""((from_name, to_name) rows newest first, total) behind an edge touching a status step (E3), for the pack's
+	cycle and company. Documents count for the company their case belongs to (case membership, R48), so a lead and the
+	deal converted from it are found whichever owner's company the mined link carries."""
+	(from_dt, from_sub), (to_dt, to_sub) = nodes.split(from_node), nodes.split(to_node)
+	flows = nodes.NodeIndex(pack.cycle).status_doctypes()  # a plain cross-cycle member (CRM Deal in LEAD) has no statuses here
+	if from_dt in flows and from_dt == to_dt and from_sub and to_sub:
+		return _logged_moves(pack, status.spec(from_dt), from_sub, to_sub)
+	return _status_links(pack, from_node, to_node, flows)
 
-	graph = cases.Graph(pack.cycle)
-	mine = {}
-	for doctype in {nodes.split(from_node)[0], nodes.split(to_node)[0]}:
-		if doctype in nodes.COMPANY_OWNER_FIELDS:
-			mine[doctype] = {r.name for r in cases._doc_rows(doctype, pack.company)}
-	ok = lambda d: d[0] not in mine or d[1] in mine[d[0]]  # noqa: E731
+
+def _logged_moves(pack, row: dict, from_status: str, to_status: str) -> tuple[list, int]:
+	"""A status move is a log row from -> to: one query (moves CRM made without a log row are not listed)."""
+	doctype = row["doctype"]
+	sql = f"""from `tab{row['log_table']}` l join `tabIntel Case` c
+		on c.cycle = %(cycle)s and c.company = %(company)s and c.anchor_doctype = %(dt)s and c.anchor_name = l.parent
+		where l.parenttype = %(dt)s and l.`{row['from_field']}` = %(a)s and l.`{row['to_field']}` = %(b)s"""
+	values = {"cycle": pack.cycle, "company": pack.company, "dt": doctype, "a": from_status, "b": to_status}
+	total = frappe.db.sql(f"select count(*) {sql}", values)[0][0]
+	names = frappe.db.sql_list(f"select l.parent {sql} order by l.`{row['to_date_field']}` desc limit {DOC_LIMIT}", values)
+	return [(n, n) for n in names], total
+
+
+def _status_links(pack, from_node: str, to_node: str, flows: set) -> tuple[list, int]:
+	"""Links of the pair whose source or target anchors a case of this cycle and company, matched on the statuses
+	they joined; status logs are read for those link ends only."""
+	from flowlane.intel.govern.cases import CASE
+
 	from_dt, to_dt = nodes.split(from_node)[0], nodes.split(to_node)[0]
-	if from_dt == to_dt and from_node != to_node and from_dt in graph.walks_doctypes():
-		docs = [d for d in graph.walks if d[0] == from_dt and ok(d)]
-		rows = [(m[4], m[1], m[1]) for m in graph.moves(docs) if (m[2], m[3]) == (from_node, to_node)]
-	else:
-		links = frappe.get_all(
-			"Intel Doc Link", filters={"from_doctype": from_dt, "to_doctype": to_dt}, fields=["from_name", "to_name", "company", "creation"], limit_page_length=0
-		)
-		rows = []
-		for link in links:
-			a, b = (from_dt, link.from_name), (to_dt, link.to_name)
-			if ok(a) and ok(b) and link.company == pack.company and graph.link_nodes(a, b) == (from_node, to_node):
-				rows.append((graph.born(b), a[1], b[1]))
-	rows.sort(key=lambda r: str(r[0] or ""), reverse=True)
-	return [(a, b) for _, a, b in rows]
+	anchors = set(frappe.get_all(CASE, filters={"cycle": pack.cycle, "company": pack.company}, fields=["anchor_doctype", "anchor_name"], as_list=True))
+	links = frappe.get_all(
+		"Intel Doc Link",
+		filters={"from_doctype": from_dt, "to_doctype": to_dt},
+		fields=["from_name", "to_name", "to_creation"],
+		order_by="to_creation desc",
+		limit_page_length=0,
+	)
+	links = [x for x in links if (from_dt, x.from_name) in anchors or (to_dt, x.to_name) in anchors]
+	walks = {dt: status.walks(dt, {x.from_name if dt == from_dt else x.to_name for x in links}) for dt in {from_dt, to_dt} & flows}
+	rows = [(x.from_name, x.to_name) for x in links if _link_ends(x, from_dt, to_dt, walks) == (from_node, to_node)]
+	return rows[:DOC_LIMIT], len(rows)
 
 
-def _documents_response(edge_ends: tuple, from_doctype: str, to_doctype: str, pairs: list) -> dict:
+def _link_ends(link, from_dt: str, to_dt: str, walks: dict) -> tuple[str, str]:
+	target = walks.get(to_dt, {}).get(link.to_name)
+	born = target[0].ts if target and target[0].timed else link.to_creation
+	source = walks.get(from_dt, {}).get(link.from_name)
+	a = nodes.node_id(from_dt, status.at(source, born)) if source else from_dt
+	b = nodes.node_id(to_dt, target[0].status) if target else to_dt
+	return a, b
+
+
+def _documents_response(edge_ends: tuple, from_doctype: str, to_doctype: str, found: tuple) -> dict:
+	pairs, total = found
 	can_open = {d: frappe.has_permission(d, "read") for d in (from_doctype, to_doctype)}
 	return {
 		"from_doctype": edge_ends[0],
 		"to_doctype": edge_ends[1],
-		"total": len(pairs),
+		"total": total,
 		"rows": [
 			{"from_name": a, "to_name": b, "from_url": _desk(from_doctype, a, can_open), "to_url": _desk(to_doctype, b, can_open)}
 			for a, b in pairs[:DOC_LIMIT]

@@ -133,6 +133,9 @@ const fmt = (v) => (v ? new Date(v.replace(' ', 'T')).toLocaleDateString() : '')
         </div>
       </header>
 
+      <div v-for="note in data.status_drift || []" :key="note" class="border-b border-amber-200 bg-amber-50 px-6 py-2 text-sm text-amber-900" role="status" data-testid="status-drift">
+        {{ note }}
+      </div>
       <section class="border-b border-gray-200 bg-white px-6 py-3" aria-label="Signatories">
         <div class="flex flex-wrap gap-3">
           <div v-for="s in data.signatories" :key="s.scope" class="min-w-[11rem] rounded-lg border border-gray-200 px-3 py-2 text-sm">

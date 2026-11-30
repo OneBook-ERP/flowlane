@@ -698,10 +698,6 @@ def _reset_crm(company: str) -> dict:
 		if names:
 			frappe.db.delete("Intel Event", {"ref_doctype": doctype, "ref_name": ["in", names]})
 			frappe.db.delete("ToDo", {"reference_type": doctype, "reference_name": ["in", names]})
-			# deleting the newest documents rewinds their naming series, so a regenerated lead or quotation can take a
-			# removed one's name: its mined links must go with it
-			for side in ("from", "to"):
-				frappe.db.delete("Intel Doc Link", {f"{side}_doctype": doctype, f"{side}_name": ["in", names]})
 		_remove(doctype, names)
 	return {f"CRM {doctype}": len(names) for doctype, names in docs.items()}
 
