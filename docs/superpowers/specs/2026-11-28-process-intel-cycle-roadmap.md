@@ -56,9 +56,9 @@ Status: ✅ built · ◐ partly covered by an existing cycle · — not started.
 
 | # | Cycle | Main flow | Status |
 |---|---|---|---|
-| 30 | **Lead management** | CRM Lead → assignment → status flow → convert to Deal + Contact + Organization | step 3 (§4.7) |
-| 31 | **Deal pipeline** | CRM Deal Qualification → Demo → Proposal → Negotiation → Won / Lost (SLA) | step 3 |
-| 32 | CRM → ERPNext | Deal Won → Customer + Quotation → joins O2C | step 3 |
+| 30 | **Lead management** | CRM Lead → assignment → status flow → convert to Deal + Contact + Organization | ✅ (LEAD, §4.7) |
+| 31 | **Deal pipeline** | CRM Deal Qualification → Demo → Proposal → Negotiation → Won / Lost (SLA) | ✅ (DEAL) |
+| 32 | CRM → ERPNext | Deal Won → Customer + Quotation → joins O2C | ✅ (DEAL → Quotation stub; Customer not mapped) |
 
 ## 3. What each new cycle needs beyond catalogue data
 
@@ -307,6 +307,28 @@ R38 two cycles · R39 status nodes from status records · R40 JSON log spec · R
 R42 unlogged moves path-checked only · R43 links attach at the target's creation · R44 back-moves are edges ·
 R45 terminal by convention · R46 role per logged move, action Status Change · R47 no approval · R48 owner's company ·
 R49 Quotation claimed by `crm_deal` · R50 ladder fallback · R51 time-in-status stats · R52 variants name default statuses.
+
+#### 4.7.8 As built (2026-11-29)
+
+- Built as designed: LEAD 5 variants, DEAL 6; Trading designs LEAD (Standard qualification, Nurture, Disqualify, Convert
+  before qualifying) and DEAL (Standard pipeline, Direct deal, Lost with reason, Deal fast-track); Retail LEAD (Standard
+  qualification, Nurture, Disqualify) and DEAL (Standard pipeline, Direct deal, Lost with reason). Demo mined: LEAD 160
+  cases / 4 exceptions, DEAL 100 / 9; other cycles unchanged.
+- **Link source status ignores unlogged visits** (refines R43): an unlogged visit's time is `modified`, which moves with
+  any later edit, so a conversion from Contacted reads `CRM Lead·Contacted → CRM Deal` even though CRM marks the lead
+  Qualified right after. The silent Contacted → Qualified that follows is designed by Standard qualification, so an early
+  conversion raises one Path exception, on the deal (the link's target).
+- **Mined link company** (R48 extended): a link into a document without a company field takes the target owner's
+  company in the miner (`links._owner_column`); Frappe would otherwise fill the Link field from the session user's default.
+- **Role demo:** Trading's planted stage moves are Mohan's (Manufacturing lane, mapped from the window start): Meena's lane
+  row starts 2026-10-28, so her earlier moves would read as "unmapped user".
+- **Integration field:** the demo creates `Quotation.crm_deal` with CRM's own `create_custom_fields_in_frappe_crm` (system
+  generated: Quotation stays *Standard*), without enabling the integration (no form script, no Item permissions).
+- **Backlog:** a Workflow on a status DocType is not checked (no submit cutoff); the Customer hand-off (`Customer.crm_deal`,
+  `CRM Deal.erpnext_customer`) is not mapped; status walks are loaded for every claimed document per run (fine at demo size,
+  page them for large CRMs); Doc Links of deleted documents are never pruned by the miner (a reused name inherits them; the
+  CRM demo reset deletes its own); plain cross-cycle members (CRM Deal in LEAD) are claimed by name without an existence
+  check, like every unfiltered member.
 
 ## 5. Later steps (outline)
 

@@ -36,7 +36,8 @@ Entry point: `extract/runner.py` → `_extract()`.
 Each edge becomes one **Intel Transition** row keyed by
 `fingerprint = sha1(from | to | kind | method)`, so re-runs report what was added or removed.
 Transition kinds: `Mapper`, `Dashboard`, `Link Field`, `Payment Reference`, `Return`, `Amend`,
-`Header Link`, `Manual` (created directly), `Code` (built by hand in code, see below).
+`Header Link`, `Manual` (created directly), `Code` (built by hand in code, see below), `Status Change` (a status move
+of one document, see *Status-based cycles*).
 
 **Hand-built documents** (`extract/handbuilt.py`, `extract/hooks.py`, `extract/code_edges.py`):
 
@@ -87,9 +88,9 @@ Code does not know what a "cycle" is, so this app seeds it (`catalog/seed/*.json
 - **Created directly**: every standalone member DocType also gets a `Manual` edge from "new".
 
 Cycles seeded today: **P2P** (Procure to Pay), **O2C** (Order to Cash), **MFG** (Plan to Produce), **INV** (Inventory),
-**HTP** (Hire to Pay, payroll) and **EXP** (Expense). HTP and EXP carry `required_app = hrms`: on a site without
-HRMS they are still seeded, their missing DocTypes are left out of the graph, mining and cases, and the explorer
-says "App not installed".
+**HTP** (Hire to Pay, payroll), **EXP** (Expense), **LEAD** (Lead management) and **DEAL** (Deal pipeline). HTP and EXP
+carry `required_app = hrms`, LEAD and DEAL `required_app = crm`: on a site without the app they are still seeded, their
+missing DocTypes are left out of the graph, mining and cases, and the explorer says "App not installed".
 
 HRMS link specs (`link_specs.json`):
 
@@ -109,6 +110,42 @@ Employee → EXP, except an employee payment against a journal). A Journal Entry
 The Journal Entry Account spec only maps the HRMS reference types, so ERPNext's own journal references stay unmapped.
 A member row flagged `system_booked` (HTP's accrual journal, booked by HRMS inside the HR user's slip submission) is not
 role-checked; the case notes the skip. An Expense Claim advance row links advance → claim only when it allocates an amount.
+
+## Status-based cycles (Frappe CRM)
+
+A Frappe CRM lead or deal is one document that moves through statuses, so its steps are its statuses
+(`flowlane/intel/status.py`, roadmap §4.7):
+
+- **Status log spec** (`catalog/seed/status_logs.json`): per DocType, the status field, the status records and their
+  order (`CRM Deal Status.position`, `type`), and the log child table with its from / to / date / user columns
+  (`CRM Status Change Log`: `from`, `to`, `from_date`, `to_date`, `log_owner`). Any status-logged DocType reuses it with
+  one row.
+- **Nodes:** a cycle member flagged `status_flow` is one node per status record, in position order: `CRM Deal·Won`,
+  shown "CRM Deal · Won". Type Open marks a start node, Won / Lost an end node. The explorer draws them as a state
+  machine (one row, Won and Lost stacked at the end, back-moves below).
+- **Transitions:** one `Status Change` transition per status-flow DocType; variants name the moves (status pairs).
+- **Walks:** at case build the log is read per document: the first row's `from`, then each row's `to` at its `to_date`
+  by its `log_owner`. A move CRM makes without a log row (`convert_to_deal` sets the lead Qualified with `db_set`) is an
+  *unlogged* move: path-checked, never role-checked, noted on the case. Moves are never stored as Doc Links or Events.
+- **Links between documents** attach at a moment: Lead → Deal reads the lead's (logged) status when the deal was created
+  and the deal's first status (`CRM Lead·Qualified → CRM Deal·Qualification`); Deal → Quotation reads the deal's status
+  when the quotation was made (`CRM Deal·Won → Quotation`).
+- **Cycles:** LEAD (anchor CRM Lead; CRM Deal is its plain end node) and DEAL (anchor CRM Deal; CRM Lead is a plain start
+  node, Quotation a plain end node into O2C). Each document's walk is measured once, in its home cycle.
+- **Company:** CRM documents have no company. A case (and a mined link into such a document) takes the company of the
+  owner field (`lead_owner` / `deal_owner`, else `owner`): that user's default company, else the site default
+  (`nodes.COMPANY_OWNER_FIELDS`).
+- **Checks:** Path — an undesigned move (a deal jumping Qualification → Won), entry status or hand-off. Role — each logged
+  move is action `Status Change` for the move's user (design role rows: lanes that may write the DocType). Approval —
+  none (CRM documents are never submitted).
+- **Stats:** a move's edge stat is the time spent in the from-status; node stats count status visits per month.
+
+CRM link specs (`link_specs.json`):
+
+| From | To | Kind | Where the link lives |
+|---|---|---|---|
+| CRM Lead | CRM Deal | Header Link | `CRM Deal.lead` (explains CRM's hand-built `create_deal`) |
+| CRM Deal | Quotation | Header Link | `Quotation.crm_deal` (Data field of the ERPNext CRM integration; DEAL claims a quotation only when it is set) |
 
 ## 4. Real documents (governance)
 
@@ -155,6 +192,11 @@ submit / cancel; steps outside ERPNext come from manual entries or an **Intel Im
   on the map but is never mined. Standard-app Code edges are not mined. For path checks a Code link counts as a creation link, like a
   Mapper or Header Link.
 
+**CRM demo:** `demo/chains_crm.py`, `demo/generate_crm.py`: 80 leads and 50 deals per company over Jun–Nov 2026 with
+back-dated status logs; Sana owns Trading's, Rhea (default company Demo Retail Co) Retail's. Planted: Trading deals
+jumping to Won and stage moves by Mohan (Manufacturing lane); Retail leads converted before qualifying and re-opened
+deals. About 60 % of won deals hand over a submitted Quotation (never a Sales Order, so O2C is unchanged).
+
 **Demo:** the `intel_custom_demo` app (own repo, installed on the demo site only) raises a draft Material Request
 from `Sales Order.on_submit` for "Demo Custom Customer" and overrides `make_purchase_receipt`.
 `intel_custom_demo.demo.make_orders()` creates five such orders and records them in the ground truth
@@ -176,6 +218,7 @@ DocType outside the cycle (Material Request in O2C) is listed in the step panel 
 | `catalog/` | Seed data and variant resolution |
 | `graph/` | Cycle graph, site configuration, lifecycle, landscape |
 | `nodes.py` | Node ids (`DocType` or `DocType·sub-type`) and membership rules |
+| `status.py` | Status-based steps (E3): log spec, status records, walks |
 | `design/` | To-Be design generation, regeneration, cloning, write guard |
 | `signoff/` | Canonical snapshot, hashes, diff, signed pack, PDF, SVG sanitiser |
 | `govern/` | Capture, back-fill, link mining, cases, checks, stats, audit report |
