@@ -47,7 +47,7 @@ def get_pack(pack: str) -> dict:
 		"my_scopes": _my_scopes(doc),
 		"can_withdraw": doc.status == "In Review" and bool(set(frappe.get_roles()) & set(pack_module.CONSULTANT_ROLES)),
 		"diff": json.loads(doc.change_summary) if doc.change_summary else None,
-		"status_drift": status_drift(snap),
+		"status_drift": status_drift(snap, doc.effective_from or doc.creation),
 		"versions": frappe.get_list(
 			PACK,
 			filters={"cycle": doc.cycle, "company": doc.company},
@@ -57,18 +57,28 @@ def get_pack(pack: str) -> dict:
 	}
 
 
-def status_drift(snap: dict) -> list[str]:
-	"""Status steps (E3) the pack names that are no longer status records on this site: renamed or deleted since
-	signing. Their moves are noted, not checked, until the design is re-signed."""
+def status_drift(snap: dict, signed_at=None) -> list[str]:
+	"""Status records (E3) changed since signing: statuses the pack names that no longer exist (renamed or deleted: their
+	moves are noted, not checked) and statuses created after `signed_at` that the pack lacks (moves into them are Path
+	exceptions until the design is re-signed). Older undesigned statuses (Junk, Converted) are a design choice, not drift."""
 	out = []
 	for doctype in sorted({s["doctype"] for s in snap.get("steps", []) if s.get("doctype") and s.get("subtype")}):
-		if not status.spec(doctype):
+		row = status.spec(doctype)
+		if not row:
 			continue
+		named = {s["subtype"] for s in snap["steps"] if s.get("doctype") == doctype and s.get("subtype")}
 		current = {r.name for r in status.statuses(doctype)}
-		gone = sorted({s["subtype"] for s in snap["steps"] if s.get("doctype") == doctype and s.get("subtype") and s["subtype"] not in current})
+		gone = sorted(named - current)
+		added = sorted(_created_after(row["status_doctype"], signed_at) - named) if signed_at else []
 		if gone:
 			out.append(f"{doctype} statuses changed since signing: {', '.join(gone)} no longer exist (renamed or deleted); re-sign the design")
+		if added:
+			out.append(f"{doctype} statuses added since signing: {', '.join(added)} are not in this design; re-sign to include them")
 	return out
+
+
+def _created_after(status_doctype: str, at) -> set:
+	return set(frappe.get_all(status_doctype, filters={"creation": [">", at]}, pluck="name"))
 
 
 def _readable_pack(pack: str):

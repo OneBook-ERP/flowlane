@@ -78,8 +78,10 @@ class GovernanceTestCase(StatusFixture):
 
 	def test_session_default_and_later_lane_do_not_move_cases(self):
 		ensure_test_company(TEST_COMPANY_2, "TIC2")
+		self.sign(ladder(), at(-10))  # a measured case: its company is frozen
 		deal = make_doc(DEAL, [("Qualification", at(0), SELLER)])
 		self.govern()
+		self.assertTrue(self.case(deal).pack)
 		self.assertEqual(self.case(deal).company, TEST_COMPANY)
 		frappe.defaults.set_user_default("company", TEST_COMPANY_2, SELLER)  # the Session Defaults dialog
 		frappe.get_doc({"doctype": "Intel User Lane", "user": SELLER, "lane": "Sales", "company": TEST_COMPANY_2, "valid_from": "2026-08-01"}).insert(ignore_permissions=True)
@@ -88,6 +90,40 @@ class GovernanceTestCase(StatusFixture):
 		frappe.db.set_value("Intel User Lane", {"user": SELLER, "valid_from": "2026-01-01"}, "company", TEST_COMPANY_2)  # re-homed lane
 		cases.build_cases(CYCLE)
 		self.assertEqual(self.case(deal).company, TEST_COMPANY)  # frozen on the case
+
+	def test_lanes_entered_after_first_mining_rehome_unmeasured_cases(self):
+		ensure_test_company(TEST_COMPANY_2, "TIC2")
+		frappe.db.delete("Intel User Lane", {"user": SELLER})
+		deal = make_doc(DEAL, [("Qualification", at(0), SELLER)])
+		cases.build_cases(CYCLE)  # exploratory mining: no lanes, no pack
+		default = frappe.db.get_single_value("Global Defaults", "default_company")
+		self.assertEqual(self.case(deal).company, default)
+		# lanes entered "today", after the history they describe: the earliest lane covers older documents
+		frappe.get_doc({"doctype": "Intel User Lane", "user": SELLER, "lane": "Sales", "company": TEST_COMPANY_2, "valid_from": "2026-11-30"}).insert(ignore_permissions=True)
+		cases.build_cases(CYCLE)
+		self.assertEqual(self.case(deal).company, TEST_COMPANY_2)
+
+	def test_owner_lane_resolution_order(self):
+		ensure_test_company(TEST_COMPANY_2, "TIC2")
+		frappe.db.delete("Intel User Lane", {"user": SELLER})
+		for company, since in ((TEST_COMPANY_2, "2026-03-01"), (TEST_COMPANY, "2026-06-01"), (TEST_COMPANY_2, "2026-06-01")):
+			frappe.get_doc({"doctype": "Intel User Lane", "user": SELLER, "lane": "Sales", "company": company, "valid_from": since}).insert(ignore_permissions=True)
+		cases.reset_run_caches()
+		self.assertEqual(cases.owner_company(SELLER, "2026-04-01"), TEST_COMPANY_2)  # the row valid at creation
+		self.assertEqual(cases.owner_company(SELLER, "2026-07-01"), TEST_COMPANY)  # two rows from one day: alphabetical
+		self.assertEqual(cases.owner_company(SELLER, "2026-01-01"), TEST_COMPANY_2)  # before any row: the earliest
+		self.assertEqual(cases.owner_company(CLERK, "2026-07-01"), frappe.db.get_single_value("Global Defaults", "default_company"))
+
+	def test_status_drift_added_and_removed(self):
+		from flowlane.intel.api.pack import status_drift
+
+		snap = {"steps": [{"doctype": DEAL, "subtype": s} for s in ("Qualification", "Won", "Discovery")]}
+		signed = max(frappe.get_all("CRM Deal Status", pluck="creation"))  # signed after the seeded statuses
+		frappe.get_doc({"doctype": "CRM Deal Status", "deal_status": "Intel Test Stage", "position": 99, "type": "Ongoing"}).insert(ignore_permissions=True)
+		notes = status_drift(snap, signed)
+		self.assertTrue(any("Discovery no longer exist" in n for n in notes), notes)
+		self.assertTrue(any("added since signing: Intel Test Stage" in n for n in notes), notes)
+		self.assertFalse(any("Junk" in n or "Lost" in n for n in notes))  # older undesigned statuses are not drift
 
 	def test_owner_company_mismatch_keeps_hand_off(self):
 		from flowlane.intel.api.govern import status_documents

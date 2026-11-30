@@ -425,8 +425,10 @@ def _row_fields(doctype: str) -> list:
 
 
 def _with_company(doctype: str, rows: list) -> list:
-	"""A DocType without a company field (CRM Lead / Deal) gets a company once (R48): the company its existing case was
-	given, else its owner's company at its creation (`owner_company`). A later lane or owner change never moves it."""
+	"""A DocType without a company field (CRM Lead / Deal) takes its owner's company at its creation (`owner_company`),
+	re-resolved on every run until its case is governed by a pack; from then on the company is frozen (R48), so a later
+	lane or owner change never moves a measured case. Lanes entered after the first (exploratory) mining still re-home
+	the unmeasured cases."""
 	if doctype not in COMPANY_OWNER_FIELDS or frappe.get_meta(doctype).has_field("company"):
 		return rows
 	field = COMPANY_OWNER_FIELDS[doctype]
@@ -437,25 +439,34 @@ def _with_company(doctype: str, rows: list) -> list:
 
 
 def _frozen_companies(doctype: str) -> dict:
-	"""{document: company} of the cases keyed by documents of this DocType, read once per run."""
+	"""{document: company} of the measured cases (a pack in force) keyed by documents of this DocType, read once per run."""
 	cache = _run_cache("intel_frozen_company")
 	if doctype not in cache:
-		rows = frappe.get_all(CASE, filters={"anchor_doctype": doctype}, fields=["anchor_name", "company"], limit_page_length=0)
+		filters = {"anchor_doctype": doctype, "pack": ["is", "set"]}
+		rows = frappe.get_all(CASE, filters=filters, fields=["anchor_name", "company"], limit_page_length=0)
 		cache[doctype] = {r.anchor_name: r.company for r in rows if r.company}
 	return cache[doctype]
 
 
 def owner_company(user: str | None, at=None) -> str | None:
-	"""The company of the user's Intel User Lane valid at `at` (the latest company-scoped row on or before that day),
-	else the site default company (Global Defaults). Never the user's session defaults, which the user changes at will."""
+	"""The user's company from their company-scoped Intel User Lanes, never their session defaults (which they change at
+	will): the row valid at `at` (the latest on or before that day), else their earliest row (lanes are usually entered
+	dated "today", after the history they describe), else the site default company (Global Defaults). Several rows valid
+	at once (a manager in two companies): the latest `valid_from` wins, then the company name in alphabetical order."""
 	cache = _run_cache("intel_owner_company")
 	day = str(frappe.utils.getdate(at)) if at else "9999-12-31"
 	key = (user, day)
 	if key not in cache:
-		rows = [r for r in _owner_lanes().get(user, []) if not r.valid_from or str(r.valid_from) <= day]
-		best = max(rows, key=lambda r: str(r.valid_from or "")) if rows else None
+		rows = _owner_lanes().get(user, [])
+		valid = [r for r in rows if not r.valid_from or str(r.valid_from) <= day]
+		by_name = sorted(valid or rows, key=lambda r: r.company)  # ties: the first company alphabetically
+		if valid:
+			best = max(by_name, key=lambda r: str(r.valid_from or ""))
+		else:
+			best = min(by_name, key=lambda r: str(r.valid_from or "")) if rows else None
 		cache[key] = best.company if best else frappe.db.get_single_value("Global Defaults", "default_company")
 	return cache[key]
+
 
 
 def _owner_lanes() -> dict:

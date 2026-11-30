@@ -262,10 +262,14 @@ Customer and `erpnext_customer` on CRM Deal; it is off on intel.localhost.
 #### 4.7.4 Company (R48)
 
 CRM Lead / CRM Deal carry no company. A case of a document without a `company` field takes the company of the
-document's owner field (`lead_owner` / `deal_owner`, else `owner`): the company of that user's **Intel User Lane valid at
-the document's creation** (the latest company-scoped row on or before that day), else the site default company (Global
-Defaults). Never the user's session defaults, which the user changes at will. The company is **frozen on the case** when it
-is first built: a later lane, owner or session change does not move it (review fix I2). `nodes.COMPANY_OWNER_FIELDS` lists
+document's owner field (`lead_owner` / `deal_owner`, else `owner`), from that user's company-scoped **Intel User Lanes**:
+the row valid at the document's creation (the latest on or before that day), else the user's **earliest** row (lanes are
+usually entered dated "today", after the history they describe), else the site default company (Global Defaults). Several
+rows valid at once (a manager in two companies): the latest `valid_from` wins, then the company name alphabetically. Never
+the user's session defaults, which the user changes at will. The company is re-resolved on every run until the case is
+**governed by a pack**; from then on it is **frozen** on the case, so a later lane, owner or session change does not move a
+measured case (review fixes I2, N1). Lanes entered after the first exploratory mining therefore still re-home the
+unmeasured cases. `nodes.COMPANY_OWNER_FIELDS` lists
 the owner field per DocType; the rule is applied to the case anchor (orphans: the keying document), and the miner gives a
 link into such a document its target owner's company.
 
@@ -363,6 +367,15 @@ R53 each step judged by the pack in force when it happened · R54 untrusted hist
   HTP / EXP pack; m2 a signed test pack proves the pack in force follows the owner's company; m3 `_has_fields` accepts
   Frappe's default fields; m4 the owner company always falls back to Global Defaults; m5 stats skip unlogged times.
   Deferred to the backlog: m6, m7, m8, m9 (below).
+- **Round 2 (N1, n3–n7):** N1 the company is frozen only once the case has a pack (unmeasured cases re-resolve each run),
+  and an owner without a lane valid at the creation day falls back to their earliest lane before the site default (§4.7.4);
+  n7 concurrent lanes resolve by latest `valid_from`, then company name (documented); n5 the pack page also lists statuses
+  created after signing that the design lacks (older undesigned statuses such as Junk are a design choice, not drift); n6 the
+  drawer lists each document once per status move. Documented, not changed: n2 an incremental run hides a link whose end's
+  creation was back-dated after mining until the next full run (Frappe never changes `creation`; demo / tooling only); n3 a
+  step judged under a later pack files its exception under that pack, while the case verdict and `Intel Case.pack` stay with
+  the case's pack; n4 a deal imported after signing gets a logged entry (import runs `validate`) and so a `(new) -> <status>`
+  Path exception — expected noise during migrations.
 - **Backlog (re-review):** m6 a converted lead later moved in the UI closes the open log row (`Contacted → Converted`), so the
   silent Qualified disappears from the walk — infer it from `CRM Lead.converted`; m7 drawer and case lists use `get_all`,
   bypassing CRM's org-hierarchy permission query for CRM Lead / Deal names; m8 pack and design diagrams read live status

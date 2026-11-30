@@ -228,7 +228,7 @@ class StatusTestCase(StatusFixture):
 		self.assertEqual((case.company, case.status), (TEST_COMPANY, "Unmeasured"))
 		cases.reset_run_caches()  # an owner without a company-scoped lane: the site default (Global Defaults)
 		self.assertEqual(cases.owner_company(CLERK, at(0)), frappe.db.get_single_value("Global Defaults", "default_company"))
-		self.assertEqual(cases.owner_company(SELLER, "2025-12-31"), frappe.db.get_single_value("Global Defaults", "default_company"))
+		self.assertEqual(cases.owner_company(SELLER, "2025-12-31"), TEST_COMPANY)  # before the lane: the earliest lane
 
 	def test_plain_cycles_unchanged(self):
 		from flowlane.intel.design.generate import _perm_roles

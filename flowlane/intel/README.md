@@ -134,8 +134,8 @@ A Frappe CRM lead or deal is one document that moves through statuses, so its st
   node, Quotation a plain end node into O2C). Each document's walk is measured once, in its home cycle.
 - **Company:** CRM documents have no company. A case (and a mined link into such a document) takes the company of the
   owner field's user (`lead_owner` / `deal_owner`, else `owner`) from their Intel User Lane valid at the document's
-  creation, else the site default (Global Defaults); never session defaults. It is frozen on the case when first built
-  (`nodes.COMPANY_OWNER_FIELDS`). LEAD/DEAL stats and the drawer count a lead → deal hand-off by case membership.
+  creation, else their earliest lane, else the site default (Global Defaults); never session defaults. It is re-resolved
+  each run until the case is governed by a pack, then frozen on the case (`nodes.COMPANY_OWNER_FIELDS`). LEAD/DEAL stats and the drawer count a lead → deal hand-off by case membership.
 - **Time:** each status move and later link is judged by the pack in force when it happened; a deal created before the
   first signature is governed from its first step after it.
 - **Untrusted history:** an entry without a log row (no log, or CRM's one-minute catch-up first row) and a move into or

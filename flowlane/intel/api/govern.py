@@ -205,8 +205,10 @@ def _logged_moves(pack, row: dict, from_status: str, to_status: str) -> tuple[li
 		on c.cycle = %(cycle)s and c.company = %(company)s and c.anchor_doctype = %(dt)s and c.anchor_name = l.parent
 		where l.parenttype = %(dt)s and l.`{row['from_field']}` = %(a)s and l.`{row['to_field']}` = %(b)s"""
 	values = {"cycle": pack.cycle, "company": pack.company, "dt": doctype, "a": from_status, "b": to_status}
-	total = frappe.db.sql(f"select count(*) {sql}", values)[0][0]
-	names = frappe.db.sql_list(f"select l.parent {sql} order by l.`{row['to_date_field']}` desc limit {DOC_LIMIT}", values)
+	total = frappe.db.sql(f"select count(distinct l.parent) {sql}", values)[0][0]
+	names = frappe.db.sql_list(
+		f"select l.parent {sql} group by l.parent order by max(l.`{row['to_date_field']}`) desc limit {DOC_LIMIT}", values
+	)
 	return [(n, n) for n in names], total
 
 
