@@ -1,16 +1,34 @@
 <script setup>
 // Side panel for a clicked document node: lane + roles, customisation markers,
 // and workflow transitions.
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { nodeDoctype } from '@/intel/diagram/nodeLabel.js'
+import { stepCardResource } from '@/intel/data/explorer.js'
+import StepCard from '@/intel/components/StepCard.vue'
 
 const props = defineProps({
   node: { type: Object, required: true },
   edges: { type: Array, default: () => [] },
   outside: { type: Array, default: () => [] }, // custom Code edges to DocTypes outside this cycle
   showCoreCode: { type: Boolean, default: false }, // the Code (inferred) filter: standard-app Code edges too
+  cycle: { type: String, default: null }, // enables the Step card tab
 })
-defineEmits(['close'])
+const emit = defineEmits(['close', 'tab'])
+
+const tab = ref('overview')
+const card = stepCardResource()
+function loadCard() {
+  if (tab.value === 'card' && props.cycle && props.node.id !== '__new__') card.fetch({ cycle: props.cycle, node: props.node.id })
+}
+function setTab(value) {
+  tab.value = value
+  emit('tab', value)
+  loadCard()
+}
+watch(() => props.node.id, () => {
+  if (props.node.id === '__new__' && tab.value === 'card') setTab('overview')
+  else loadCard()
+})
 
 const MARKER_LABELS = {
   custom_fields: 'Custom fields',
@@ -54,6 +72,28 @@ const isReal = computed(() => props.node.id !== '__new__')
       <button class="text-gray-400 hover:text-gray-700" aria-label="Close" @click="$emit('close')">✕</button>
     </div>
 
+    <div v-if="cycle && isReal" class="flex gap-1 rounded-lg bg-gray-100 p-0.5 text-xs font-medium" role="tablist">
+      <button
+        v-for="t in [{ id: 'overview', label: 'Overview' }, { id: 'card', label: 'Step card' }]"
+        :key="t.id"
+        role="tab"
+        :aria-selected="tab === t.id"
+        class="flex-1 rounded-md px-2 py-1"
+        :class="tab === t.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'"
+        @click="setTab(t.id)"
+      >
+        {{ t.label }}
+      </button>
+    </div>
+
+    <template v-if="tab === 'card' && isReal">
+      <div v-if="card.loading && !card.data" class="text-gray-500">Reading the step…</div>
+      <div v-else-if="card.error" class="text-red-700">{{ card.error.messages?.[0] || card.error.message || 'Could not read the step card.' }}</div>
+      <StepCard v-else-if="card.data && card.data.node === node.id" :key="node.id" :card="card.data" />
+      <div v-else class="text-gray-500">Reading the step…</div>
+    </template>
+
+    <template v-else>
     <section>
       <div class="text-xs font-semibold uppercase tracking-wide text-gray-500">Lane</div>
       <div class="mt-1 text-gray-800">{{ node.lane }}</div>
@@ -99,8 +139,10 @@ const isReal = computed(() => props.node.id !== '__new__')
       </ul>
     </section>
 
+    </template>
+
     <router-link
-      v-if="isReal"
+      v-if="isReal && tab === 'overview'"
       :to="{ name: 'IntelDoctype', params: { doctype: nodeDoctype(node.id) } }"
       class="mt-auto rounded-lg border border-gray-300 px-3 py-2 text-center font-medium text-gray-800 hover:bg-gray-50"
     >

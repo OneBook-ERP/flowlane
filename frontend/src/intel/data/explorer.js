@@ -30,3 +30,8 @@ export function rescanResource() {
 export function landscapeResource() {
   return createResource({ url: 'flowlane.intel.api.landscape.get_landscape', auto: true })
 }
+
+// Step card of a node (roadmap §4.8): fetched when the panel's Step card tab opens.
+export function stepCardResource() {
+  return createResource({ url: 'flowlane.intel.api.stepcard.get_step_card' })
+}

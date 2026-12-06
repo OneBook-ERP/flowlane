@@ -11,6 +11,7 @@ import { DEFAULT_FILTERS } from '@/intel/diagram/edgeStyle.js'
 import { changedSteps } from '@/intel/diagram/packDescribe.js'
 import CycleDiagram from '@/intel/diagram/CycleDiagram.vue'
 import PackDiff from '@/intel/components/PackDiff.vue'
+import StepCard from '@/intel/components/StepCard.vue'
 
 const props = defineProps({ pack: { type: String, required: true } })
 const router = useRouter()
@@ -40,6 +41,13 @@ const hasDiff = computed(() => {
 })
 const touched = computed(() => (hasDiff.value ? changedSteps(data.value.diff) : null))
 const stepName = computed(() => Object.fromEntries((snap.value?.steps || []).map((s) => [s.step_id, s.name])))
+// Frozen step cards (snapshot schema 2); packs signed before step cards have none.
+const stepCards = computed(() =>
+  (snap.value?.steps || [])
+    .filter((s) => snap.value?.step_cards?.[s.step_id])
+    .map((s) => ({ step: s, card: snap.value.step_cards[s.step_id] }))
+)
+const cardChanges = computed(() => data.value?.diff?.step_cards || {})
 const integrations = computed(() => (snap.value?.steps || []).filter((s) => s.intel_state === 'Manual' || !s.doctype))
 const scopeGroups = computed(() => {
   const groups = {}
@@ -208,6 +216,24 @@ const fmt = (v) => (v ? new Date(v.replace(' ', 'T')).toLocaleDateString() : '')
               </div>
             </section>
           </div>
+          <section class="rounded-xl border border-gray-200 bg-white p-4" aria-label="Step cards" data-testid="pack-step-cards">
+            <h2 class="font-semibold">Step cards <span class="text-xs font-normal text-gray-500">{{ stepCards.length }}</span></h2>
+            <p v-if="!snap.step_cards" class="mt-2 text-sm text-gray-500">This pack was signed before step cards were frozen into packs.</p>
+            <details v-for="sc in stepCards" :key="sc.step.step_id" class="mt-2 rounded-lg border border-gray-200 px-3 py-2">
+              <summary class="cursor-pointer text-sm">
+                <b>{{ sc.step.name }}</b>
+                <span class="text-xs text-gray-500"> · {{ sc.step.lane }}</span>
+                <span v-if="cardChanges[sc.step.step_id]" class="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">changed since v{{ data.versions?.find((v) => v.name === info.previous_pack)?.version || 'previous' }}</span>
+              </summary>
+              <div class="mt-2 max-w-3xl">
+                <ul v-if="cardChanges[sc.step.step_id]" class="mb-2 text-xs">
+                  <li v-for="a in cardChanges[sc.step.step_id].added" :key="'a' + a" class="text-green-700">+ {{ a }}</li>
+                  <li v-for="r in cardChanges[sc.step.step_id].removed" :key="'r' + r" class="text-red-700">− {{ r }}</li>
+                </ul>
+                <StepCard :card="sc.card" frozen />
+              </div>
+            </details>
+          </section>
         </div>
         <aside v-if="hasDiff && showDiff" class="h-fit rounded-xl border border-gray-200 bg-white p-4">
           <div class="mb-2 flex items-center justify-between">

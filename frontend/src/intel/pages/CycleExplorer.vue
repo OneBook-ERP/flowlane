@@ -19,6 +19,7 @@ const pinned = ref(null)
 const active = computed(() => hovered.value || pinned.value)
 const togglePin = (v) => (pinned.value = pinned.value?.name === v.name ? null : v)
 const selectedId = ref(null)
+const panelTab = ref('overview')
 const notesDismissed = ref(false)
 
 const selectedNode = computed(() => graph.value?.nodes.find((n) => n.id === selectedId.value) || null)
@@ -77,8 +78,11 @@ const CYCLE_TITLES = { P2P: 'Procure to Pay', O2C: 'Order to Cash', MFG: 'Plan t
           :edges="graph.edges"
           :outside="graph.code_outside || []"
           :show-core-code="!!filters.code"
-          class="absolute inset-y-0 right-0 z-20 w-80 shadow-xl"
-          @close="selectedId = null"
+          :cycle="cycle"
+          class="absolute inset-y-0 right-0 z-20 shadow-xl"
+          :class="panelTab === 'card' ? 'w-[32rem] max-w-full' : 'w-80'"
+          @tab="panelTab = $event"
+          @close="selectedId = null; panelTab = 'overview'"
         />
       </main>
       <aside class="w-64 shrink-0 overflow-y-auto border-l border-gray-200 p-4">
