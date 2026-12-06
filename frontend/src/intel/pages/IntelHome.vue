@@ -72,7 +72,7 @@ async function startRescan() {
 </script>
 
 <template>
-  <div class="min-h-screen bg-gray-50 text-gray-900">
+  <div class="h-full overflow-y-auto bg-gray-50 text-gray-900">
     <div class="mx-auto max-w-4xl px-6 py-10">
       <div class="flex items-start justify-between gap-4">
         <h1 class="text-2xl font-semibold">Process Intel</h1>

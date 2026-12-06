@@ -9,7 +9,7 @@ const data = computed(() => resource.data)
 </script>
 
 <template>
-  <div class="min-h-screen bg-gray-50 text-gray-900">
+  <div class="h-full overflow-y-auto bg-gray-50 text-gray-900">
     <div class="mx-auto max-w-4xl px-6 py-8">
       <button class="text-sm text-gray-500 hover:text-gray-800" @click="$router.back()">← Back</button>
       <h1 class="mt-2 text-2xl font-semibold">{{ doctype }}</h1>

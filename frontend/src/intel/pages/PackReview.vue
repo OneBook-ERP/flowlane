@@ -110,7 +110,7 @@ const fmt = (v) => (v ? new Date(v.replace(' ', 'T')).toLocaleDateString() : '')
 </script>
 
 <template>
-  <div class="min-h-screen bg-gray-50 text-gray-900">
+  <div class="h-full overflow-y-auto bg-gray-50 text-gray-900">
     <div v-if="resource.loading && !data" class="p-8 text-sm text-gray-500">Loading…</div>
     <div v-else-if="resource.error" class="p-8 text-sm text-red-700">{{ errorText(resource.error) }}</div>
     <template v-else-if="data">
