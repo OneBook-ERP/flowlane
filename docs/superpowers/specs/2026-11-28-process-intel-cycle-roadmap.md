@@ -496,12 +496,65 @@ Configured / Custom items and mandatory fields (plus Who) show, with "N standard
 - **Sub-type scope:** longest value first, so `Material Transfer for Manufacture` does not count as `Material Transfer`.
 - **R67 — PDF unchanged:** frozen cards are shown on the pack page, not in the PDF (keeps the pack 4–8 pages) — cost if
   wrong: a signatory reading only the PDF does not see field / rule detail.
-- **Demo:** `demo/stepcard_demo.py` on Purchase Order (two Custom Fields, `schedule_date.reqd 0 → 1`, Client Script,
+- **Demo:** `demo/stepcard_demo.py` on Purchase Order (two Custom Fields, a `schedule_date` setter, Client Script,
   Server Script saved *disabled* — an enabled DocType Event script raises `ServerScriptNotEnabled` on every PO save of a
   bench that disables scripts, which broke the governance tests on the first try —, Notification, Assignment Rule, Print Format); governance numbers and verify unchanged.
 - **Backlog:** buttons whose handler lives in another JS file (ERPNext `transaction.js`: Payment, Payment Request) show
   no target; child-DocType Client Scripts and `CRM Form Script` are not read; rules in other apps' base classes are not
   followed; cards are not precomputed for the landscape.
+
+#### 4.8.8 Fix wave after review (2026-12-06)
+
+Amendments to R55–R67 (Plans 11–13 number new rulings from R68, so these are lettered):
+
+- **R56a — Origin of Custom Fields and Property Setters by declaration.** Frappe saves app-installed fields and setters
+  as system generated with no module, so `is_system_generated` alone does not say who made them. Each installed app's
+  code is parsed (`stepcard/declared.py`, `ast` only) for install declarations — literal DocType + fieldname (+
+  property, + value) in `create_custom_field(s)` calls, `{DocType: [field dicts]}` dicts (named lists and `+` followed),
+  `{"dt", "fieldname"}` / `{"doc_type", "property"}` dicts, `make_property_setter` calls (loops over literal tuples and
+  f-strings followed) — and its `fixtures/*.json`. Order: a custom app's module or declaration → **Custom**
+  (`via <app>`); user-made → **Configured**; a standard app's declaration (setter value matching) → **Standard**
+  (`via <app>`); a setter that changes nothing → Standard and not listed; a system-generated setter that a DocType
+  controller makes (settings screens, Print Format "Set as default", List View Settings, Company …) or a standard
+  app's run-time code naming the field → **Configured** `via <Settings>`; anything else → **Configured
+  (unattributed)**. Calls inside a DocType controller are settings sites, never install declarations; the scanner's own
+  package (`flowlane/intel`, demo and tests) and test files are skipped. Index cached in Redis under the installed apps
+  and each app's `.git`/`hooks.py`/`patches.txt` times; cold build ≈ 3 s. On intel.localhost: HRMS's Company fields →
+  Standard via hrms, ERPNext's UAE regional fields → Standard via erpnext, PO `in_words.print_hide` → Configured via
+  Global Defaults, PO default print format "Purchase Order Classic" → Standard via erpnext (install), 10 system fields
+  remain unattributed site-wide (CRM's, `impersonate`). — why: "every site customisation must be listable" and a
+  client app's `after_install` fields must read Custom — cost if wrong: a declaration built from run-time values
+  (not literals) reads unattributed (shown, flagged), never silently Standard.
+- **R59a — Frozen cards are design only, complete and fresh.** No user counts (User Permission items say which link
+  fields are restricted, not by how many users), no assignment users, no Auto Repeat counts; the Client and Server Script
+  lists (name, event, disabled, origin — no code), non-Standard form handlers and the notes are frozen; a card that
+  cannot be built, or whose JavaScript could not be read, stops `submit_for_review` with the reason instead of
+  freezing an error. Cards are built fresh at freeze time (never from the cache, ≈ 1 s per step); the cache stamp now
+  also covers installed apps, Installed Application, Intel Settings, standard apps, the bench Server Script switch and
+  the declaration index, and every file a build read (base controllers, hook and override modules, `doctype_js`) is
+  re-checked by mtime on read. — why: a new employee's user permission must not force a re-sign — cost if wrong: a
+  pack freezes slightly less than the live card shows (who holds permissions), by design.
+- **R59b — First schema-2 pack.** `change_summary.schema_upgrade = true` and a banner on the pack page explain why every
+  lane re-signs; the version follows the lanes without cards (minor bump when the design did not change).
+- **R62a — Every kind of customisation.** Hooks are read per declaring app: `doc_events` (also `"*"`, flagged
+  `all_doctypes`), `override_doctype_class`, `extend_doctype_class` (rules read like the override class),
+  `has_permission`, `permission_query_conditions`, `doctype_list_js`, `doctype_tree_js`, and
+  `override_whitelisted_methods` of the DocType's module or of a method its buttons call — the button and its
+  transitions say "overridden by <app>" (Custom when the app is). Server Scripts of type Permission Query (by reference
+  DocType) and Scheduler Event (when the code names the DocType) are listed. Disabled Notifications, Assignment Rules,
+  Webhooks and Client Scripts are listed and flagged, as Server Scripts (R65). Rules in `doc_events["*"]` handlers are
+  not read into the card (they run for every DocType; the hook is listed).
+- **R63a — Who sees what.** `get_step_card` requires the node's DocType to be a member of the cycle and read permission
+  on it. Intel Consultant / System Manager get the full card; everyone else a redacted one: string literals masked in
+  conditions of site records (Server / Client Script, Notification, Assignment Rule, Webhook, Workflow), assignment
+  users replaced by a count, webhook hosts hidden. Frozen cards are always redacted and carry no condition of a Server
+  or Client Script item at all (the plain-English line stays). App code on disk is not masked.
+- **Demo (M8):** the `schedule_date` setter is now `mandatory_depends_on = eval:doc.custom_capex` (the earlier
+  `reqd 0 → 1` is removed by `setup()`), the Client Script's project filter applies to capex orders only, and `setup()`
+  re-disables the demo Server Script when an earlier run left it enabled.
+- **Not done:** a "changed" bucket in the step-card diff (items still read as removed + added; keys no longer collide);
+  shadowing across the override and ERPNext chains (an override method without `super()` still shows the ERPNext
+  method's rules).
 
 ## 5. Later steps (outline)
 

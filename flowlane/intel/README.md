@@ -189,8 +189,17 @@ A cycle map says which documents follow which; the **step card** says what happe
 
 - **Tags:** *Standard* = shipped by a standard app (Intel Settings › Standard Apps); *Configured* = a record made on this
   site (user-made Custom Field / Property Setter, scripts, Notification, Workflow, …; a field an Accounting Dimension made
-  counts as Configured); *Custom* = code or fixtures of a non-standard app. Each item names its source: `app/file:line`
-  or `<DocType> <record> · modified <date>`.
+  and a setter a settings screen made count as Configured, `via <screen>`); *Custom* = code or fixtures of a
+  non-standard app. Custom Fields and Property Setters are attributed by who declares them (`stepcard/declared.py`
+  parses every app's `create_custom_fields` / `make_property_setter` literals and fixtures); a system-generated one no
+  app declares reads *Configured (unattributed)*. Each item names its source: `app/file:line` or
+  `<DocType> <record> · modified <date>`.
+- **Hooks and scripts:** every hook that touches the DocType, by declaring app (`doc_events` incl. `"*"`, override /
+  extend class, permission hooks, list / tree JS, whitelisted-method overrides — the affected button says "overridden
+  by <app>"); Server Scripts of every type that concern it; disabled scripts, notifications, assignment rules and
+  webhooks are listed and flagged.
+- **Who sees what:** the API needs the DocType in the cycle and read permission on it; only Intel Consultant / System
+  Manager see site-script conditions, assignment users and webhook hosts — others get a redacted card.
 - **Low noise:** by default only Configured / Custom items and mandatory fields show; *Show standard* lists the rest.
   A sub-type or status node (`Stock Entry·Manufacture`) shows its DocType's card; items whose condition names only a
   sibling value are hidden.
@@ -198,9 +207,12 @@ A cycle map says which documents follow which; the **step card** says what happe
   `frontend/node_modules`, else Frappe's). Nothing is imported or run. Without node or acorn the card says "JavaScript
   not read". Server Scripts are listed even when disabled (record or bench); the card flags them.
 - **Storage:** computed on demand and cached in Redis per DocType under a stamp (config records' count and last change,
-  code file times, last extractor run); the extractor does no card work. API: `flowlane.intel.api.stepcard.get_step_card`.
-- **Signed packs:** new snapshots (`schema: 2`) freeze each step's low-noise card (`step_cards`; no dates, no line
-  numbers). Packs signed before keep their snapshot and hash; the pack page lists frozen cards and what changed per step.
+  code file times, installed / standard apps, the Server Script switch, last extractor run; files the build read are
+  re-checked on read); the extractor does no card work. API: `flowlane.intel.api.stepcard.get_step_card`.
+- **Signed packs:** new snapshots (`schema: 2`) freeze each step's low-noise, redacted card, built fresh (`step_cards`;
+  no dates, line numbers, user counts or script code; script lists and notes included). A card that cannot be built
+  stops the submit. Packs signed before keep their snapshot and hash; the pack page lists frozen cards and what changed
+  per step; the first card pack says why every lane re-signs.
 - **Not read (yet):** CRM's `CRM Form Script` and Vue UI, rules reached only through other apps' base classes, buttons
   whose handler lives in another JS file (ERPNext's shared transaction controller).
 - **Demo:** `demo/stepcard_demo.py` (`setup` / `teardown`) adds user-made Purchase Order customisations: Custom Fields
