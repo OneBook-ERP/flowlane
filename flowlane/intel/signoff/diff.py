@@ -26,12 +26,55 @@ def diff_snapshots(old: dict | None, new: dict) -> dict:
 			for k in sorted(old_rows.keys() & new_rows.keys())
 			if old_rows[k] != new_rows[k]
 		]
-	return {
+	out = {
 		"added": added,
 		"removed": removed,
 		"changed": changed,
 		"changed_lanes": _changed_lanes(old, new, added, removed, changed),
 	}
+	if "step_cards" in new and "step_cards" in (old or {}):
+		out["step_cards"] = diff_step_cards(old["step_cards"], new["step_cards"])
+		lane_of = {s["step_id"]: s["lane"] for s in new.get("steps", [])}
+		lanes = set(out["changed_lanes"]) | {lane_of.get(sid) for sid in out["step_cards"]}
+		out["changed_lanes"] = sorted(lane for lane in lanes if lane)
+	return out
+
+
+CARD_SECTIONS = (
+	"fields", "doctype_changes", "rules", "buttons", "dynamic", "created", "notifications", "assignments", "webhooks",
+	"user_permissions", "dimensions", "hooks", "print_formats",
+)
+
+
+def diff_step_cards(old: dict, new: dict) -> dict:
+	"""step_id -> {added, removed}: frozen card items (one-line summaries) that differ; steps without change are left out.
+	A step added to or removed from the design is reported by the steps section, not here."""
+	out = {}
+	for sid in sorted(old.keys() & new.keys()):
+		before, after = _card_items(old[sid]), _card_items(new[sid])
+		added = [after[k] for k in sorted(after.keys() - before.keys())]
+		removed = [before[k] for k in sorted(before.keys() - after.keys())]
+		if added or removed:
+			out[sid] = {"added": added, "removed": removed}
+	return out
+
+
+def _card_items(card: dict) -> dict:
+	items = {}
+	for section in CARD_SECTIONS:
+		for row in card.get(section) or []:
+			items[f"{section}|{canonical(row)}"] = f"{section}: {_summary(row)}"
+	for key in ("workflow", "custom_perms", "naming", "auto_repeat"):
+		if card.get(key):
+			items[f"{key}|{canonical(card[key])}"] = f"{key}: {canonical(card[key])[:120]}"
+	return items
+
+
+def _summary(row: dict) -> str:
+	for key in ("label", "message", "name", "fieldname", "to_doctype", "handler", "property"):
+		if row.get(key):
+			return str(row[key])[:120]
+	return canonical(row)[:120]
 
 
 def _index(section: str, rows: list[dict]) -> dict[str, dict]:

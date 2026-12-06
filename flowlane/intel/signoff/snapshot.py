@@ -9,9 +9,14 @@ from flowlane.intel.graph import site_config
 
 CONNECTION = "Flowlane Step Connection"
 OVERALL_SECTIONS = ("steps", "connections", "rules", "roles", "gaps", "scope", "gates")
+# 2: + `schema` and `step_cards` (frozen step cards, roadmap §4.8.3, R59). Stored snapshots are never rebuilt, so packs
+# signed before keep their content_hash; a snapshot without `step_cards` slices and hashes exactly as schema 1.
+SNAPSHOT_SCHEMA = 2
 
 
-def build_snapshot(map: str) -> dict:
+def build_snapshot(map: str, schema: int = SNAPSHOT_SCHEMA) -> dict:
+	"""`schema=1` builds the pre-step-card shape (no `schema`, no `step_cards`): what packs signed before Plan 10 froze,
+	so an unedited design still rebuilds to their hash; also enough for callers that only need the lanes."""
 	m = frappe.db.get_value(
 		"Flowlane Process Map", map, ["intel_cycle", "intel_company", "intel_variants"], as_dict=True
 	)
@@ -33,7 +38,28 @@ def build_snapshot(map: str) -> dict:
 		"scope": _scope(map),
 		"gates": _gates(m.intel_cycle),
 	}
+	if schema >= 2:
+		snap["schema"] = schema
+		snap["step_cards"] = _step_cards(m.intel_cycle, step_rows)
 	return _sorted(snap)
+
+
+def _step_cards(cycle: str, step_rows: list) -> dict:
+	"""step_id -> frozen step card of every step backed by a DocType of this site (manual steps have none)."""
+	from flowlane.intel.nodes import node_id, split
+	from flowlane.intel.stepcard.card import frozen_card, node_card
+
+	out = {}
+	for s in step_rows:
+		if not s.erpnext_doctype or not frappe.db.exists("DocType", s.erpnext_doctype):
+			continue
+		node = s.step_id if split(s.step_id or "")[0] == s.erpnext_doctype else node_id(s.erpnext_doctype, s.intel_subtype)
+		try:
+			out[s.step_id] = frozen_card(node_card(cycle, node))
+		except Exception:
+			frappe.log_error(title=f"Intel step card failed: {node}")
+			out[s.step_id] = {"doctype": s.erpnext_doctype, "error": "step card could not be read"}
+	return out
 
 
 def _gates(cycle: str) -> list[dict]:
@@ -173,6 +199,10 @@ def lane_slices(snap: dict) -> dict[str, dict]:
 		}
 		for lane in sorted(lanes - {OVERALL}, key=str)
 	}
+	if "step_cards" in snap:  # schema 2 only: schema-1 slices stay byte-identical
+		for lane, piece in out.items():
+			ids = {st["step_id"] for st in piece["steps"]}
+			piece["step_cards"] = {sid: card for sid, card in snap["step_cards"].items() if sid in ids}
 	out[OVERALL] = {
 		"rules": [r for r in rules if r["step_id"] is None],
 		"gaps": [g for g in snap["gaps"] if g["step_id"] is None],

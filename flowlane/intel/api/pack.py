@@ -105,7 +105,7 @@ def _my_scopes(doc) -> list[str]:
 def prepare_submit(map: str) -> dict:
 	"""What the submit dialog needs: scopes to sign, defaults from the previous version, eligible approvers."""
 	frappe.only_for(pack_module.CONSULTANT_ROLES)
-	snap = build_snapshot(map)
+	snap = build_snapshot(map, schema=1)  # lanes only: step cards do not add or remove a scope
 	scopes = list(lane_hashes(snap))
 	previous = frappe.db.get_value(PACK, {"process_map": map, "status": ["in", ["Signed", "In Review", "Superseded"]]}, "name", order_by="creation desc")
 	defaults = {}

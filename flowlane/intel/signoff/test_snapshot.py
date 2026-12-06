@@ -91,7 +91,7 @@ class TestSnapshotWithoutSubtypes(IntelDesignTestCase):
 		matched = 0
 		for pack in packs:
 			stored = json.loads(pack.snapshot)
-			rebuilt = build_snapshot(pack.process_map)
+			rebuilt = build_snapshot(pack.process_map, schema=stored.get("schema", 1))  # packs signed before step cards are schema 1
 			self.assertEqual({k for s in rebuilt["steps"] for k in s}, legacy_keys, pack.name)
 			if rebuilt["steps"] == stored["steps"] and rebuilt["connections"] == stored["connections"]:
 				matched += content_hash(rebuilt) == pack.content_hash
@@ -102,4 +102,4 @@ class TestSnapshotWithoutSubtypes(IntelDesignTestCase):
 		pack = frappe.db.get_value("Intel Signed Pack", "373huqs6nu", ["process_map", "content_hash"], as_dict=True)
 		if frappe.local.site != "intel.localhost" or not pack:
 			self.skipTest("needs the intel.localhost demo packs")
-		self.assertEqual(content_hash(build_snapshot(pack.process_map)), pack.content_hash)
+		self.assertEqual(content_hash(build_snapshot(pack.process_map, schema=1)), pack.content_hash)  # signed before step cards
