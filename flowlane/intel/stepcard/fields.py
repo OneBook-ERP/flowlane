@@ -39,6 +39,7 @@ def standard_json(doctype: str) -> dict | None:
 	path = json_path(doctype)
 	if not path:
 		return None
+	origin.note_file(path)
 	mtime = os.path.getmtime(path)
 	cached = _JSON_CACHE.get(path)
 	if cached and cached[0] == mtime:
@@ -116,7 +117,7 @@ def _field_item(doctype: str, df, std: dict | None, custom, setters: list) -> di
 	# a required field the user cannot see or edit is filled by the system, not at this step
 	base["mandatory"] = bool((df.reqd or df.mandatory_depends_on) and not (df.read_only or df.hidden))
 	if custom:
-		base["origin"] = origin.record_tag(custom.module, bool(custom.is_system_generated))
+		base.update(origin.field_origin(doctype, df.fieldname, custom.module, bool(custom.is_system_generated)))
 		base["source"] = origin.record_source("Custom Field", custom.name, custom.modified)
 		base["insert_after"] = custom.insert_after
 		disk = dict(custom)
@@ -128,16 +129,21 @@ def _field_item(doctype: str, df, std: dict | None, custom, setters: list) -> di
 		base["origin"] = STANDARD
 		base["source"] = {"note": "site meta"}
 		disk = {}
-	base["changes"] = [_change(ps, disk.get(ps.property)) for ps in setters]
+	base["changes"] = [c for c in (_change(doctype, ps, disk.get(ps.property)) for ps in setters) if c]
 	return compact(base)
 
 
-def _change(ps, before) -> dict:
+def _change(doctype: str, ps, before) -> dict | None:
+	"""`property: on disk -> on site`, or None for a setter that changes nothing (R56a)."""
+	before_text, after_text = _text(before, ps.property_type), _text(ps.value, ps.property_type)
+	if before_text == after_text:
+		return None
+	tag = origin.setter_origin(doctype, ps.field_name, ps.property, after_text, ps.module, bool(ps.is_system_generated), before_text)
 	return {
 		"property": ps.property,
-		"from": _text(before, ps.property_type),
-		"to": _text(ps.value),
-		"origin": origin.record_tag(ps.module, bool(ps.is_system_generated)),
+		"from": before_text,
+		"to": after_text,
+		**tag,
 		"source": origin.record_source("Property Setter", ps.name, ps.modified),
 	}
 
@@ -157,10 +163,15 @@ def doctype_changes(doctype: str) -> list[dict]:
 	rows = frappe.get_all(
 		"Property Setter",
 		filters={"doc_type": doctype, "doctype_or_field": "DocType"},
-		fields=["name", "property", "property_type", "value", "module", "is_system_generated", "modified"],
+		fields=["name", "field_name", "property", "property_type", "value", "module", "is_system_generated", "modified"],
 		order_by="property asc",
 	)
-	return [{"key": f"doctype:{doctype}.{r.property}", **_change(r, disk.get(r.property))} for r in rows]
+	out = []
+	for r in rows:
+		change = _change(doctype, r, disk.get(r.property))
+		if change:
+			out.append({"key": f"doctype:{doctype}.{r.property}", **change})
+	return out
 
 
 def _custom_fields(doctype: str) -> dict:

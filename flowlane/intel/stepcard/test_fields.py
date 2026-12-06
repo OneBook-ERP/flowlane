@@ -56,13 +56,8 @@ class TestStepCardFields(IntegrationTestCase):
 		self.assertEqual((change["property"], change["from"], change["to"]), ("reqd", "0", "1"))
 		self.assertEqual(change["origin"], "Configured")
 		self.assertEqual(change["source"]["name"], ps.name)
-		# a setter ERPNext installs itself (system generated) is Standard
-		installed = frappe.db.get_value(
-			"Property Setter", {"doc_type": PO, "doctype_or_field": "DocField", "is_system_generated": 1}, ["field_name", "name"], as_dict=True
-		)
-		if installed:
-			changes = by_field[installed.field_name]["changes"]
-			self.assertEqual({c["origin"] for c in changes if c["source"]["name"] == installed.name}, {"Standard"})
+		# a setter that changes nothing is not a change (M5)
+		self.assertFalse([c for f in by_field.values() for c in f.get("changes", []) if c["from"] == c["to"]])
 
 	def test_custom_field_user_made_is_configured(self):
 		field = frappe.get_doc(
@@ -92,7 +87,7 @@ class TestStepCardFields(IntegrationTestCase):
 		frappe.db.commit()
 		frappe.clear_cache(doctype=PO)
 
-	def test_system_generated_field_is_standard(self):
+	def test_record_tag_for_other_records(self):
 		self.assertEqual(origin.record_tag(None, True), "Standard")
 		self.assertEqual(origin.record_tag(None, False), "Configured")
 		with mock.patch.object(origin, "module_app", return_value="intel_custom_demo"):
