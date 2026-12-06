@@ -385,6 +385,101 @@ R53 each step judged by the pack in force when it happened · R54 untrusted hist
   recomputed over every case document per run (incremental runs load all walks for stats); unlogged moves are not listed
   in the drawer.
 
+### 4.8 Step cards (consultant view) — design (Plan 10, 2026-12-06)
+
+Product direction (user, 2026-12-06): consultant view first — discovery X-ray, fit-gap with fix type, signed pack, build
+completeness, UAT. Post-go-live customer governance is **on hold**: not extended, not broken (P2P … DEAL cases and
+exceptions stay identical). A cycle map says *which documents follow which*; a consultant also needs what happens
+**inside** each step: the fields a user fills, the rules that block, the buttons that lead on, who is told, what prints,
+and which of it this client changed. That is the **step card**, one per DocType (sub-type and status nodes reuse their
+DocType's card, §4.8.4).
+
+#### 4.8.1 What a card holds
+
+Every item is tagged **Standard / Configured / Custom** (R56) with its source: `app/path/file:line` for code and JSON,
+`<DocType> <record name> · modified <date>` for a database record.
+
+| Section | Items | Read from |
+|---|---|---|
+| Who | lane and roles (`site_config.lane_for`), permission rows per role (create / submit / cancel / amend, permlevel), Custom DocPerm flag, active Workflow (states, transitions, conditions — `site_config.workflows_for`) | DocPerm / Custom DocPerm, Workflow |
+| Fields to fill | every data field of the site meta with `reqd`, `mandatory_depends_on`, `depends_on`, `default`, `fetch_from`, `read_only`, `hidden`, `permlevel`, `in_list_view`; child-table fields grouped under their table; naming (`autoname`, naming-series options, Document Naming Rules); link fields restricted by User Permissions; Accounting Dimensions on the DocType; dynamic rules from JS (`toggle_reqd`, `set_df_property`, `toggle_display`, `toggle_enable`, `set_query`) | DocType JSON on disk vs `frappe.get_meta`, Custom Field, Property Setter, User Permission, Accounting Dimension, Document Naming Rule, JS |
+| Rules that block | `frappe.throw(...)`, `frappe.msgprint(..., raise_exception=…)`, `raise <X>Error(...)`: enclosing method, nearest `if` (negated in an `else`), message literal (`_("…")` unwrapped); Server Script throws (event); JS `frappe.throw` in form / client scripts | AST over controller + same-app bases, `override_doctype_class`, `doc_events` handlers, Server Script code; acorn over JS |
+| Buttons to next step | `add_custom_button(label, handler, group)` with the method it reaches (`open_mapped_doc` / `map_current_doc` / `frappe.call` / `xcall` method literal, or `new_doc` / `set_route` DocType), linked to the Intel Transition whose `method` matches; documents a Server Script creates (Plan 7 hand-built scanner) | form JS, `doctype_js` hooks, Client Script |
+| Notifications & assignments | Notification (event, condition, channel, recipients by role / document field / cc), Assignment Rule (rule, condition, users), Auto Repeat (allowed + active schedules), Webhook (event, condition, URL host only) | DB |
+| Print | Print Formats (name, standard / custom, type, disabled), the default one (meta, Property Setter) | Print Format, Property Setter |
+| Customisations | every non-Standard item above in one list, plus `doc_events` hooks and `override_doctype_class` of custom apps | all |
+
+Field diff: the standard JSON is the owning app's `<module>/doctype/<x>/<x>.json`; each site field is Standard (in that
+file, or added by a standard app — system-generated Custom Field), Configured (user-made Custom Field) or Custom (Custom
+Field of a custom app's module). Each Property Setter is a change `property: <value on disk> → <value>` on its field (or
+on the DocType), tagged the same way by `is_system_generated` / module.
+
+#### 4.8.2 Engine
+
+- **Package `flowlane/intel/stepcard/`**: `origin.py` (tags, sources), `fields.py` (disk JSON vs meta), `pyrules.py`
+  (pure AST rules + class chain), `jsscan.py` + `js_scan.cjs` (JS bridge), `config.py` (DB readers), `card.py` (assembly,
+  cache, frozen card). Code is parsed, never imported or run — Python with `ast`, JavaScript with acorn.
+- **Storage (R55):** computed on demand per DocType and cached in Redis under a stamp (last Extractor Run + per config
+  DocType `count` / `max(modified)` for this DocType + the DocType's own `modified`). Extraction does no card work.
+- **Class chain (R57):** the controller class (or the `override_doctype_class` class) and its bases resolved through the
+  module's own imports, while they stay in the same app (ERPNext's PO → BuyingController → SubcontractingController →
+  StockController → AccountsController → TransactionBase → StatusUpdater; Frappe's `Document` is another app). A base
+  method that the subclass redefines without calling `super().<name>()` is dropped.
+- **JavaScript (R58):** `node` runs `stepcard/js_scan.cjs` with acorn (flowlane's `frontend/node_modules`, else Frappe's)
+  once per card over every JS source (form JS, `doctype_js`, Client Scripts); the scanned code is only parsed. A source
+  that does not parse is listed with its error; no node / no acorn → JS sections empty plus a card note.
+- **Buttons → transitions:** a handler is followed into same-file functions it calls (`me.x()`, `this.x()`,
+  `frm.trigger("x")`, `frm.events.x(frm)`, one level), then the first method literal wins.
+
+#### 4.8.3 Signed pack (R59)
+
+New snapshots carry `"schema": 2` and `step_cards: {step_id: frozen card}`. A frozen card keeps only the low-noise view —
+non-Standard items, mandatory fields, Standard property changes excluded — and no timestamps, record dates or code line
+numbers (files stay), so a re-save or a code move does not change the hash. Stored snapshots are never rebuilt:
+existing packs keep their content_hash (checked over every pack on the site). Lane slices add `step_cards` of the
+lane's steps only when the snapshot has them, so schema-1 slices hash as before; the first pack after this change
+re-signs every lane once. `diff_snapshots` reports step-card items added / removed / changed per step.
+
+#### 4.8.4 Sub-type and status nodes (R60)
+
+A node `DocType·value` shows its DocType's card with `focus = {field, value}`. An item whose condition text (depends_on,
+`if` condition, Notification condition, JS) names another sibling value of the same discriminator but not this one is
+tagged `scope: other` and hidden by default.
+
+#### 4.8.5 UI
+
+The explorer node panel gets two tabs, *Overview* (as today) and *Step card*. The card shows the seven sections, each
+item with a Standard / Configured / Custom chip and its source; the toggle **Show standard** is off by default: only
+Configured / Custom items and mandatory fields (plus Who) show, with "N standard hidden" per section. The panel widens to
+32 rem on the card tab and scrolls inside itself. The pack page lists the frozen cards of a schema-2 pack under the map.
+
+#### 4.8.6 Rulings (step cards)
+
+- R55 on-demand + cache, no Intel Step Card DocType — cards are needed per click and at pack freeze (≈10 steps), the
+  extractor stays as fast as today — cost if wrong: a landscape-wide card query is slow; add a DocType filled by the
+  extractor later.
+- R56 Standard = shipped by a standard app (Intel Settings › Standard Apps: disk JSON / code, system-generated records
+  without a custom module); Configured = records made on this site (user-made Custom Field / Property Setter, Client and
+  Server Scripts, Notification, Workflow, Assignment Rule, Webhook, non-standard Print Format, Custom DocPerm, Naming Rule,
+  User Permission, Accounting Dimension); Custom = code or fixtures of a non-standard app — this is the fix type
+  (config vs code) the fit-gap needs — cost if wrong: a Server Script (stored Python) reads as configuration, not code.
+- R57 class chain within the owning app; a redefined method without `super()` drops the base's rules — cost if wrong:
+  rules reached only through mixins or other apps' bases are missed.
+- R58 acorn via node, not a Python JS parser (none installed in the bench env; acorn already ships with the frontend) —
+  cost if wrong: a production site without node_modules shows no JS items (card note says so).
+- R59 schema-2 snapshot with frozen low-noise cards; stored snapshots untouched — cost if wrong: one forced full re-sign
+  on the first pack after upgrade.
+- R60 sub-type / status relevance by text match on sibling values — cost if wrong: a rule that applies by a value it
+  does not spell (helper function) shows on every sibling.
+- R61 plain English only for `not self.<field>` and `self.<field> <op> <literal>`; otherwise message + condition — cost if
+  wrong: technical text where a phrase would help.
+- R62 API Server Scripts attach to a step when their code names the DocType as a string literal — cost if wrong: a
+  script reaching the DocType through a variable is not listed.
+- R63 Webhook URL shown as host only (query strings carry secrets).
+- R64 Frappe CRM `CRM Form Script` and its Vue UI are not read (CRM steps show Python, DB config and standard Desk JS
+  only) — backlog.
+- R65 Server Scripts are listed even when the bench has them disabled; the card notes they do not run.
+
 ## 5. Later steps (outline)
 
 - **Step 2 — HRMS:** install `hrms` on intel.localhost; cycles Hire-to-Pay and Expense;
