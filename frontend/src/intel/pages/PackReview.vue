@@ -219,6 +219,9 @@ const fmt = (v) => (v ? new Date(v.replace(' ', 'T')).toLocaleDateString() : '')
           <section class="rounded-xl border border-gray-200 bg-white p-4" aria-label="Step cards" data-testid="pack-step-cards">
             <h2 class="font-semibold">Step cards <span class="text-xs font-normal text-gray-500">{{ stepCards.length }}</span></h2>
             <p v-if="!snap.step_cards" class="mt-2 text-sm text-gray-500">This pack was signed before step cards were frozen into packs.</p>
+            <p v-if="data.diff?.schema_upgrade" class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="schema-upgrade">
+              First pack with step cards: every lane is asked to sign again because its steps' cards are now part of what is signed, even where the design did not change.
+            </p>
             <details v-for="sc in stepCards" :key="sc.step.step_id" class="mt-2 rounded-lg border border-gray-200 px-3 py-2">
               <summary class="cursor-pointer text-sm">
                 <b>{{ sc.step.name }}</b>
@@ -227,8 +230,8 @@ const fmt = (v) => (v ? new Date(v.replace(' ', 'T')).toLocaleDateString() : '')
               </summary>
               <div class="mt-2 max-w-3xl">
                 <ul v-if="cardChanges[sc.step.step_id]" class="mb-2 text-xs">
-                  <li v-for="a in cardChanges[sc.step.step_id].added" :key="'a' + a" class="text-green-700">+ {{ a }}</li>
-                  <li v-for="r in cardChanges[sc.step.step_id].removed" :key="'r' + r" class="text-red-700">− {{ r }}</li>
+                  <li v-for="(a, i) in cardChanges[sc.step.step_id].added" :key="'a' + i" class="text-green-700">+ {{ a }}</li>
+                  <li v-for="(r, i) in cardChanges[sc.step.step_id].removed" :key="'r' + i" class="text-red-700">− {{ r }}</li>
                 </ul>
                 <StepCard :card="sc.card" frozen />
               </div>

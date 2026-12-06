@@ -16,8 +16,15 @@ const props = defineProps({
 const emit = defineEmits(['close', 'tab'])
 
 const tab = ref('overview')
-const card = stepCardResource()
+// The card shown is the one for the node in the panel now: a slower answer for a node clicked earlier is dropped (M12).
+const shownCard = ref(null)
+const card = stepCardResource({
+  onSuccess(data) {
+    if (data?.node === props.node.id) shownCard.value = data
+  },
+})
 function loadCard() {
+  if (shownCard.value?.node !== props.node.id) shownCard.value = null
   if (tab.value === 'card' && props.cycle && props.node.id !== '__new__') card.fetch({ cycle: props.cycle, node: props.node.id })
 }
 function setTab(value) {
@@ -87,9 +94,9 @@ const isReal = computed(() => props.node.id !== '__new__')
     </div>
 
     <template v-if="tab === 'card' && isReal">
-      <div v-if="card.loading && !card.data" class="text-gray-500">Reading the step…</div>
-      <div v-else-if="card.error" class="text-red-700">{{ card.error.messages?.[0] || card.error.message || 'Could not read the step card.' }}</div>
-      <StepCard v-else-if="card.data && card.data.node === node.id" :key="node.id" :card="card.data" />
+      <div v-if="card.loading && !shownCard" class="text-gray-500">Reading the step…</div>
+      <div v-else-if="card.error && !shownCard" class="text-red-700">{{ card.error.messages?.[0] || card.error.message || 'Could not read the step card.' }}</div>
+      <StepCard v-else-if="shownCard" :key="node.id" :card="shownCard" />
       <div v-else class="text-gray-500">Reading the step…</div>
     </template>
 

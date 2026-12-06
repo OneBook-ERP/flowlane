@@ -7,6 +7,12 @@ export const CHIP = {
   Custom: 'bg-violet-100 text-violet-800',
 }
 
+// "Configured (unattributed)": system generated, yet no installed app's code or fixtures declare it (R56a).
+export function originLabel(item) {
+  if (!item?.origin) return 'Standard'
+  return item.unattributed ? `${item.origin} (unattributed)` : item.origin
+}
+
 const changed = (item) => (item.changes || []).some((c) => c.origin !== 'Standard')
 
 // Default view: Configured / Custom items, mandatory fields and items with a non-standard change.
@@ -32,7 +38,8 @@ export function sourceText(source) {
 function group(title, items, opts) {
   const all = (items || []).filter(Boolean)
   const visible = all.filter((i) => isVisible(i, opts))
-  return { title, items: visible, hidden: all.length - visible.length, total: all.length }
+  const other = opts?.showStandard ? 0 : all.filter((i) => i.scope === 'other').length
+  return { title, items: visible, hidden: all.length - visible.length - other, hiddenOther: other, total: all.length }
 }
 
 function fieldGroups(card, opts) {
@@ -55,12 +62,14 @@ function fieldGroups(card, opts) {
 export function customisationsOf(card) {
   if (card.customisations) return card.customisations
   const out = []
-  const add = (kind, item, label) => item && item.origin && item.origin !== 'Standard' && out.push({ key: `${kind}|${label}`, kind, label, origin: item.origin, source: item.source })
+  const add = (kind, item, label) =>
+    item && item.origin && item.origin !== 'Standard' &&
+    out.push({ key: `${kind}|${label}|${out.length}`, kind, label: label + (item.disabled ? ' — disabled' : ''), origin: item.origin, via: typeof item.via === 'string' ? item.via : undefined, unattributed: item.unattributed, source: item.source })
   for (const f of card.fields || []) {
     add('Custom Field', f, f.table ? `${f.table}.${f.fieldname}` : f.fieldname)
     for (const c of f.changes || []) add('Property Setter', c, `${f.fieldname}: ${c.property} ${c.from || '∅'} → ${c.to || '∅'}`)
   }
-  for (const r of card.rules || []) add(`Rule (${r.kind})`, r, r.message)
+  for (const r of card.rules || []) add(`Rule (${r.kind})`, r, r.message || r.plain || r.condition)
   for (const b of card.buttons || []) add('Button', b, b.label)
   for (const d of card.dynamic || []) add('Field rule (JS)', d, `${d.action} ${(d.fields || []).join(', ')}`)
   for (const [kind, key, attr] of [
@@ -74,6 +83,8 @@ export function customisationsOf(card) {
     ['Created by code', 'created', 'to_doctype'],
   ])
     for (const i of card[key] || []) add(kind, i, i[attr])
+  for (const s of card.scripts?.client || []) add('Client Script', s, s.name)
+  for (const s of card.scripts?.server || []) add('Server Script', s, `${s.name} (${s.event})`)
   if (card.workflow) out.push({ key: 'workflow', kind: 'Workflow', label: card.workflow, origin: 'Configured' })
   return out
 }
@@ -114,6 +125,7 @@ export function buildSections(card, opts = {}) {
   for (const s of sections) {
     s.groups = s.groups.filter((g) => g.total)
     s.hidden = s.groups.reduce((n, g) => n + g.hidden, 0)
+    s.hiddenOther = s.groups.reduce((n, g) => n + g.hiddenOther, 0)
     s.count = s.groups.reduce((n, g) => n + g.items.length, 0)
   }
   return sections
@@ -138,7 +150,9 @@ export function fieldFlags(f) {
 // "Purchase Receipt (Mapper)" for a button's linked transitions.
 export function buttonTargets(b) {
   const links = b.transitions || []
-  if (links.length)
-    return links.map((t) => (t.direction === 'in' ? `← from ${t.from}` : `→ ${t.to}`) + (t.kind ? ` (${t.kind})` : ''))
-  return (b.targets || []).map((t) => t.method || t.doctype).filter(Boolean)
+  const out = links.length
+    ? links.map((t) => (t.direction === 'in' ? `← from ${t.from}` : `→ ${t.to}`) + (t.kind ? ` (${t.kind})` : ''))
+    : (b.targets || []).map((t) => t.method || t.doctype).filter(Boolean)
+  if (b.overridden_by) out.push(`overridden by ${b.overridden_by.app}`)
+  return out
 }

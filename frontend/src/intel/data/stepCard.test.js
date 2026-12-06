@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildSections, buttonTargets, customisationsOf, isVisible, sourceText } from './stepCard.js'
+import { buildSections, buttonTargets, customisationsOf, isVisible, originLabel, sourceText } from './stepCard.js'
 
 const CARD = {
   doctype: 'Purchase Order',
@@ -46,7 +46,8 @@ describe('step card view model', () => {
   it('counts hidden standard items per section', () => {
     const sections = buildSections(CARD)
     const by = Object.fromEntries(sections.map((s) => [s.id, s]))
-    expect(by.fields.hidden).toBe(2)
+    expect(by.fields.hidden).toBe(1) // base_net_total; project is counted apart, as another sub-type's (M10)
+    expect(by.fields.hiddenOther).toBe(1)
     expect(by.fields.groups.map((g) => g.title)).toEqual(['Header', 'Purchase Order Item (items)'])
     expect(by.rules.hidden).toBe(1)
     expect(by.rules.groups.find((g) => g.title === 'Server Scripts').items[0].message).toBe('Capex needs a budget code')
@@ -54,6 +55,7 @@ describe('step card view model', () => {
     expect(by.buttons.groups[0].items.map((b) => b.label)).toEqual(['GRN'])
     const all = Object.fromEntries(buildSections(CARD, { showStandard: true }).map((s) => [s.id, s]))
     expect(all.fields.hidden).toBe(0)
+    expect(all.fields.hiddenOther).toBe(0)
     expect(all.buttons.count).toBe(2)
   })
 
@@ -62,6 +64,16 @@ describe('step card view model', () => {
     expect(list.map((c) => c.kind)).toEqual(['Custom Field', 'Property Setter', 'Rule (Server Script)', 'Button', 'Notification', 'Workflow'])
     expect(list[1].label).toBe('schedule_date: reqd 0 → 1')
     expect(customisationsOf({ customisations: [{ key: 'x' }] })).toEqual([{ key: 'x' }])
+    const scripts = customisationsOf({ scripts: { client: [{ name: 'PO - Capex', origin: 'Configured' }], server: [{ name: 'Check', event: 'Before Submit', disabled: 1, origin: 'Configured' }] } })
+    expect(scripts.map((c) => c.label)).toEqual(['PO - Capex', 'Check (Before Submit) — disabled'])
+  })
+
+  it('labels unattributed origins and overridden buttons', () => {
+    expect(originLabel({ origin: 'Configured', unattributed: true })).toBe('Configured (unattributed)')
+    expect(originLabel({ origin: 'Custom', via: 'acme' })).toBe('Custom')
+    expect(originLabel({})).toBe('Standard')
+    const b = { label: 'Purchase Receipt', transitions: [{ to: 'Purchase Receipt', kind: 'Mapper', direction: 'out' }], overridden_by: { app: 'intel_custom_demo' } }
+    expect(buttonTargets(b)).toEqual(['→ Purchase Receipt (Mapper)', 'overridden by intel_custom_demo'])
   })
 
   it('formats sources and button targets', () => {

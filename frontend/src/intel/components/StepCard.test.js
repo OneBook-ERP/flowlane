@@ -61,4 +61,10 @@ describe('StepCard', () => {
     expect(html).toContain('Workflow: PO Approval')
     expect(html).toContain('custom_capex')
   })
+
+  it('says when a card is redacted', async () => {
+    const html = await render({ card: { ...CARD, redacted: true } })
+    expect(html).toContain('data-testid="redacted"')
+    expect(await render({ card: CARD })).not.toContain('data-testid="redacted"')
+  })
 })
