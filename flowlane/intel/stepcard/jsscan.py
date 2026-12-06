@@ -1,0 +1,226 @@
+"""JavaScript of a step: form JS on disk, `doctype_js` hooks and Client Scripts, parsed by acorn in node (R58).
+
+`js_scan.cjs` is our scanner; the scanned code is only parsed, never run. One node process per card scans every
+source. No node or no acorn: the JS sections stay empty and the card says why.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+
+import frappe
+
+from flowlane.intel.stepcard import origin
+from flowlane.intel.stepcard.origin import compact
+
+SCRIPT = os.path.join(os.path.dirname(__file__), "js_scan.cjs")
+TIMEOUT = 20
+NODE_FALLBACKS = ("/usr/bin/node", "/usr/local/bin/node")
+
+
+def find_node() -> str | None:
+	found = shutil.which("node")
+	return found or next((p for p in NODE_FALLBACKS if os.path.isfile(p)), None)
+
+
+def find_acorn() -> str | None:
+	candidates = [
+		os.path.join(os.path.dirname(frappe.get_app_path("flowlane")), "frontend", "node_modules", "acorn"),
+		os.path.join(os.path.dirname(frappe.get_app_path("frappe")), "node_modules", "acorn"),
+	]
+	return next((c for c in candidates if os.path.isfile(os.path.join(c, "package.json"))), None)
+
+
+class ParserUnavailable(Exception):
+	pass
+
+
+def scan_sources(sources: list[dict]) -> dict:
+	"""{key: {ok, error, buttons, dynamic, handlers, throws}} for [{key, code}]."""
+	if not sources:
+		return {}
+	node, acorn = find_node(), find_acorn()
+	if not node or not acorn:
+		raise ParserUnavailable("node" if not node else "acorn")
+	done = subprocess.run(
+		[node, SCRIPT, acorn],
+		input=json.dumps({"sources": sources}),
+		capture_output=True,
+		text=True,
+		timeout=TIMEOUT,
+		check=False,
+	)
+	if done.returncode:
+		raise ParserUnavailable(done.stderr.strip().splitlines()[-1] if done.stderr.strip() else "node failed")
+	return json.loads(done.stdout or "{}")
+
+
+def js_sources(doctype: str, json_path: str | None) -> list[dict]:
+	"""[{key, code, origin, source, kind}] — form JS beside the DocType JSON, `doctype_js` of every app, Client Scripts."""
+	out = []
+	paths = []
+	if json_path:
+		paths.append(json_path[: -len(".json")] + ".js")
+	for app in frappe.get_installed_apps():
+		for rel in (frappe.get_hooks("doctype_js", default={}, app_name=app) or {}).get(doctype, []) or []:
+			paths.append(frappe.get_app_path(app, *rel.strip("/").split("/")))
+	for path in dict.fromkeys(paths):
+		code = _read(path)
+		if code is not None:
+			out.append(
+				{
+					"key": f"file:{origin.relative(path)}",
+					"code": code,
+					"kind": "Form JS",
+					"origin": origin.app_tag(origin.app_of_file(path)),
+					"path": path,
+				}
+			)
+	for row in frappe.get_all(
+		"Client Script",
+		filters={"dt": doctype, "enabled": 1},
+		fields=["name", "script", "view", "module", "modified"],
+		order_by="name asc",
+	):
+		out.append(
+			{
+				"key": f"client_script:{row.name}",
+				"code": row.script or "",
+				"kind": "Client Script",
+				"origin": origin.record_tag(row.module, False),
+				"record": origin.record_source("Client Script", row.name, row.modified),
+				"view": row.view,
+			}
+		)
+	return out
+
+
+def _read(path: str) -> str | None:
+	try:
+		with open(path, encoding="utf-8") as f:
+			return f.read()
+	except (OSError, UnicodeDecodeError):
+		return None
+
+
+def js_items(doctype: str, json_path: str | None) -> dict:
+	"""{buttons, dynamic, handlers, rules, scripts, notes} of the step's JavaScript."""
+	sources = js_sources(doctype, json_path)
+	out = {"buttons": [], "dynamic": [], "handlers": [], "rules": [], "scripts": [], "notes": []}
+	try:
+		results = scan_sources([{"key": s["key"], "code": s["code"]} for s in sources])
+	except (ParserUnavailable, subprocess.TimeoutExpired, OSError, ValueError) as e:
+		out["notes"].append(f"JavaScript not read: parser unavailable ({e})")
+		return out
+	for src in sources:
+		result = results.get(src["key"]) or {"ok": False, "error": "no result"}
+		if src["kind"] == "Client Script":
+			out["scripts"].append(
+				compact({"key": src["key"], "name": src["record"]["name"], "view": src["view"], "origin": src["origin"], "source": src["record"]})
+			)
+		if not result.get("ok"):
+			out["notes"].append(f"{src['key']} does not parse: {result.get('error')}")
+			continue
+		_add_items(out, doctype, src, result)
+	_link_transitions(out["buttons"], doctype)
+	return out
+
+
+def _source(src: dict, line: int) -> dict:
+	if src.get("path"):
+		return origin.file_source(src["path"], line)
+	return {**src["record"], "line": line}
+
+
+def _add_items(out: dict, doctype: str, src: dict, result: dict) -> None:
+	tag = src["origin"]
+	for b in result.get("buttons", []):
+		out["buttons"].append(
+			compact(
+				{
+					"key": f"button:{src['key']}:{b['line']}",
+					"label": b["label"],
+					"group": b.get("group"),
+					"condition": b.get("condition"),
+					"targets": b.get("targets", []),
+					"script_kind": src["kind"],
+					"origin": tag,
+					"source": _source(src, b["line"]),
+				}
+			)
+		)
+	for d in result.get("dynamic", []):
+		out["dynamic"].append(
+			compact(
+				{
+					"key": f"dynamic:{src['key']}:{d['line']}:{d['action']}",
+					**{k: d.get(k) for k in ("action", "fields", "table", "property", "value", "handler")},
+					"origin": tag,
+					"source": _source(src, d["line"]),
+				}
+			)
+		)
+	for h in result.get("handlers", []):
+		out["handlers"].append(
+			compact(
+				{
+					"key": f"handler:{src['key']}:{h['line']}",
+					"doctype": h["doctype"],
+					"events": h["events"],
+					"origin": tag,
+					"source": _source(src, h["line"]),
+				}
+			)
+		)
+	for t in result.get("throws", []):
+		out["rules"].append(
+			compact(
+				{
+					"key": f"rule:{src['key']}:{t['line']}",
+					"kind": src["kind"],
+					"rule_kind": "throw",
+					"method": t.get("handler"),
+					"events": [t["handler"]] if t.get("handler") else [],
+					"condition": t.get("condition"),
+					"message": t.get("message"),
+					"origin": tag,
+					"source": _source(src, t["line"]),
+				}
+			)
+		)
+
+
+def _link_transitions(buttons: list[dict], doctype: str) -> None:
+	"""A button whose handler reaches a mapper method links the Intel Transition with that method; a button that opens a
+	new document names the DocType."""
+	methods = {t["method"] for b in buttons for t in b.get("targets", []) if t.get("method")}
+	rows = (
+		frappe.get_all(
+			"Intel Transition",
+			filters={"active": 1, "method": ["in", sorted(methods)]},
+			fields=["name", "from_doctype", "to_doctype", "kind", "method"],
+		)
+		if methods
+		else []
+	)
+	by_method: dict = {}
+	for r in rows:
+		by_method.setdefault(r.method, []).append(r)
+	for b in buttons:
+		links = []
+		for t in b.get("targets", []):
+			for r in by_method.get(t.get("method"), []):
+				links.append(
+					{
+						"transition": r.name,
+						"from": r.from_doctype,
+						"to": r.to_doctype,
+						"kind": r.kind,
+						"direction": "out" if r.from_doctype == doctype else "in" if r.to_doctype == doctype else "other",
+					}
+				)
+			if t.get("doctype") and t["doctype"] != doctype:
+				links.append({"to": t["doctype"], "kind": t["kind"], "direction": "out"})
+		if links:
+			b["transitions"] = links
