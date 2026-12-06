@@ -1,8 +1,8 @@
 """Step-card demo (Plan 10): a few realistic, user-made customisations of Purchase Order on the demo site.
 
-All of them are inert for existing documents and for governance: the new rules only bite on a capex order
-(`custom_capex`, default 0), `schedule_date` is filled by the PO controller before the mandatory check, and the Server
-Script is saved disabled (an enabled DocType Event script raises ServerScriptNotEnabled on every save of a bench that
+All of them are inert for existing documents and for governance: every new rule only bites on a capex order
+(`custom_capex`, default 0) — the budget code, the "Required By" date (mandatory_depends_on), the Goods Receipt Note
+button and the project filter — and the Server Script is saved, and kept, disabled (an enabled DocType Event script raises ServerScriptNotEnabled on every save of a bench that
 disables scripts). Purchase Order is already *Configured* (its approval workflow), so no design changes.
 
     bench --site intel.localhost execute flowlane.intel.demo.stepcard_demo.setup
@@ -29,7 +29,8 @@ FIELDS = (
 		"mandatory_depends_on": "eval:doc.custom_capex",
 	},
 )
-SETTER = {"field_name": "schedule_date", "property": "reqd", "property_type": "Check", "value": "1"}
+SETTER = {"field_name": "schedule_date", "property": "mandatory_depends_on", "property_type": "Code", "value": "eval:doc.custom_capex"}
+LEGACY_SETTER = {"field_name": "schedule_date", "property": "reqd"}  # the first demo made Required By mandatory on every PO
 CLIENT_SCRIPT = "Purchase Order - Capex"
 CLIENT_JS = """frappe.ui.form.on("Purchase Order", {
 	refresh(frm) {
@@ -41,7 +42,9 @@ CLIENT_JS = """frappe.ui.form.on("Purchase Order", {
 				});
 			}, __("Create"));
 		}
-		frm.set_query("project", () => ({ filters: { status: "Open", company: frm.doc.company } }));
+		if (frm.doc.custom_capex) {
+			frm.set_query("project", () => ({ filters: { status: "Open", company: frm.doc.company } }));
+		}
 	},
 	custom_capex(frm) {
 		frm.toggle_reqd("custom_budget_code", frm.doc.custom_capex);
@@ -71,12 +74,16 @@ def setup() -> dict:
 	made = {
 		"custom_fields": [_custom_field(f) for f in FIELDS],
 		"property_setter": _property_setter(),
-		"client_script": _ensure("Client Script", CLIENT_SCRIPT, {"dt": PO, "view": "Form", "enabled": 1, "script": CLIENT_JS}),
+		"client_script": _ensure(
+			"Client Script", CLIENT_SCRIPT, {"dt": PO, "view": "Form", "enabled": 1, "script": CLIENT_JS}, sync=("script",)
+		),
 		"server_script": _ensure(
 			"Server Script",
 			SERVER_SCRIPT,
-			# saved disabled: an enabled DocType Event script makes every PO save throw on a bench with scripts disabled
+			# disabled, also when an earlier run left it enabled: an enabled DocType Event script makes every PO save
+			# throw on a bench with scripts disabled
 			{"script_type": "DocType Event", "reference_doctype": PO, "doctype_event": "Before Submit", "script": SERVER_PY, "disabled": 1},
+			sync=("disabled",),
 		),
 		"notification": _ensure(
 			"Notification",
@@ -131,9 +138,10 @@ def teardown() -> None:
 		("Client Script", CLIENT_SCRIPT),
 	):
 		frappe.delete_doc(doctype, name, force=True, ignore_missing=True)
-	setter = frappe.db.get_value("Property Setter", {"doc_type": PO, **_setter_key()}, "name")
-	if setter:
-		frappe.delete_doc("Property Setter", setter, force=True)
+	for key in (_setter_key(), _setter_key(LEGACY_SETTER)):
+		setter = frappe.db.get_value("Property Setter", {"doc_type": PO, **key, "is_system_generated": 0}, "name")
+		if setter:
+			frappe.delete_doc("Property Setter", setter, force=True)
 	for f in reversed(FIELDS):
 		frappe.delete_doc("Custom Field", f"{PO}-{f['fieldname']}", force=True, ignore_missing=True)
 	frappe.db.commit()
@@ -147,11 +155,14 @@ def _custom_field(values: dict) -> str:
 	return name
 
 
-def _setter_key() -> dict:
-	return {"doctype_or_field": "DocField", "field_name": SETTER["field_name"], "property": SETTER["property"]}
+def _setter_key(setter: dict = SETTER) -> dict:
+	return {"doctype_or_field": "DocField", "field_name": setter["field_name"], "property": setter["property"]}
 
 
 def _property_setter() -> str:
+	legacy = frappe.db.get_value("Property Setter", {"doc_type": PO, **_setter_key(LEGACY_SETTER), "is_system_generated": 0}, "name")
+	if legacy:
+		frappe.delete_doc("Property Setter", legacy, force=True)
 	name = frappe.db.get_value("Property Setter", {"doc_type": PO, **_setter_key()}, "name")
 	if name:
 		return name
@@ -161,9 +172,13 @@ def _property_setter() -> str:
 	return doc.name
 
 
-def _ensure(doctype: str, name: str, values: dict) -> str:
+def _ensure(doctype: str, name: str, values: dict, sync: tuple = ()) -> str:
+	"""Create the record if missing; on an existing record, reset the `sync` fields to the demo's values (M8)."""
 	if not frappe.db.exists(doctype, name):
 		frappe.get_doc({"doctype": doctype, "__newname": name, "name": name, **values}).insert(ignore_permissions=True)
+	for field in sync:
+		if frappe.db.get_value(doctype, name, field) != values[field]:
+			frappe.db.set_value(doctype, name, field, values[field])
 	return name
 
 
