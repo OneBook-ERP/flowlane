@@ -192,9 +192,13 @@ def _hooks(doctype: str) -> list[dict]:
 def _server_script_note(scripts: list) -> list[str]:
 	from frappe.utils.safe_exec import is_safe_exec_enabled
 
+	out = []
 	if scripts and not is_safe_exec_enabled():
-		return ["Server Scripts are disabled on this bench (server_script_enabled is off): the scripts listed do not run."]
-	return []
+		out.append("Server Scripts are disabled on this bench (server_script_enabled is off): the scripts listed do not run.")
+	off = [s["name"] for s in scripts if s.get("disabled")]
+	if off:
+		out.append(f"Disabled Server Script(s), listed but not running: {', '.join(off)}.")
+	return out
 
 
 def customisations(card: dict) -> list[dict]:
@@ -223,7 +227,7 @@ def customisations(card: dict) -> list[dict]:
 	for s in card["scripts"]["client"]:
 		add("Client Script", s, s["name"])
 	for s in card["scripts"]["server"]:
-		add("Server Script", s, f"{s['name']} ({s['event']})")
+		add("Server Script", s, f"{s['name']} ({s['event']})" + (" — disabled" if s.get("disabled") else ""))
 	for kind, section, attr in (
 		("Notification", "notifications", "name"),
 		("Assignment Rule", "assignments", "name"),

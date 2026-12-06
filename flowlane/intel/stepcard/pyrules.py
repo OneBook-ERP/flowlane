@@ -432,8 +432,8 @@ def server_script_items(doctype: str) -> dict:
 	"""{rules, created, scripts}: DocType Event scripts on the DocType and API scripts that name it (R62)."""
 	rows = frappe.get_all(
 		"Server Script",
-		filters={"disabled": 0, "script_type": ["in", ["DocType Event", "API"]]},
-		fields=["name", "script_type", "reference_doctype", "doctype_event", "api_method", "script", "module", "modified"],
+		filters={"script_type": ["in", ["DocType Event", "API"]]},
+		fields=["name", "script_type", "reference_doctype", "doctype_event", "api_method", "script", "module", "modified", "disabled"],
 		order_by="name asc",
 	)
 	mine = [r for r in rows if _names_doctype(r, doctype)]
@@ -443,7 +443,10 @@ def server_script_items(doctype: str) -> dict:
 		tag = origin.record_tag(r.module, False)
 		event = r.doctype_event if r.script_type == "DocType Event" else f"API {r.api_method}"
 		src = origin.record_source("Server Script", r.name, r.modified)
-		out["scripts"].append({"key": f"server_script:{r.name}", "name": r.name, "event": event, "origin": tag, "source": src})
+		# a disabled script is still the consultant's to judge (R65): listed, flagged, never counted as running
+		out["scripts"].append(
+			compact({"key": f"server_script:{r.name}", "name": r.name, "event": event, "disabled": r.disabled, "origin": tag, "source": src})
+		)
 		tree = _script_tree(r.script)
 		if tree is None:
 			out["scripts"][-1]["error"] = "does not parse"
@@ -458,6 +461,7 @@ def server_script_items(doctype: str) -> dict:
 						"rule_kind": rule.kind,
 						"method": r.name,
 						"events": [event],
+						"disabled": r.disabled,
 						"condition": rule.condition,
 						"plain": rule.plain,
 						"message": rule.message,
@@ -491,7 +495,7 @@ def _created(tree, row, doctype: str, tag: str, src: dict) -> list[dict]:
 			{
 				"key": f"created:server_script:{row.name}:{h.source_line - 1}",
 				"to_doctype": h.to_doctype,
-				"via": f"Server Script ({row.doctype_event or row.api_method})",
+				"via": f"Server Script ({row.doctype_event or row.api_method}){' — disabled' if row.disabled else ''}",
 				"link_field": h.link_field,
 				"origin": tag,
 				"source": {**src, "line": h.source_line - 1},

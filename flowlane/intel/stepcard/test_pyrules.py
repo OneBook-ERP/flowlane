@@ -174,6 +174,10 @@ def check(self):
 			self.assertEqual(rule["events"], ["Before Submit"])
 			self.assertEqual(rule["source"]["line"], 2)
 			self.assertEqual(rule["origin"], "Configured")
+			self.assertNotIn("disabled", rule)
+			frappe.db.set_value("Server Script", "_Test Intel SC Script", "disabled", 1)
+			off = next(r for r in pyrules.server_script_items("Purchase Order")["rules"] if r["method"] == "_Test Intel SC Script")
+			self.assertEqual(off["disabled"], 1)  # still listed, flagged
 			created = [c for c in found["created"] if c["key"].startswith("created:server_script:_Test Intel SC Script")]
 			self.assertEqual([c["to_doctype"] for c in created], ["ToDo"])
 		finally:
