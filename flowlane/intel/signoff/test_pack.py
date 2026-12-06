@@ -172,5 +172,18 @@ class TestPack(PackTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			doc.save(ignore_permissions=True)
 
+	def test_schema_upgrade_explained_and_minor(self):
+		first = self.submit()
+		self.approve_all(first)
+		old = build_snapshot(self.map, schema=1)  # as signed before step cards (Plan 9)
+		frappe.db.set_value(
+			pk.PACK, first, {"snapshot": json.dumps(old, sort_keys=True), "lane_hashes": json.dumps(lane_hashes(old), sort_keys=True)}
+		)
+		second = self.submit()
+		doc = frappe.get_doc(pk.PACK, second)
+		self.assertTrue(json.loads(doc.change_summary)["schema_upgrade"])
+		self.assertEqual(doc.version, "1.1")  # the design did not change: no major bump for the card upgrade
+		self.assertNotIn("schema_upgrade", json.loads(frappe.db.get_value(pk.PACK, first, "change_summary") or "{}"))
+
 	def test_next_version_tolerates_malformed(self):
 		self.assertEqual(pk._next_version(frappe._dict(version="abc"), {"L": "x"}, {}), "1.0")

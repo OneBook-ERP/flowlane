@@ -10,9 +10,10 @@ import frappe
 
 from flowlane.intel import nodes
 from flowlane.intel.extract import hooks
+from flowlane.intel.extract.code_edges import standard_apps
 from flowlane.intel.graph import site_config
-from flowlane.intel.stepcard import config, fields, jsscan, origin, pyrules
-from flowlane.intel.stepcard.origin import CONFIGURED, STANDARD, compact
+from flowlane.intel.stepcard import config, declared, fields, jsscan, origin, pyrules
+from flowlane.intel.stepcard.origin import CONFIGURED, CUSTOM, STANDARD, compact
 
 CARD_SCHEMA = 1
 CACHE_TTL = 24 * 3600
@@ -30,7 +31,7 @@ STAMP_SOURCES = (
 	("Custom DocPerm", "parent"),
 	("Auto Repeat", "reference_doctype"),
 )
-STAMP_GLOBAL = ("Server Script", "User Permission", "Accounting Dimension", "Intel Extractor Run")
+STAMP_GLOBAL = ("Server Script", "User Permission", "Accounting Dimension", "Intel Extractor Run", "Installed Application")
 SCOPE_FIELDS = ("condition", "depends_on", "mandatory_depends_on", "read_only_depends_on", "value", "plain")
 LIST_SECTIONS = (
 	"fields",
@@ -52,22 +53,37 @@ LIST_SECTIONS = (
 # ---------------------------------------------------------------- card per DocType
 
 
-def get_card(doctype: str) -> dict:
+def get_card(doctype: str, fresh: bool = False) -> dict:
+	"""The cached card, rebuilt when the stamp moves or a file the build read changed; `fresh` always rebuilds (a pack
+	freezes what is on the site now, never a cached copy — R59a)."""
 	key = f"intel_step_card|{doctype}|{stamp(doctype)}"
-	card = frappe.cache.get_value(key)
-	if card is None:
-		card = build_card(doctype)
-		frappe.cache.set_value(key, card, expires_in_sec=CACHE_TTL)
-	return card
+	entry = None if fresh else frappe.cache.get_value(key)
+	if not entry or not origin.files_unchanged(entry["files"]):
+		with origin.track_files() as files:
+			card = build_card(doctype)
+		entry = {"card": card, "files": files}
+		frappe.cache.set_value(key, entry, expires_in_sec=CACHE_TTL)
+	return entry["card"]
 
 
 def stamp(doctype: str) -> str:
-	"""Changes whenever a record the card reads is added, edited or deleted, or the DocType's code files change."""
+	"""Changes whenever a record the card reads is added, edited or deleted, the DocType's code files, an app's hooks or
+	code root, the installed or standard apps, or the bench's Server Script switch change. Files the build read (base
+	controllers, hook handlers, doctype_js) are checked on read (get_card)."""
+	from frappe.utils.safe_exec import is_safe_exec_enabled
+
 	doctypes = [doctype, *_child_doctypes(doctype)]
 	parts = [str(frappe.db.get_value("DocType", doctype, "modified"))]
 	for dt, field in STAMP_SOURCES:
 		parts.append(_count_max(dt, {field: ["in", doctypes]}))
 	parts += [_count_max(dt, {}) for dt in STAMP_GLOBAL]
+	parts += [
+		",".join(frappe.get_installed_apps()),
+		",".join(standard_apps()),
+		str(frappe.db.sql("select max(value) from tabSingles where doctype='Intel Settings' and field='modified'")[0][0]),
+		str(is_safe_exec_enabled()),
+		declared.signature(),
+	]
 	path = fields.json_path(doctype)
 	if path:
 		for ext in (".json", ".py", ".js"):
@@ -116,7 +132,7 @@ def build_card(doctype: str) -> dict:
 		"webhooks": config.webhooks(doctype),
 		"print_formats": config.print_formats(doctype),
 		"handlers": js["handlers"],
-		"hooks": _hooks(doctype),
+		"hooks": _hooks(doctype, path, js["buttons"]),
 		"scripts": {"client": js["scripts"], "server": server["scripts"]},
 		"notes": js["notes"] + _server_script_note(server["scripts"]),
 	}
@@ -131,9 +147,10 @@ def _mark_fields(items: list[dict], dims: list[dict], restricted: list[dict]) ->
 	restricted_fields = {r["fieldname"] for r in restricted}
 	for item in items:
 		dim = dim_by_field.get(item["fieldname"])
-		if dim and item["origin"] == STANDARD and item.get("source", {}).get("doctype") == "Custom Field":
+		if dim and item["origin"] != CUSTOM and item.get("source", {}).get("doctype") == "Custom Field":
 			item["origin"] = CONFIGURED
 			item["via"] = f"Accounting Dimension {dim['name']}"
+			item.pop("unattributed", None)
 		if not item.get("table") and item["fieldname"] in restricted_fields:
 			item["restricted"] = True
 	return items
@@ -162,31 +179,75 @@ def _code_created(doctype: str) -> list[dict]:
 	]
 
 
-def _hooks(doctype: str) -> list[dict]:
-	out = [
-		{
-			"key": f"hook:{t.event}:{t.dotted_path}",
-			"event": t.event,
-			"handler": t.dotted_path,
-			"origin": origin.app_tag(t.app),
-			"source": {"note": f"hooks.py of {t.app}"},
-		}
-		for t in hooks.handler_targets()
-		if t.doctype == doctype
-	]
-	override = hooks.doctype_overrides().get(doctype)
-	if override:
-		app = override.split(".", 1)[0]
-		out.append(
-			{
-				"key": f"override:{override}",
-				"event": "override_doctype_class",
-				"handler": override,
-				"origin": origin.app_tag(app),
-				"source": {"note": f"hooks.py of {app}"},
-			}
-		)
+DOCTYPE_HOOKS = ("has_permission", "permission_query_conditions", "doctype_list_js", "doctype_tree_js", "extend_doctype_class")
+
+
+def _hooks(doctype: str, json_path: str | None, buttons: list[dict]) -> list[dict]:
+	"""Every hook of every installed app that touches the DocType, by the app that declares it: doc_events (also "*"),
+	override / extend class, permission hooks, list and tree JS, and whitelisted-method overrides of the DocType's
+	module or of a method its buttons call (those buttons say "overridden by <app>")."""
+	out = []
+	module = _controller_module(json_path)
+	button_methods = {t.get("method") for b in buttons for t in b.get("targets", []) if t.get("method")}
+	for app in frappe.get_installed_apps():
+		get = lambda hook: frappe.get_hooks(hook, default={}, app_name=app) or {}  # noqa: E731
+		for key, events in get("doc_events").items():
+			keys = key if isinstance(key, list | tuple) else [key]
+			if doctype not in keys and "*" not in keys or not isinstance(events, dict):
+				continue
+			for event, paths in events.items():
+				for handler in _paths(paths):
+					wildcard = doctype not in keys
+					out.append(_hook(app, f"doc_events{'[*]' if wildcard else ''}:{event}", handler, wildcard))
+		override = get("override_doctype_class").get(doctype)
+		for handler in _paths(override)[-1:]:
+			out.append(_hook(app, "override_doctype_class", handler))
+		for hook in DOCTYPE_HOOKS:
+			for handler in _paths(get(hook).get(doctype)):
+				out.append(_hook(app, hook, handler))
+		for original, replacement in get("override_whitelisted_methods").items():
+			replacement = (_paths(replacement) or [None])[-1]
+			if replacement and (original in button_methods or module and original.startswith(module + ".")):
+				out.append(_hook(app, "override_whitelisted_methods", f"{original} → {replacement}"))
+				_mark_overridden(buttons, original, replacement, app)
 	return out
+
+
+def _hook(app: str, event: str, handler: str, wildcard: bool = False) -> dict:
+	return compact(
+		{
+			"key": f"hook:{event}:{handler}",
+			"event": event,
+			"handler": handler,
+			"all_doctypes": wildcard,
+			"origin": origin.app_tag(app),
+			"source": {"note": f"hooks.py of {app}"},
+		}
+	)
+
+
+def _paths(value) -> list[str]:
+	values = value if isinstance(value, list | tuple) else [value]
+	return [v for v in values if isinstance(v, str) and v]
+
+
+def _controller_module(json_path: str | None) -> str | None:
+	"""erpnext/erpnext/buying/doctype/purchase_order/purchase_order.json -> erpnext.buying.doctype.purchase_order.purchase_order"""
+	rel = origin.relative(json_path) if json_path else None
+	if not rel or rel == json_path:
+		return None
+	return ".".join(rel[: -len(".json")].split(os.sep)[1:])
+
+
+def _mark_overridden(buttons: list[dict], original: str, replacement: str, app: str) -> None:
+	for b in buttons:
+		if not any(t.get("method") == original for t in b.get("targets", [])):
+			continue
+		b["overridden_by"] = {"app": app, "method": replacement}
+		if origin.app_tag(app) == CUSTOM:
+			b["origin"] = CUSTOM
+		for link in b.get("transitions", []):
+			link["overridden_by"] = app
 
 
 def _server_script_note(scripts: list) -> list[str]:
@@ -207,10 +268,23 @@ def customisations(card: dict) -> list[dict]:
 
 	def add(kind, item, label):
 		if item and item.get("origin") not in (None, STANDARD):
-			out.append(compact({"key": item.get("key"), "kind": kind, "label": label, "origin": item["origin"], "source": item.get("source")}))
+			out.append(
+				compact(
+					{
+						"key": item.get("key"),
+						"kind": kind,
+						"label": label + (" — disabled" if item.get("disabled") else ""),
+						"origin": item["origin"],
+						"via": item.get("via") if isinstance(item.get("via"), str) else None,
+						"unattributed": item.get("unattributed"),
+						"source": item.get("source"),
+					}
+				)
+			)
 
 	for f in card["fields"]:
-		add("Custom Field", f, _field_label(f))
+		if not str(f.get("via") or "").startswith("Accounting Dimension"):  # listed once, as the dimension (M6)
+			add("Custom Field", f, _field_label(f))
 		for c in f.get("changes", []):
 			add("Property Setter", {**c, "key": f"{f['key']}:{c['property']}"}, f"{_field_label(f)}: {c['property']} {c['from'] or '∅'} → {c['to'] or '∅'}")
 	for c in card["doctype_changes"]:
@@ -227,7 +301,7 @@ def customisations(card: dict) -> list[dict]:
 	for s in card["scripts"]["client"]:
 		add("Client Script", s, s["name"])
 	for s in card["scripts"]["server"]:
-		add("Server Script", s, f"{s['name']} ({s['event']})" + (" — disabled" if s.get("disabled") else ""))
+		add("Server Script", s, f"{s['name']} ({s['event']})")
 	for kind, section, attr in (
 		("Notification", "notifications", "name"),
 		("Assignment Rule", "assignments", "name"),
@@ -252,11 +326,11 @@ def _field_label(f: dict) -> str:
 # ---------------------------------------------------------------- card per node
 
 
-def node_card(cycle: str, node: str) -> dict:
+def node_card(cycle: str, node: str, fresh: bool = False) -> dict:
 	doctype, value = nodes.split(node)
 	if not frappe.db.exists("DocType", doctype):
 		frappe.throw(frappe._("{0} is not a DocType on this site").format(doctype))
-	card = copy.deepcopy(get_card(doctype))
+	card = copy.deepcopy(get_card(doctype, fresh=fresh))
 	card["node"] = node
 	hint = frappe.db.get_value("Intel Cycle Member", {"parent": cycle, "member_doctype": doctype}, "default_lane_hint")
 	lane = site_config.lane_for(doctype, hint)
@@ -293,19 +367,82 @@ def _mentioned(text: str, values: list[str]) -> set[str]:
 	return found
 
 
+# ---------------------------------------------------------------- redacted card (R63a)
+
+# records whose conditions are site code or site configuration: their string literals (tokens, names, amounts as text)
+# are masked for readers who are not consultants, and in every frozen card
+REDACT_SOURCES = {"Server Script", "Client Script", "Notification", "Assignment Rule", "Webhook", "Workflow"}
+SCRIPT_SOURCES = {"Server Script", "Client Script"}
+REDACT_KEYS = ("condition", "unassign_condition", "close_condition", "plain", "subject", "value")
+STRING_LITERAL = re.compile(r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'")
+MASK = '"…"'
+
+
+def redact(card: dict) -> dict:
+	"""The card for a reader who is not a consultant: string literals in site-code and site-configuration conditions
+	masked, assignment users replaced by a count, webhook hosts hidden, workflow conditions masked."""
+	out = copy.deepcopy(card)
+	out["redacted"] = True
+	for section in LIST_SECTIONS:
+		for item in out.get(section) or []:
+			if _record_doctype(item) in REDACT_SOURCES:
+				_mask(item)
+	for item in out.get("assignments") or []:
+		users = item.pop("users", None)
+		if users:
+			item["user_count"] = len(users)
+	for item in out.get("webhooks") or []:
+		item["target"] = item.get("target", "").split(" ", 1)[0] + " (host hidden)"
+	flow = (out.get("who") or {}).get("workflow")
+	for t in (flow or {}).get("transitions") or []:
+		_mask(t)
+		if isinstance(t.get("parsed"), dict):
+			t["parsed"] = {**t["parsed"], "value": MASK}
+	return out
+
+
+def _record_doctype(item: dict) -> str | None:
+	source = item.get("source")
+	return source.get("doctype") if isinstance(source, dict) else None
+
+
+def _mask(item: dict) -> None:
+	for key in REDACT_KEYS:
+		if isinstance(item.get(key), str):
+			item[key] = STRING_LITERAL.sub(MASK, item[key])
+
+
 # ---------------------------------------------------------------- frozen card (signed packs)
 
 FROZEN_FIELD_KEYS = (
-	"fieldname", "label", "fieldtype", "table", "origin", "mandatory", "reqd", "mandatory_depends_on", "depends_on",
-	"default", "fetch_from", "read_only", "hidden", "via", "restricted",
+	"key", "fieldname", "label", "fieldtype", "table", "origin", "mandatory", "reqd", "mandatory_depends_on", "depends_on",
+	"default", "fetch_from", "read_only", "hidden", "via", "unattributed", "restricted",
 )
 DROP_SOURCE = ("line", "modified")
 LINE_IN_KEY = re.compile(r":\d+(?=:|$)")
+FROZEN_SECTIONS = (
+	"rules", "buttons", "dynamic", "created", "notifications", "assignments", "webhooks", "user_permissions", "dimensions",
+	"hooks", "handlers",
+)
+# design, not data: who holds a permission or an assignment changes with staff, not with the process (R59a)
+FROZEN_DROP = ("users", "user_count", "active")
+
+
+class StepCardError(frappe.ValidationError):
+	pass
 
 
 def frozen_card(card: dict) -> dict:
-	"""The low-noise card for a signed pack: non-Standard items and mandatory fields; no timestamps, record dates or code
-	line numbers, so a re-save or a code move leaves the hash alone (R59)."""
+	"""The low-noise card for a signed pack: non-Standard items, mandatory fields, the script lists and the notes; no
+	timestamps, record dates, code line numbers, user counts or site-script code (conditions of Server and Client Script
+	items are dropped, other site conditions masked), so a re-save, a code move or a new user leaves the hash alone
+	(R59, R59a). A card the scanner could not read fully is refused, never frozen."""
+	unread = [n for n in card.get("notes", []) if n.startswith("JavaScript not read")]
+	if unread:
+		raise StepCardError(
+			frappe._("Step card for {0} is incomplete: {1}. Fix the scanner before freezing it into a pack.").format(card["doctype"], unread[0])
+		)
+	card = redact(card) if not card.get("redacted") else card
 	out = {
 		"doctype": card["doctype"],
 		"fields": _sorted([_frozen_field(f) for f in card["fields"] if _keep_field(f)]),
@@ -313,8 +450,10 @@ def frozen_card(card: dict) -> dict:
 		"doctype_changes": _sorted([_strip(c) for c in card["doctype_changes"] if c["origin"] != STANDARD]),
 		"workflow": (card["who"]["workflow"] or {}).get("name"),
 		"custom_perms": card["who"]["perms"]["custom"],
+		"scripts": {kind: _sorted([_strip(s) for s in rows]) for kind, rows in card["scripts"].items()},
+		"notes": sorted(LINE_IN_KEY.sub("", n) for n in card.get("notes", [])),
 	}
-	for section in ("rules", "buttons", "dynamic", "created", "notifications", "assignments", "webhooks", "user_permissions", "dimensions", "hooks"):
+	for section in FROZEN_SECTIONS:
 		out[section] = _sorted([_strip(i) for i in card[section] if i.get("origin") != STANDARD])
 	out["print_formats"] = _sorted([_strip(p) for p in card["print_formats"] if p.get("origin") != STANDARD or p.get("default")])
 	if card.get("auto_repeat"):
@@ -344,7 +483,9 @@ def _frozen_naming(naming: dict) -> dict:
 
 
 def _strip(item: dict) -> dict:
-	out = {k: v for k, v in item.items() if k not in ("source", "scope")}
+	out = {k: v for k, v in item.items() if k not in ("source", "scope", *FROZEN_DROP)}
+	if _record_doctype(item) in SCRIPT_SOURCES:
+		out.pop("condition", None)
 	if "key" in out:
 		out["key"] = LINE_IN_KEY.sub("", out["key"])
 	if item.get("source"):

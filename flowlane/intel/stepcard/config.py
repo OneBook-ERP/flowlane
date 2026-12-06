@@ -1,5 +1,7 @@
 """Site configuration attached to a step, read from the database: permissions, workflow, notifications, assignment
-rules, auto repeat, naming, print formats, user-permission restricted fields, webhooks, accounting dimensions."""
+rules, auto repeat, naming, print formats, user-permission restricted fields, webhooks, accounting dimensions.
+
+Disabled notifications, assignment rules and webhooks are listed and flagged, as Server Scripts are (R65)."""
 
 from urllib.parse import urlparse
 
@@ -47,9 +49,9 @@ def workflow(doctype: str) -> dict | None:
 def notifications(doctype: str) -> list[dict]:
 	rows = frappe.get_all(
 		"Notification",
-		filters={"document_type": doctype, "enabled": 1},
+		filters={"document_type": doctype},
 		fields=[
-			"name", "event", "method", "value_changed", "date_changed", "days_in_advance", "condition", "channel",
+			"enabled", "name", "event", "method", "value_changed", "date_changed", "days_in_advance", "condition", "channel",
 			"subject", "is_standard", "module", "modified", "send_to_all_assignees",
 		],
 		order_by="name asc",
@@ -65,6 +67,7 @@ def notifications(doctype: str) -> list[dict]:
 				"channel": r.channel,
 				"subject": r.subject,
 				"recipients": _recipients(recipients.get(r.name, []), r.send_to_all_assignees),
+				"disabled": not r.enabled,
 				"origin": origin.record_tag(r.module, bool(r.is_standard)),
 				"source": origin.record_source("Notification", r.name, r.modified),
 			}
@@ -106,8 +109,8 @@ def _recipients(rows: list, all_assignees) -> list[str]:
 def assignment_rules(doctype: str) -> list[dict]:
 	rows = frappe.get_all(
 		"Assignment Rule",
-		filters={"document_type": doctype, "disabled": 0},
-		fields=["name", "rule", "priority", "assign_condition", "unassign_condition", "close_condition", "field", "modified"],
+		filters={"document_type": doctype},
+		fields=["name", "disabled", "rule", "priority", "assign_condition", "unassign_condition", "close_condition", "field", "modified"],
 		order_by="priority desc, name asc",
 	)
 	users = _children("Assignment Rule User", "Assignment Rule", [r.name for r in rows], ["user"])
@@ -121,6 +124,7 @@ def assignment_rules(doctype: str) -> list[dict]:
 				"unassign_condition": r.unassign_condition,
 				"close_condition": r.close_condition,
 				"users": [u.user for u in users.get(r.name, [])],
+				"disabled": r.disabled,
 				"origin": CONFIGURED,
 				"source": origin.record_source("Assignment Rule", r.name, r.modified),
 			}
@@ -198,21 +202,18 @@ def print_formats(doctype: str) -> list[dict]:
 
 
 def user_permission_fields(doctype: str) -> list[dict]:
-	"""Header Link fields whose target DocType has User Permissions on this site (and that do not ignore them)."""
-	users: dict = {}
-	for r in frappe.get_all("User Permission", fields=["allow", "user"]):
-		users.setdefault(r.allow, set()).add(r.user)
-	counts = {allow: len(names) for allow, names in users.items()}
+	"""Header Link fields whose target DocType has User Permissions on this site (and that do not ignore them). Which
+	fields are restricted is design; how many users hold a permission is data and is not read (R59a)."""
+	allowed = set(frappe.get_all("User Permission", fields=["allow"], group_by="allow", pluck="allow"))
 	out = []
 	for df in frappe.get_meta(doctype).get_link_fields():
-		if df.options in counts and not df.ignore_user_permissions:
+		if df.options in allowed and not df.ignore_user_permissions:
 			out.append(
 				{
 					"key": f"user_permission:{doctype}.{df.fieldname}",
 					"fieldname": df.fieldname,
 					"label": df.label,
 					"target": df.options,
-					"users": counts[df.options],
 					"origin": CONFIGURED,
 					"source": {"doctype": "User Permission", "name": f"allow = {df.options}"},
 				}
@@ -223,8 +224,8 @@ def user_permission_fields(doctype: str) -> list[dict]:
 def webhooks(doctype: str) -> list[dict]:
 	rows = frappe.get_all(
 		"Webhook",
-		filters={"webhook_doctype": doctype, "enabled": 1},
-		fields=["name", "webhook_docevent", "condition", "request_url", "request_method", "modified"],
+		filters={"webhook_doctype": doctype},
+		fields=["name", "enabled", "webhook_docevent", "condition", "request_url", "request_method", "modified"],
 		order_by="name asc",
 	)
 	return [
@@ -235,6 +236,7 @@ def webhooks(doctype: str) -> list[dict]:
 				"event": r.webhook_docevent,
 				"condition": r.condition,
 				"target": f"{r.request_method or 'POST'} {_host(r.request_url)}",
+				"disabled": not r.enabled,
 				"origin": CONFIGURED,
 				"source": origin.record_source("Webhook", r.name, r.modified),
 			}

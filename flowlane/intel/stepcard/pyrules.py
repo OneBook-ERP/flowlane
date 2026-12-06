@@ -346,6 +346,7 @@ def _events_by_method(graph: dict) -> dict:
 
 
 def load_tree(path: str):
+	origin.note_file(path)
 	try:
 		mtime = os.path.getmtime(path)
 	except OSError:
@@ -378,12 +379,23 @@ def controller_rules(doctype: str, json_path: str | None) -> list[dict]:
 		py = json_path[: -len(".json")] + ".py"
 		if os.path.isfile(py):
 			out += [_item(r, r.path, None) for r in ClassChain(py, class_name).rules(label_of)]
-	dotted = hooks.doctype_overrides().get(doctype)
-	if dotted and "." in dotted:
-		module, cls = dotted.rsplit(".", 1)
-		path = _resolve_module_file(module)
-		if path:
-			out += [_item(r, r.path, "override_doctype_class") for r in ClassChain(path, cls).rules(label_of)]
+	classes = [(hooks.doctype_overrides().get(doctype), "override_doctype_class")]
+	classes += [(dotted, "extend_doctype_class") for dotted in extension_classes(doctype)]
+	for dotted, via in classes:
+		if dotted and "." in dotted:
+			module, cls = dotted.rsplit(".", 1)
+			path = _resolve_module_file(module)
+			if path:
+				out += [_item(r, r.path, via) for r in ClassChain(path, cls).rules(label_of)]
+	return out
+
+
+def extension_classes(doctype: str) -> list[str]:
+	"""Dotted paths of `extend_doctype_class` mixins for the DocType (Frappe v16), in app order."""
+	out = []
+	for app in frappe.get_installed_apps():
+		paths = (frappe.get_hooks("extend_doctype_class", default={}, app_name=app) or {}).get(doctype) or []
+		out += [p for p in (paths if isinstance(paths, list | tuple) else [paths]) if isinstance(p, str)]
 	return out
 
 
@@ -429,11 +441,15 @@ def _labeler(doctype: str):
 
 
 def server_script_items(doctype: str) -> dict:
-	"""{rules, created, scripts}: DocType Event scripts on the DocType and API scripts that name it (R62)."""
+	"""{rules, created, scripts}: DocType Event and Permission Query scripts on the DocType, API and Scheduler Event
+	scripts whose code names it (R62)."""
 	rows = frappe.get_all(
 		"Server Script",
-		filters={"script_type": ["in", ["DocType Event", "API"]]},
-		fields=["name", "script_type", "reference_doctype", "doctype_event", "api_method", "script", "module", "modified", "disabled"],
+		filters={"script_type": ["in", list(SCRIPT_TYPES)]},
+		fields=[
+			"name", "script_type", "reference_doctype", "doctype_event", "api_method", "event_frequency", "script", "module",
+			"modified", "disabled",
+		],
 		order_by="name asc",
 	)
 	mine = [r for r in rows if _names_doctype(r, doctype)]
@@ -441,7 +457,7 @@ def server_script_items(doctype: str) -> dict:
 	label_of = _labeler(doctype)
 	for r in mine:
 		tag = origin.record_tag(r.module, False)
-		event = r.doctype_event if r.script_type == "DocType Event" else f"API {r.api_method}"
+		event = _script_event(r)
 		src = origin.record_source("Server Script", r.name, r.modified)
 		# a disabled script is still the consultant's to judge (R65): listed, flagged, never counted as running
 		out["scripts"].append(
@@ -474,8 +490,21 @@ def server_script_items(doctype: str) -> dict:
 	return out
 
 
-def _names_doctype(row, doctype: str) -> bool:
+SCRIPT_TYPES = ("DocType Event", "Permission Query", "API", "Scheduler Event")
+
+
+def _script_event(row) -> str:
 	if row.script_type == "DocType Event":
+		return row.doctype_event
+	if row.script_type == "API":
+		return f"API {row.api_method}"
+	if row.script_type == "Scheduler Event":
+		return f"Scheduler {row.event_frequency or ''}".strip()
+	return row.script_type
+
+
+def _names_doctype(row, doctype: str) -> bool:
+	if row.script_type in ("DocType Event", "Permission Query"):
 		return row.reference_doctype == doctype
 	return f'"{doctype}"' in (row.script or "") or f"'{doctype}'" in (row.script or "")
 
@@ -495,7 +524,7 @@ def _created(tree, row, doctype: str, tag: str, src: dict) -> list[dict]:
 			{
 				"key": f"created:server_script:{row.name}:{h.source_line - 1}",
 				"to_doctype": h.to_doctype,
-				"via": f"Server Script ({row.doctype_event or row.api_method}){' — disabled' if row.disabled else ''}",
+				"via": f"Server Script ({_script_event(row)}){' — disabled' if row.disabled else ''}",
 				"link_field": h.link_field,
 				"origin": tag,
 				"source": {**src, "line": h.source_line - 1},

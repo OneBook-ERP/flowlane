@@ -50,6 +50,7 @@ def scan_sources(sources: list[dict]) -> dict:
 		text=True,
 		timeout=TIMEOUT,
 		check=False,
+		env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},  # no NODE_OPTIONS or other pre-load hooks (M13)
 	)
 	if done.returncode:
 		raise ParserUnavailable(done.stderr.strip().splitlines()[-1] if done.stderr.strip() else "node failed")
@@ -79,8 +80,8 @@ def js_sources(doctype: str, json_path: str | None) -> list[dict]:
 			)
 	for row in frappe.get_all(
 		"Client Script",
-		filters={"dt": doctype, "enabled": 1},
-		fields=["name", "script", "view", "module", "modified"],
+		filters={"dt": doctype},
+		fields=["name", "enabled", "script", "view", "module", "modified"],
 		order_by="name asc",
 	):
 		out.append(
@@ -91,12 +92,14 @@ def js_sources(doctype: str, json_path: str | None) -> list[dict]:
 				"origin": origin.record_tag(row.module, False),
 				"record": origin.record_source("Client Script", row.name, row.modified),
 				"view": row.view,
+				"disabled": not row.enabled,
 			}
 		)
 	return out
 
 
 def _read(path: str) -> str | None:
+	origin.note_file(path)
 	try:
 		with open(path, encoding="utf-8") as f:
 			return f.read()
@@ -108,6 +111,10 @@ def js_items(doctype: str, json_path: str | None) -> dict:
 	"""{buttons, dynamic, handlers, rules, scripts, notes} of the step's JavaScript."""
 	sources = js_sources(doctype, json_path)
 	out = {"buttons": [], "dynamic": [], "handlers": [], "rules": [], "scripts": [], "notes": []}
+	for src in sources:
+		if src.get("disabled"):  # listed and flagged (R65), never read for items: it does not run
+			out["scripts"].append(_script_item(src))
+	sources = [s for s in sources if not s.get("disabled")]
 	try:
 		results = scan_sources([{"key": s["key"], "code": s["code"]} for s in sources])
 	except (ParserUnavailable, subprocess.TimeoutExpired, OSError, ValueError) as e:
@@ -116,15 +123,26 @@ def js_items(doctype: str, json_path: str | None) -> dict:
 	for src in sources:
 		result = results.get(src["key"]) or {"ok": False, "error": "no result"}
 		if src["kind"] == "Client Script":
-			out["scripts"].append(
-				compact({"key": src["key"], "name": src["record"]["name"], "view": src["view"], "origin": src["origin"], "source": src["record"]})
-			)
+			out["scripts"].append(_script_item(src))
 		if not result.get("ok"):
 			out["notes"].append(f"{src['key']} does not parse: {result.get('error')}")
 			continue
 		_add_items(out, doctype, src, result)
 	_link_transitions(out["buttons"], doctype)
 	return out
+
+
+def _script_item(src: dict) -> dict:
+	return compact(
+		{
+			"key": src["key"],
+			"name": src["record"]["name"],
+			"view": src["view"],
+			"disabled": src.get("disabled"),
+			"origin": src["origin"],
+			"source": src["record"],
+		}
+	)
 
 
 def _source(src: dict, line: int) -> dict:
@@ -200,6 +218,7 @@ def _link_transitions(buttons: list[dict], doctype: str) -> None:
 			"Intel Transition",
 			filters={"active": 1, "method": ["in", sorted(methods)]},
 			fields=["name", "from_doctype", "to_doctype", "kind", "method"],
+			order_by="name asc",
 		)
 		if methods
 		else []
@@ -223,4 +242,4 @@ def _link_transitions(buttons: list[dict], doctype: str) -> None:
 			if t.get("doctype") and t["doctype"] != doctype:
 				links.append({"to": t["doctype"], "kind": t["kind"], "direction": "out"})
 		if links:
-			b["transitions"] = links
+			b["transitions"] = sorted(links, key=lambda x: (x.get("transition") or "", x["to"], x["kind"] or ""))

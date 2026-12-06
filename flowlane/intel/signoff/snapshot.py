@@ -45,9 +45,11 @@ def build_snapshot(map: str, schema: int = SNAPSHOT_SCHEMA) -> dict:
 
 
 def _step_cards(cycle: str, step_rows: list) -> dict:
-	"""step_id -> frozen step card of every step backed by a DocType of this site (manual steps have none)."""
+	"""step_id -> frozen step card of every step backed by a DocType of this site (manual steps have none). Built fresh
+	(never from the card cache); a card that cannot be built stops the snapshot with the reason, so an error is never
+	signed (R59a)."""
 	from flowlane.intel.nodes import node_id, split
-	from flowlane.intel.stepcard.card import frozen_card, node_card
+	from flowlane.intel.stepcard.card import StepCardError, frozen_card, node_card
 
 	out = {}
 	for s in step_rows:
@@ -55,10 +57,14 @@ def _step_cards(cycle: str, step_rows: list) -> dict:
 			continue
 		node = s.step_id if split(s.step_id or "")[0] == s.erpnext_doctype else node_id(s.erpnext_doctype, s.intel_subtype)
 		try:
-			out[s.step_id] = frozen_card(node_card(cycle, node))
-		except Exception:
+			out[s.step_id] = frozen_card(node_card(cycle, node, fresh=True))
+		except StepCardError:
+			raise
+		except Exception as e:
 			frappe.log_error(title=f"Intel step card failed: {node}")
-			out[s.step_id] = {"doctype": s.erpnext_doctype, "error": "step card could not be read"}
+			raise StepCardError(
+				frappe._("Step card for {0} could not be built ({1}); the pack was not created.").format(node, e)
+			) from e
 	return out
 
 

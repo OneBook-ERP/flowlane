@@ -36,19 +36,24 @@ def submit_for_review(map: str, signatories: list[dict], diagram_svg: str = "") 
 	prev_snap = json.loads(previous.snapshot) if previous else None
 	prev_hashes = json.loads(previous.lane_hashes) if previous else {}
 	rows = _signatory_rows(signatories, hashes, previous, prev_hashes)
+	change_summary = diff_snapshots(prev_snap, snap)
+	upgrade = bool(prev_snap) and prev_snap.get("schema", 1) < snap.get("schema", 1)
+	if upgrade:
+		# every lane re-signs once because step cards join the lanes (R59): say so, and version by the lanes alone (M1)
+		change_summary["schema_upgrade"] = True
 	pack = frappe.get_doc(
 		{
 			"doctype": PACK,
 			"process_map": map,
 			"cycle": m.intel_cycle,
 			"company": m.intel_company,
-			"version": _next_version(previous, hashes, prev_hashes),
+			"version": _next_version(previous, lane_hashes(_without_cards(snap)) if upgrade else hashes, prev_hashes),
 			"status": "In Review",
 			"snapshot": json.dumps(snap, sort_keys=True, separators=(",", ":")),
 			"content_hash": content_hash(snap),
 			"lane_hashes": json.dumps(hashes, sort_keys=True),
 			"previous_pack": previous.name if previous else None,
-			"change_summary": json.dumps(diff_snapshots(prev_snap, snap), sort_keys=True),
+			"change_summary": json.dumps(change_summary, sort_keys=True),
 			"diagram_svg": diagram_svg,
 			"submitted_by": frappe.session.user,
 			"submitted_on": now_datetime(),
@@ -68,6 +73,10 @@ def _previous_signed(cycle: str, company: str):
 		PACK, {"cycle": cycle, "company": company, "status": "Signed"}, "name", order_by="effective_from desc, creation desc"
 	)
 	return frappe.get_doc(PACK, name) if name else None
+
+
+def _without_cards(snap: dict) -> dict:
+	return {k: v for k, v in snap.items() if k not in ("schema", "step_cards")}
 
 
 def _next_version(previous, hashes: dict, prev_hashes: dict) -> str:

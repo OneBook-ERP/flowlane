@@ -61,7 +61,7 @@ class TestStepCardConfig(IntegrationTestCase):
 		).insert(ignore_permissions=True)
 		items = {i["fieldname"]: i for i in config.user_permission_fields(PO)}
 		self.assertEqual(items["currency"]["target"], "Currency")
-		self.assertGreaterEqual(items["currency"]["users"], 1)
+		self.assertNotIn("users", items["currency"])  # how many users is data, not design (R59a)
 		self.assertEqual(items["currency"]["origin"], "Configured")
 
 	def test_naming_series_options(self):

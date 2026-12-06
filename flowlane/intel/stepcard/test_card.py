@@ -1,4 +1,5 @@
 import json
+from unittest import mock
 
 import frappe
 
@@ -138,5 +139,126 @@ class TestStepCard(IntelDesignTestCase):
 		try:
 			with self.assertRaises(frappe.PermissionError):
 				get_step_card("P2P", PO)
+		finally:
+			frappe.set_user("Administrator")
+
+	# ------------------------------------------------------------ fix wave (review I2-I4)
+
+	def test_every_customisation_kind_listed(self):
+		frappe.db.savepoint("stepcard_kinds")
+		try:
+			frappe.get_doc(
+				{"doctype": "Notification", "__newname": "Intel SC off", "name": "Intel SC off", "document_type": PO, "event": "Submit",
+				 "channel": "System Notification", "enabled": 0, "subject": "x", "recipients": [{"receiver_by_role": "Purchase Manager"}]}
+			).insert(ignore_permissions=True)
+			for name, values in (
+				("Intel SC perm", {"script_type": "Permission Query", "reference_doctype": PO, "script": "conditions = '1=1'"}),
+				("Intel SC sched", {"script_type": "Scheduler Event", "event_frequency": "Daily", "script": "frappe.get_all('Purchase Order')"}),
+			):
+				frappe.get_doc({"doctype": "Server Script", "__newname": name, "name": name, "disabled": 1, **values}).insert(ignore_permissions=True)
+			c = card.build_card(PO)
+		finally:
+			frappe.db.rollback(save_point="stepcard_kinds")
+		scripts = {s["name"]: s for s in c["scripts"]["server"]}
+		self.assertEqual(scripts["Intel SC perm"]["event"], "Permission Query")
+		self.assertEqual(scripts["Intel SC sched"]["event"], "Scheduler Daily")
+		self.assertTrue(next(n for n in c["notifications"] if n["name"] == "Intel SC off")["disabled"])
+		self.assertIn("Notification | Intel SC off — disabled", {f"{i['kind']} | {i['label']}" for i in c["customisations"]})
+		events = {h["event"] for h in c["hooks"]}
+		self.assertTrue(any(e.startswith("doc_events[*]:") for e in events))  # every-DocType handlers (Standard, hidden by default)
+		if "intel_custom_demo" in frappe.get_installed_apps():
+			override = next(h for h in c["hooks"] if h["event"] == "override_whitelisted_methods")
+			self.assertEqual(override["origin"], "Custom")
+			self.assertIn("intel_custom_demo.overrides.make_purchase_receipt", override["handler"])
+			button = next(b for b in c["buttons"] if b["label"] == "Purchase Receipt")
+			self.assertEqual(button["overridden_by"]["app"], "intel_custom_demo")
+			self.assertEqual(button["origin"], "Custom")
+			self.assertTrue(all(t.get("overridden_by") == "intel_custom_demo" for t in button.get("transitions", []) if t.get("transition")))
+
+	def test_design_hash_stable(self):
+		design = self.make_design()
+		first = build_snapshot(design)
+		self.assertEqual(content_hash(first), content_hash(build_snapshot(design)))
+		frappe.db.savepoint("stepcard_up")
+		try:
+			allow = frappe.db.get_value("User Permission", {}, "allow") or "Company"
+			value = frappe.db.get_value(allow, {}, "name")
+			frappe.get_doc(
+				{"doctype": "User Permission", "user": "Administrator", "allow": allow, "for_value": value, "apply_to_all_doctypes": 1}
+			).insert(ignore_permissions=True)
+			self.assertEqual(content_hash(first), content_hash(build_snapshot(design)))  # a new user permission is data
+		finally:
+			frappe.db.rollback(save_point="stepcard_up")
+
+	def test_frozen_card_has_script_lists_and_no_code(self):
+		c = card.get_card(PO)
+		frozen = card.frozen_card(c)
+		self.assertEqual({s["name"] for s in frozen["scripts"]["server"]}, {s["name"] for s in c["scripts"]["server"]})
+		self.assertEqual({s["name"] for s in frozen["scripts"]["client"]}, {s["name"] for s in c["scripts"]["client"]})
+		self.assertEqual(len(frozen["notes"]), len(c["notes"]))
+		for section in card.FROZEN_SECTIONS:
+			for item in frozen[section]:
+				if (item.get("source") or {}).get("doctype") in card.SCRIPT_SOURCES:
+					self.assertNotIn("condition", item)
+		keys = set(_walk(frozen))
+		self.assertNotIn("users", keys)
+		self.assertTrue(all("key" in f for f in frozen["fields"]))
+
+	def test_snapshot_refuses_unreadable_card(self):
+		design = self.make_design()
+		with mock.patch.object(card, "node_card", side_effect=RuntimeError("boom")):
+			with self.assertRaises(card.StepCardError):
+				build_snapshot(design)
+		broken = {**card.get_card(PO), "notes": ["JavaScript not read: parser unavailable (node)"]}
+		with self.assertRaises(card.StepCardError):
+			card.frozen_card(broken)
+
+	def test_freeze_builds_fresh(self):
+		card.get_card(PO)  # cached now
+		with mock.patch.object(card, "build_card", wraps=card.build_card) as build:
+			card.get_card(PO)
+			self.assertEqual(build.call_count, 0)
+			card.get_card(PO, fresh=True)
+			self.assertEqual(build.call_count, 1)
+
+	def test_redacted_card(self):
+		fake = {
+			"rules": [
+				{"key": "r1", "condition": "doc.token == 'abc123'", "plain": 'Token is "abc123"', "source": {"doctype": "Server Script", "name": "S"}},
+				{"key": "r2", "condition": "self.status == 'Draft'", "source": {"file": "erpnext/x.py"}},
+			],
+			"assignments": [{"key": "a", "users": ["a@x.com", "b@x.com"], "condition": "owner == 'c@x.com'", "source": {"doctype": "Assignment Rule"}}],
+			"webhooks": [{"key": "w", "target": "POST hooks.example.com", "source": {"doctype": "Webhook"}}],
+			"who": {"workflow": {"transitions": [{"condition": "doc.x == 'y'", "plain": "x == y", "parsed": {"value": "y"}}]}},
+		}
+		red = card.redact(fake)
+		self.assertTrue(red["redacted"])
+		self.assertEqual(red["rules"][0]["condition"], 'doc.token == "…"')
+		self.assertNotIn("abc123", json.dumps(red))
+		self.assertEqual(red["rules"][1]["condition"], "self.status == 'Draft'")  # app code on disk is not site code
+		self.assertEqual(red["assignments"][0], {"key": "a", "user_count": 2, "condition": 'owner == "…"', "source": {"doctype": "Assignment Rule"}})
+		self.assertNotIn("example.com", json.dumps(red))
+		self.assertEqual(red["who"]["workflow"]["transitions"][0]["parsed"]["value"], card.MASK)
+
+	def test_api_membership_and_roles(self):
+		from flowlane.intel.signoff.test_pack import make_user
+
+		with self.assertRaises(frappe.PermissionError):
+			get_step_card("P2P", "User")  # not a step of the cycle
+		approver, reader, consultant = "intel-sc-appr@example.com", "intel-sc-read@example.com", "intel-sc-cons@example.com"
+		make_user(approver, "Intel Approver")
+		make_user(reader, "Intel Approver")
+		frappe.get_doc("User", reader).add_roles("Purchase User")
+		make_user(consultant, "Intel Consultant")
+		frappe.get_doc("User", consultant).add_roles("Purchase User")
+		try:
+			frappe.set_user(approver)  # may read the cycle, may not read Purchase Order
+			with self.assertRaises(frappe.PermissionError):
+				get_step_card("P2P", PO)
+			frappe.set_user(reader)
+			got = get_step_card("P2P", PO)
+			self.assertTrue(got.get("redacted"))
+			frappe.set_user(consultant)
+			self.assertFalse(get_step_card("P2P", PO).get("redacted"))
 		finally:
 			frappe.set_user("Administrator")
