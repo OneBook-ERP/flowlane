@@ -172,6 +172,43 @@ Governance reads what users actually did (`govern/links.py`, `cases.py`, `checks
 Optional live capture (`govern/capture.py`, off by default) records Intel Events on every save /
 submit / cancel; steps outside ERPNext come from manual entries or an **Intel Import Source**.
 
+## Step cards (inside each step)
+
+A cycle map says which documents follow which; the **step card** says what happens inside one step
+(`stepcard/`, roadmap §4.8). Open it from the explorer: click a node, tab *Step card*.
+
+| Section | What is listed | Read from |
+|---|---|---|
+| Who | lane and roles, permission rows (Custom DocPerm = Configured), active Workflow | DocPerm, Workflow |
+| Fields to fill | each field with mandatory / mandatory-if / shown-if / default / fetched-from / read-only / permlevel; child-table columns that are mandatory, listed or changed; Property Setter changes `property: <on disk> → <on site>`; JS field rules (`toggle_reqd`, `set_df_property`, `toggle_display`, `toggle_enable`, `set_query`); link fields restricted by User Permissions; Accounting Dimensions; naming (series, Document Naming Rules) | DocType JSON of the owning app vs `frappe.get_meta`, Custom Field, Property Setter, JS, User Permission, Accounting Dimension |
+| Rules that block | `frappe.throw`, `msgprint(raise_exception=…)`, `raise …Error(...)` with method, lifecycle events that reach it, nearest `if` (negated in an `else`) and message; Server Script throws; JS `frappe.throw` | controller class + bases in the same app, `override_doctype_class`, `doc_events` handlers, Server Scripts, form JS / Client Scripts |
+| Buttons to next step | `add_custom_button(label, handler, group)`, followed into same-file functions to the `open_mapped_doc` / `frappe.call` method or `new_doc` DocType, linked to the Intel Transition with that method; documents created by code or Server Scripts | form JS, `doctype_js` hooks, Client Scripts, Code transitions |
+| Notifications & assignments | Notification (event, condition, recipients), Assignment Rule, Auto Repeat, Webhook (host only) | DB |
+| Print | Print Formats, the default one | Print Format, Property Setter |
+| Customisations | every non-Standard item in one list | all of the above |
+
+- **Tags:** *Standard* = shipped by a standard app (Intel Settings › Standard Apps); *Configured* = a record made on this
+  site (user-made Custom Field / Property Setter, scripts, Notification, Workflow, …; a field an Accounting Dimension made
+  counts as Configured); *Custom* = code or fixtures of a non-standard app. Each item names its source: `app/file:line`
+  or `<DocType> <record> · modified <date>`.
+- **Low noise:** by default only Configured / Custom items and mandatory fields show; *Show standard* lists the rest.
+  A sub-type or status node (`Stock Entry·Manufacture`) shows its DocType's card; items whose condition names only a
+  sibling value are hidden.
+- **Parsing:** Python with `ast`, JavaScript with acorn in a `node` subprocess (`stepcard/js_scan.cjs`, acorn from
+  `frontend/node_modules`, else Frappe's). Nothing is imported or run. Without node or acorn the card says "JavaScript
+  not read". Server Scripts are listed even when disabled (record or bench); the card flags them.
+- **Storage:** computed on demand and cached in Redis per DocType under a stamp (config records' count and last change,
+  code file times, last extractor run); the extractor does no card work. API: `flowlane.intel.api.stepcard.get_step_card`.
+- **Signed packs:** new snapshots (`schema: 2`) freeze each step's low-noise card (`step_cards`; no dates, no line
+  numbers). Packs signed before keep their snapshot and hash; the pack page lists frozen cards and what changed per step.
+- **Not read (yet):** CRM's `CRM Form Script` and Vue UI, rules reached only through other apps' base classes, buttons
+  whose handler lives in another JS file (ERPNext's shared transaction controller).
+- **Demo:** `demo/stepcard_demo.py` (`setup` / `teardown`) adds user-made Purchase Order customisations: Custom Fields
+  `custom_capex` / `custom_budget_code`, Property Setter `schedule_date.reqd 0 → 1`, Client Script (Goods Receipt Note
+  button, budget code `toggle_reqd`, project `set_query`), Server Script (capex budget check, ToDo; saved disabled,
+  since an enabled one breaks every PO save on a bench without server scripts), Notification,
+  Assignment Rule, Print Format. All inert for existing documents and governance.
+
 ## Custom apps
 
 **Captured automatically**
@@ -229,6 +266,7 @@ DocType outside the cycle (Material Request in O2C) is listed in the step panel 
 | `design/` | To-Be design generation, regeneration, cloning, write guard |
 | `signoff/` | Canonical snapshot, hashes, diff, signed pack, PDF, SVG sanitiser |
 | `govern/` | Capture, back-fill, link mining, cases, checks, stats, audit report |
+| `stepcard/` | Step cards: field diff, Python / JS rules, site configuration, cache, frozen cards |
 | `api/` | Whitelisted endpoints for the `/flowlane/intel` pages |
 | `demo/` | Demo-data generator, ground truth and `verify()` |
 

@@ -478,7 +478,30 @@ Configured / Custom items and mandatory fields (plus Who) show, with "N standard
 - R63 Webhook URL shown as host only (query strings carry secrets).
 - R64 Frappe CRM `CRM Form Script` and its Vue UI are not read (CRM steps show Python, DB config and standard Desk JS
   only) — backlog.
-- R65 Server Scripts are listed even when the bench has them disabled; the card notes they do not run.
+- R65 Server Scripts are listed even when disabled (record or bench); the card flags them and notes they do not run.
+
+#### 4.8.7 As built (2026-12-06)
+
+- Built as designed (`stepcard/`: `origin`, `fields`, `config`, `pyrules`, `jsscan` + `js_scan.cjs`, `card`; API
+  `api/stepcard.get_step_card`). Purchase Order card: 155 field items, 128 Python rules (PO → BuyingController →
+  SubcontractingController → StockController → AccountsController → TransactionBase → StatusUpdater), 17 form-JS
+  buttons (Create → Purchase Receipt / Invoice / Subcontracting Order linked to their Mapper transitions; Get Items From
+  → incoming MR / SQ mappers). Cold build ≈ 1.1 s, cached ≈ 15 ms; JS scan of PO form JS ≈ 70 ms in one node call.
+  Extraction unchanged (no card work): 6.8 s before, 5.7–7.9 s after.
+- **Schema-1 rebuild (R66):** `build_snapshot(map, schema=1)` builds the pre-card shape. The regression guards that
+  rebuild an unedited signed design (test_snapshot, test_status) now rebuild at the schema the pack was signed with;
+  the submit dialog uses schema 1 (lanes only, no card work).
+- **Dimension fields:** a system-generated Custom Field that an Accounting Dimension made reads Configured ("Accounting
+  Dimension Branch"), not Standard.
+- **Sub-type scope:** longest value first, so `Material Transfer for Manufacture` does not count as `Material Transfer`.
+- **R67 — PDF unchanged:** frozen cards are shown on the pack page, not in the PDF (keeps the pack 4–8 pages) — cost if
+  wrong: a signatory reading only the PDF does not see field / rule detail.
+- **Demo:** `demo/stepcard_demo.py` on Purchase Order (two Custom Fields, `schedule_date.reqd 0 → 1`, Client Script,
+  Server Script saved *disabled* — an enabled DocType Event script raises `ServerScriptNotEnabled` on every PO save of a
+  bench that disables scripts, which broke the governance tests on the first try —, Notification, Assignment Rule, Print Format); governance numbers and verify unchanged.
+- **Backlog:** buttons whose handler lives in another JS file (ERPNext `transaction.js`: Payment, Payment Request) show
+  no target; child-DocType Client Scripts and `CRM Form Script` are not read; rules in other apps' base classes are not
+  followed; cards are not precomputed for the landscape.
 
 ## 5. Later steps (outline)
 
