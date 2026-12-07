@@ -9,3 +9,4 @@ flowlane.patches.rehash_intel_exceptions_with_cycle
 flowlane.patches.clear_unscoped_intel_stats
 flowlane.patches.intel_step_codes_backfill
 flowlane.patches.intel_register_migrate_gaps
+flowlane.patches.intel_pack_stage_full

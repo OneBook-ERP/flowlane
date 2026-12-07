@@ -22,7 +22,7 @@
 <table class="meta">
  <tr><td>Client / company</td><td>{{ snap.company }}</td></tr>
  <tr><td>Cycle</td><td>{{ snap.cycle }}</td></tr>
- <tr><td>Version</td><td>{{ pack.version }}</td></tr>
+ <tr><td>Version</td><td>{{ pack.version }}{% if stage != "Full" %} &middot; stage {{ stage }}{% if stage == "A" %} (scope &amp; standard flow){% else %} (requirements &amp; tests){% endif %}{% endif %}</td></tr>
  <tr><td>Status</td><td><b>{{ pack.status }}</b>{% if pack.effective_from %} &middot; effective {{ effective }}{% endif %}</td></tr>
  <tr><td>Content hash</td><td>{{ short_hash }} <span class="muted">(sha256, first 12 characters)</span></td></tr>
  <tr><td>Paths covered</td><td>{{ snap.variants | join(", ") or "Standard" }}</td></tr>
@@ -57,12 +57,27 @@
 {% endif %}
 
 <div class="page-break"></div>
-<h2 style="margin-top:0">Gap register</h2>
-{% if snap.gaps %}
+{% if stage == "B" %}
+<h2 style="margin-top:0">Requirement &amp; gap register</h2>
+{% if snap.requirements %}
+<table><tr><th>ID</th><th>Step</th><th>Requirement</th><th>MoSCoW</th><th>Disposition</th></tr>
+ {% for r in snap.requirements|sort(attribute="req_id") %}<tr><td>{{ r.req_id }}</td><td>{{ r.step_code or "" }}</td><td>{{ r.story }}
+  {% for e in elements.get(r.req_id, [])|sort(attribute="gap_id") %}<br><span class="muted">{{ e.gap_id.split("-")[-1] }} &middot; {{ e.behaviour }} &mdash; {{ e.fix_type or "?" }} &middot; {{ e.tier or "?" }} &middot; {{ e.size or "?" }}{% if e.solution_note %} &mdash; {{ e.solution_note }}{% endif %}</span>{% endfor %}
+  {% if r.reject_reason %}<br><span class="rejected">Rejected: {{ r.reject_reason }}</span>{% endif %}</td>
+  <td>{{ r.moscow }}</td><td>{{ r.disposition }}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="muted">No requirements recorded.</p>{% endif %}
+{% else %}
+{% if snap.context %}<h2 style="margin-top:0">Business context</h2>
+<ul>{% for c in snap.context %}<li><b>{{ c.kind }}</b>: {{ c.text }}{% if c.measure %} &mdash; {{ c.measure }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+<h2{% if not snap.context %} style="margin-top:0"{% endif %}>Gap register</h2>
+{% if "gaps" not in snap or (stage == "A" and not snap.gaps) %}<p class="muted">Gaps are signed in stage B (requirement register).</p>
+{% elif snap.gaps %}
 <table><tr><th>Step</th><th>Type</th><th>Gap</th><th>Acceptance test</th></tr>
  {% for g in snap.gaps %}<tr><td>{{ step_name.get(g.step_id) or "Whole process" }}</td><td>{{ g.gap_type }}</td><td>{{ g.title }}</td><td>{{ g.acceptance_test or "" }}</td></tr>{% endfor %}
 </table>
 {% else %}<p class="muted">No gaps recorded.</p>{% endif %}
+{% endif %}
 
 <h2>Integrations and off-system steps</h2>
 {% if integrations %}

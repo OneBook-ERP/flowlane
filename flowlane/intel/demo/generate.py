@@ -607,13 +607,13 @@ def _design(company: str, variants: list[str], start, commit: bool, cycle: str =
 	from flowlane.intel.signoff import pack as pack_module
 
 	pack_doctype = pack_module.PACK
-	signed = frappe.db.get_value(pack_doctype, {"cycle": cycle, "company": company, "status": "Signed"}, "name", order_by="creation desc")
+	signed = frappe.db.get_value(pack_doctype, {"cycle": cycle, "company": company, "status": "Signed", "stage": ["in", pack_module.GOVERNED_STAGES]}, "name", order_by="creation desc")
 	m = design_generate._existing_map(cycle, company)
 	have = json.loads(frappe.db.get_value("Flowlane Process Map", m, "intel_variants") or "[]") if m else []
 	if signed and set(variants) <= set(have):
 		return {"map": m, "pack": signed, "note": "already designed and signed"}
 	frappe.set_user("Administrator")
-	for name in frappe.get_all(pack_doctype, filters={"cycle": cycle, "company": company, "status": "In Review"}, pluck="name"):
+	for name in frappe.get_all(pack_doctype, filters={"cycle": cycle, "company": company, "status": "In Review", "stage": ["in", pack_module.GOVERNED_STAGES]}, pluck="name"):
 		pack_module.withdraw(name)
 	m = design_generate.generate_tobe(cycle, company, variants[:1])
 	if variants[1:]:

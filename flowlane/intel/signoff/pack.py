@@ -9,12 +9,19 @@ from frappe.utils.synchronization import filelock
 
 from flowlane.flowlane_intel.doctype.intel_signed_pack.intel_signed_pack import FLAG
 from flowlane.intel.signoff.diff import diff_snapshots
-from flowlane.intel.signoff.snapshot import OVERALL, build_snapshot, content_hash, lane_hashes
+from flowlane.intel.signoff import stages
+from flowlane.intel.signoff.snapshot import OVERALL, SINCE_SCHEMA, UNTIL_SCHEMA, build_snapshot, content_hash, lane_hashes
 from flowlane.intel.signoff.svg import sanitize_svg
 
 PACK = "Intel Signed Pack"
 CONSULTANT_ROLES = ("Intel Consultant", "System Manager")
 APPROVER_ROLE = "Intel Approver"
+# A pack's stage group is the set it versions and supersedes with; governance reads GOVERNED_STAGES only (R72).
+GOVERNED_STAGES = stages.GOVERNED_STAGES
+
+
+def stage_group(stage: str | None) -> tuple[str, ...]:
+	return ("B",) if stage == "B" else GOVERNED_STAGES
 
 
 def _require_consultant() -> None:
@@ -22,10 +29,13 @@ def _require_consultant() -> None:
 		frappe.throw(frappe._("Only an Intel Consultant can do this"), frappe.PermissionError)
 
 
-def submit_for_review(map: str, signatories: list[dict], diagram_svg: str = "", js_unread_reason: str = "") -> str:
+def submit_for_review(map: str, signatories: list[dict], diagram_svg: str = "", js_unread_reason: str = "", stage: str = "A") -> str:
 	"""`js_unread_reason`: the consultant's acknowledgement when a step's JavaScript cannot be read on this bench; it is
-	frozen into that step's card (R59c). Without it such a submit is refused with the reason."""
+	frozen into that step's card (R59c). Without it such a submit is refused with the reason. `stage` B needs the
+	current signed A and no blockers (R73); it is versioned in its own group and never governed."""
 	_require_consultant()
+	if stage not in ("A", "B"):
+		frappe.throw(frappe._("Stage must be A or B"))
 	js_unread_reason = " ".join((js_unread_reason or "").split())
 	if len(js_unread_reason) > 500:
 		frappe.throw(frappe._("The reason for submitting without JavaScript may be at most 500 characters"))
@@ -33,18 +43,26 @@ def submit_for_review(map: str, signatories: list[dict], diagram_svg: str = "", 
 	m = frappe.db.get_value("Flowlane Process Map", map, ["intel_role", "intel_cycle", "intel_company"], as_dict=True)
 	if not m or not m.intel_role:
 		frappe.throw(frappe._("{0} is not a Process Intel design").format(map))
-	snap = build_snapshot(map, js_unread_reason=js_unread_reason)
-	if not snap["steps"]:
-		frappe.throw(frappe._("The design has no steps; add steps before submitting for review"))
+	base_pack = None
+	if stage == "B":
+		base_pack = stages.current_a_pack(map)
+		blockers = stages.stage_b_blockers(map, base_pack)
+		if blockers:
+			frappe.throw("<br>".join(blockers), title=frappe._("Stage B cannot be submitted"))
+		snap = build_snapshot(map, stage="B", base_hash=frappe.db.get_value(PACK, base_pack, "content_hash"))
+	else:
+		snap = build_snapshot(map, js_unread_reason=js_unread_reason)
+		if not snap["steps"]:
+			frappe.throw(frappe._("The design has no steps; add steps before submitting for review"))
 	hashes = lane_hashes(snap)
-	previous = _previous_signed(m.intel_cycle, m.intel_company)
+	previous = _previous_signed(m.intel_cycle, m.intel_company, stage)
 	prev_snap = json.loads(previous.snapshot) if previous else None
 	prev_hashes = json.loads(previous.lane_hashes) if previous else {}
 	rows = _signatory_rows(signatories, hashes, previous, prev_hashes)
 	change_summary = diff_snapshots(prev_snap, snap)
 	upgrade = bool(prev_snap) and prev_snap.get("schema", 1) < snap.get("schema", 1)
 	if upgrade:
-		# every lane re-signs once because step cards join the lanes (R59): say so, and version by the lanes alone (M1)
+		# every lane re-signs once because new keys join the lanes (R59, R71): say so, and version by the lanes alone (M1)
 		change_summary["schema_upgrade"] = True
 	pack = frappe.get_doc(
 		{
@@ -52,7 +70,10 @@ def submit_for_review(map: str, signatories: list[dict], diagram_svg: str = "", 
 			"process_map": map,
 			"cycle": m.intel_cycle,
 			"company": m.intel_company,
-			"version": _next_version(previous, lane_hashes(_without_cards(snap)) if upgrade else hashes, prev_hashes),
+			"stage": stage,
+			"base_pack": base_pack,
+			"app_versions": json.dumps(app_versions(), sort_keys=True),
+			"version": _next_version(previous, lane_hashes(_project(snap, prev_snap)) if upgrade else hashes, prev_hashes),
 			"status": "In Review",
 			"snapshot": json.dumps(snap, sort_keys=True, separators=(",", ":")),
 			"content_hash": content_hash(snap),
@@ -66,22 +87,44 @@ def submit_for_review(map: str, signatories: list[dict], diagram_svg: str = "", 
 		}
 	)
 	with filelock(f"intel_pack_{scrub(m.intel_cycle)}_{scrub(m.intel_company)}"):
-		if frappe.db.exists(PACK, {"cycle": m.intel_cycle, "company": m.intel_company, "status": "In Review"}):
+		if frappe.db.exists(PACK, {"cycle": m.intel_cycle, "company": m.intel_company, "status": "In Review", "stage": ["in", stage_group(stage)]}):
 			frappe.throw(frappe._("A pack for this design is already In Review; withdraw it first"))
 		with _pack_write():
 			pack.insert(ignore_permissions=True)
 	return pack.name
 
 
-def _previous_signed(cycle: str, company: str):
+def app_versions() -> dict:
+	"""{app: version} of the installed apps at submit: frozen on the pack, never hashed (R77)."""
+	out = {}
+	for app in frappe.get_installed_apps():
+		try:
+			out[app] = str(frappe.get_attr(f"{app}.__version__"))
+		except Exception:
+			out[app] = None
+	return out
+
+
+def _previous_signed(cycle: str, company: str, stage: str = "A"):
 	name = frappe.db.get_value(
-		PACK, {"cycle": cycle, "company": company, "status": "Signed"}, "name", order_by="effective_from desc, creation desc"
+		PACK,
+		{"cycle": cycle, "company": company, "status": "Signed", "stage": ["in", stage_group(stage)]},
+		"name",
+		order_by="effective_from desc, creation desc",
 	)
 	return frappe.get_doc(PACK, name) if name else None
 
 
-def _without_cards(snap: dict) -> dict:
-	return {k: v for k, v in snap.items() if k not in ("schema", "step_cards")}
+def _project(snap: dict, prev_snap: dict) -> dict:
+	"""The new snapshot seen at the previous pack's schema, for versioning across a schema upgrade: keys the old schema
+	did not have are dropped, step codes stripped, and the gaps stage A no longer carries taken from the old pack."""
+	schema = prev_snap.get("schema", 1)
+	out = {k: v for k, v in snap.items() if SINCE_SCHEMA.get(k, 1) <= schema}
+	if schema < 3 and "steps" in out:
+		out["steps"] = [{k: v for k, v in s.items() if k != "step_code"} for s in out["steps"]]
+	if "gaps" in prev_snap and "gaps" not in out and UNTIL_SCHEMA.get("gaps", 99) >= schema:
+		out["gaps"] = prev_snap["gaps"]
+	return out
 
 
 def _next_version(previous, hashes: dict, prev_hashes: dict) -> str:
@@ -173,7 +216,9 @@ def _fully_signed(doc) -> bool:
 def _sign(doc) -> None:
 	doc.status, doc.effective_from = "Signed", now_datetime()
 	older = frappe.get_all(
-		PACK, filters={"cycle": doc.cycle, "company": doc.company, "status": "Signed", "name": ["!=", doc.name]}, pluck="name"
+		PACK,
+		filters={"cycle": doc.cycle, "company": doc.company, "status": "Signed", "name": ["!=", doc.name], "stage": ["in", stage_group(doc.stage)]},
+		pluck="name",
 	)
 	for name in older:
 		frappe.db.set_value(PACK, name, "status", "Superseded")

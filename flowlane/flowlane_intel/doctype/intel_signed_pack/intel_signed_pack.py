@@ -4,7 +4,7 @@ from frappe.model.document import Document
 from flowlane.intel.signoff.svg import sanitize_svg
 
 FROZEN_STATUSES = ("In Review", "Signed", "Superseded")
-FROZEN_FIELDS = ("process_map", "cycle", "company", "version", "snapshot", "content_hash", "lane_hashes", "previous_pack", "change_summary", "diagram_svg")
+FROZEN_FIELDS = ("process_map", "cycle", "company", "version", "snapshot", "content_hash", "lane_hashes", "previous_pack", "change_summary", "diagram_svg", "stage", "base_pack", "app_versions")
 FLAG = "intel_pack_write"
 
 

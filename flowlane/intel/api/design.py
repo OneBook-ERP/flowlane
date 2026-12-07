@@ -23,6 +23,7 @@ ENTITIES = {
 	"rule": "Intel Rule",
 	"role_row": "Intel Role Matrix Row",
 	"scope": "Intel Scope Item",
+	"context": "Intel Context Item",
 }
 
 

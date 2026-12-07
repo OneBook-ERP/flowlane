@@ -29,15 +29,9 @@ class TestSnapshot(IntelDesignTestCase):
 		step = next(s for s in snap["steps"] if s["lane"] == lanes[0])
 		step_name = frappe.db.get_value("Flowlane Map Step", {"process_map": self.map, "step_id": step["step_id"]})
 		with intel_write():
+			# a rule on the step (stage A content): gaps left the A snapshot for the register in schema 3 (R71)
 			frappe.get_doc(
-				{
-					"doctype": "Intel Gap",
-					"process_map": self.map,
-					"map_step": step_name,
-					"gap_type": frappe.get_meta("Intel Gap").get_field("gap_type").options.split("\n")[0],
-					"title": "Touch",
-					"acceptance_test": "x",
-				}
+				{"doctype": "Intel Rule", "process_map": self.map, "map_step": step_name, "rule_type": "Other", "plain_text": "Touch", "source": "Consultant"}
 			).insert(ignore_permissions=True)
 		before, after = lane_hashes(snap), lane_hashes(build_snapshot(self.map))
 		self.assertNotEqual(before[lanes[0]], after[lanes[0]])

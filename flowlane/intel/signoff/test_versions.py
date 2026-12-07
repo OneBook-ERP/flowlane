@@ -13,10 +13,9 @@ class TestVersions(PackTestCase):
 		snap = build_snapshot(self.map)
 		step_id = next(s["step_id"] for s in snap["steps"] if s["lane"] == lane)
 		step = frappe.db.get_value("Flowlane Map Step", {"process_map": self.map, "step_id": step_id})
-		gap_type = frappe.get_meta("Intel Gap").get_field("gap_type").options.split("\n")[0]
-		with intel_write():
+		with intel_write():  # a rule on the lane's step: stage A content since gaps moved to the register (R71)
 			frappe.get_doc(
-				{"doctype": "Intel Gap", "process_map": self.map, "map_step": step, "gap_type": gap_type, "title": title, "acceptance_test": "x"}
+				{"doctype": "Intel Rule", "process_map": self.map, "map_step": step, "rule_type": "Other", "plain_text": title, "source": "Consultant"}
 			).insert(ignore_permissions=True)
 
 	def lanes(self) -> list[str]:

@@ -9,6 +9,7 @@ from flowlane.intel.govern import capture, job
 from flowlane.intel.govern.imports import import_csv
 from flowlane.intel.govern.manual import add_manual_event as _add_manual_event
 from flowlane.intel.graph.site_config import role_family
+from flowlane.intel.signoff.stages import GOVERNED_STAGES
 
 SETTINGS, LANE, SOURCE = "Intel Settings", "Intel User Lane", "Intel Import Source"
 SETUP_ROLES = ("System Manager", "Intel Consultant")
@@ -60,7 +61,7 @@ def _user_lanes() -> list:
 def known_lanes() -> list[str]:
 	"""Lanes named by the signed packs: what a user can be mapped to."""
 	lanes: list = []
-	for snapshot in frappe.get_all("Intel Signed Pack", filters={"status": ["in", ["Signed", "Superseded"]]}, pluck="snapshot"):
+	for snapshot in frappe.get_all("Intel Signed Pack", filters={"status": ["in", ["Signed", "Superseded"]], "stage": ["in", GOVERNED_STAGES]}, pluck="snapshot"):
 		snap = json.loads(snapshot)
 		for lane in [s["lane"] for s in snap.get("steps", [])] + [r["lane"] for r in snap.get("roles", [])]:
 			if lane and lane not in lanes:

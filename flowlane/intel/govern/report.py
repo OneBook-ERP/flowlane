@@ -11,6 +11,7 @@ from pypika.functions import Count
 from flowlane.intel import nodes
 from flowlane.intel.api import pack as pack_api
 from flowlane.intel.govern.cases import NEW
+from flowlane.intel.signoff.stages import GOVERNED_STAGES
 
 CASE, EXC, EDGE, NODE, PACK = "Intel Case", "Intel Exception", "Intel Edge Stat", "Intel Node Stat", "Intel Signed Pack"
 NOT_CHECKED = "approval not checked"
@@ -255,7 +256,7 @@ def _deviation_edge(index: int, from_id: str, to_id: str, count: int, median_hou
 
 
 def pack_versions(pack) -> list:
-	return frappe.get_all(PACK, filters={"cycle": pack.cycle, "company": pack.company, "status": ["in", ["Signed", "Superseded"]]}, fields=["name", "version", "status", "content_hash", "effective_from"], order_by="effective_from asc, creation asc")
+	return frappe.get_all(PACK, filters={"cycle": pack.cycle, "company": pack.company, "status": ["in", ["Signed", "Superseded"]], "stage": ["in", GOVERNED_STAGES]}, fields=["name", "version", "status", "content_hash", "effective_from"], order_by="effective_from asc, creation asc")
 
 
 def snapshot_of(pack) -> dict:

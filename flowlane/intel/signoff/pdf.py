@@ -15,17 +15,20 @@ from flowlane.intel.signoff.svg import sanitize_svg
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "templates" / "intel_pack.html"
 PACK = "Intel Signed Pack"
-SECTIONS = ("steps", "connections", "rules", "roles", "gaps", "scope")
+SECTIONS = ("steps", "connections", "rules", "roles", "gaps", "scope", "context", "requirements", "gap_elements")
+FLOW_KEYS = ("cycle", "company", "variants", "steps", "connections", "rules", "roles", "scope", "gates")
 
 
 def render_pack_html(pack: str) -> str:
 	doc = frappe.get_doc(PACK, pack)
-	snap = json.loads(doc.snapshot)
+	snap = _view(doc)
 	change = json.loads(doc.change_summary or "{}")
 	context = {
 		"pack": doc,
 		"short_hash": doc.content_hash[:12],
 		"snap": snap,
+		"stage": doc.get("stage") or "Full",
+		"elements": _elements_by_req(snap),
 		"step_name": {s["step_id"]: s["name"] for s in snap["steps"]},
 		"signatories": [_signatory(r) for r in doc.signatories],
 		"summary": _summary(snap),
@@ -40,6 +43,25 @@ def render_pack_html(pack: str) -> str:
 	}
 	# autoescape: rule and gap text is user input and must not run in the PDF renderer
 	return Environment(autoescape=True).from_string(TEMPLATE.read_text()).render(context)
+
+
+def _view(doc) -> dict:
+	"""What the PDF shows: the pack's snapshot; a stage-B pack also the flow of the A it was signed on (read-only)."""
+	snap = json.loads(doc.snapshot)
+	base = {}
+	if doc.get("stage") == "B" and doc.get("base_pack"):
+		base = json.loads(frappe.db.get_value(PACK, doc.base_pack, "snapshot") or "{}")
+	view = {k: base.get(k, []) for k in FLOW_KEYS}
+	view.update({"variants": base.get("variants", []), "scope": base.get("scope", []), "gaps": []})
+	view.update(snap)
+	return view
+
+
+def _elements_by_req(snap: dict) -> dict:
+	out = {}
+	for e in snap.get("gap_elements", []):
+		out.setdefault(e["req_id"], []).append(e)
+	return out
 
 
 _ROOT = re.compile(r"<svg\b[^>]*>", re.I)
@@ -80,10 +102,13 @@ def _signatory(row) -> dict:
 
 
 def _summary(snap: dict) -> str:
+	if snap.get("stage") == "B":
+		reqs = snap.get("requirements", [])
+		return f"{len(reqs)} requirements + {len(snap.get('gap_elements', []))} gap elements on {snap['cycle']}"
 	deviations = sum(1 for c in snap["connections"] if c["intel_state"] == "Deviation")
 	n = lambda c, noun: f"{c} {noun}" if c == 1 else f"{c} {noun}s"  # noqa: E731
 	return (
-		f"Standard {snap['cycle']} + {n(deviations, 'deviation')} + {n(len(snap['gaps']), 'gap')} + "
+		f"Standard {snap['cycle']} + {n(deviations, 'deviation')} + {n(len(snap.get('gaps', [])), 'gap')} + "
 		f"{n(len(snap['rules']), 'rule')} + {n(len(snap['roles']), 'role rule')}"
 	)
 
@@ -109,6 +134,12 @@ def _describe(section: str, row: dict) -> str:
 		return f"{row['lane']}: {row['action']} {row['doctype_name']}"
 	if section == "gaps":
 		return f"{row['title']} ({row['gap_type']})"
+	if section == "requirements":
+		return f"{row['req_id']}: {row['story']}"
+	if section == "gap_elements":
+		return f"{row['gap_id']}: {row['behaviour']} ({row.get('fix_type') or '?'})"
+	if section == "context":
+		return f"{row['kind']}: {row['text']}"
 	return f"{row['kind']}: {row['text']}"
 
 

@@ -11,44 +11,128 @@ CONNECTION = "Flowlane Step Connection"
 OVERALL_SECTIONS = ("steps", "connections", "rules", "roles", "gaps", "scope", "gates")
 # 2: + `schema` and `step_cards` (frozen step cards, roadmap §4.8.3, R59). Stored snapshots are never rebuilt, so packs
 # signed before keep their content_hash; a snapshot without `step_cards` slices and hashes exactly as schema 1.
-SNAPSHOT_SCHEMA = 2
+# 3: staged (Plan 11, R71): stage A = scope, standard flow, rules, roles, step cards and business context (steps carry their
+# catalog `step_code`; no gaps); stage B = the requirement register (`requirements`, `gap_elements`) on top of the signed A
+# (`base_hash`). Schema 1 and 2 read only legacy gap rows (R70), so register elements never enter an old rebuild.
+SNAPSHOT_SCHEMA = 3
+# key -> first schema that emits it; Plans 12 and 13 add keys here and raise SNAPSHOT_SCHEMA
+SINCE_SCHEMA = {"schema": 2, "step_cards": 2, "stage": 3, "context": 3, "base_hash": 3, "requirements": 3, "gap_elements": 3}
+STAGES = ("A", "B")
+UNTIL_SCHEMA = {"gaps": 2}  # key -> last schema that emits it
+AUTO = object()
 
 
-def build_snapshot(map: str, schema: int = SNAPSHOT_SCHEMA, js_unread_reason: str | None = None) -> dict:
+def emits(key: str, schema: int) -> bool:
+	return SINCE_SCHEMA.get(key, 1) <= schema <= UNTIL_SCHEMA.get(key, schema)
+
+
+def build_snapshot(
+	map: str, schema: int = SNAPSHOT_SCHEMA, js_unread_reason: str | None = None, stage: str = "A", base_hash=AUTO
+) -> dict:
 	"""`schema=1` builds the pre-step-card shape (no `schema`, no `step_cards`): what packs signed before Plan 10 froze,
-	so an unedited design still rebuilds to their hash; also enough for callers that only need the lanes."""
+	so an unedited design still rebuilds to their hash; also enough for callers that only need the lanes. Schema 1 and 2
+	ignore `stage`. Stage B's `base_hash` is the content_hash of the current signed A (`stages.current_a_pack`), or the
+	given value (None: no A)."""
+	if stage not in STAGES:
+		frappe.throw(frappe._("Stage must be A or B"))
+	if schema >= 3 and stage == "B":
+		return _sorted(_stage_b(map, schema, base_hash))
 	m = frappe.db.get_value(
 		"Flowlane Process Map", map, ["intel_cycle", "intel_company", "intel_variants"], as_dict=True
 	)
 	step_rows = frappe.get_all(
 		"Flowlane Map Step",
 		filters={"process_map": map},
-		fields=["name", "step_id", "step_name", "erpnext_doctype", "intel_subtype", "lane_role", "intel_state"],
+		fields=["name", "step_id", "step_name", "erpnext_doctype", "intel_subtype", "lane_role", "intel_state", "intel_step_code"],
 	)
 	step_ids = {s.name: s.step_id for s in step_rows}
 	snap = {
 		"cycle": m.intel_cycle,
 		"company": m.intel_company,
 		"variants": sorted(json.loads(m.intel_variants or "[]")),
-		"steps": [_step(s) for s in step_rows],
+		"steps": [_step(s, schema) for s in step_rows],
 		"connections": _connections(step_ids),
 		"rules": _rules(map, step_ids),
 		"roles": _roles(map),
-		"gaps": _gaps(map, step_ids),
 		"scope": _scope(map),
 		"gates": _gates(m.intel_cycle),
 	}
-	if schema >= 2:
+	if emits("gaps", schema):
+		snap["gaps"] = _gaps(map, step_ids, legacy_only=schema <= 2)
+	if emits("schema", schema):
 		snap["schema"] = schema
+	if emits("step_cards", schema):
 		snap["step_cards"] = _step_cards(m.intel_cycle, step_rows, js_unread_reason)
+	if emits("stage", schema):
+		snap["stage"] = "A"
+	if emits("context", schema):
+		snap["context"] = _context(map)
 	return _sorted(snap)
+
+
+def _stage_b(map: str, schema: int, base_hash) -> dict:
+	"""Stage B (§7): the requirement register as the client signs it — business content only (R72, standard §2.5)."""
+	m = frappe.db.get_value("Flowlane Process Map", map, ["intel_cycle", "intel_company"], as_dict=True)
+	if base_hash is AUTO:
+		from flowlane.intel.signoff import stages
+
+		base_hash = stages.current_a_hash(map)
+	reqs = frappe.get_all(
+		"Intel Requirement",
+		filters={"process_map": map},
+		fields=["name", "req_id", "step_code", "lane", "story", "moscow", "disposition", "req_class", "business_reason", "solution_note", "reject_reason"],
+	)
+	elements = frappe.get_all(
+		"Intel Gap",
+		filters={"process_map": map, "requirement": ["in", [r.name for r in reqs] or [""]], "status": ["!=", "Withdrawn"]},
+		fields=["gap_id", "requirement", "title", "fix_type", "tier", "size", "business_reason", "solution_note"],
+	)
+	snap = {"cycle": m.intel_cycle, "company": m.intel_company}
+	if emits("schema", schema):
+		snap["schema"] = schema
+	if emits("stage", schema):
+		snap["stage"] = "B"
+	if emits("base_hash", schema):
+		snap["base_hash"] = base_hash
+	if emits("requirements", schema):
+		snap["requirements"] = [{k: r.get(k) for k in REQUIREMENT_KEYS} for r in reqs]
+	if emits("gap_elements", schema):
+		snap["gap_elements"] = [
+			{
+				"gap_id": e.gap_id,
+				"req_id": e.requirement,
+				"behaviour": e.title,
+				"fix_type": e.fix_type,
+				"tier": e.tier,
+				"size": e.size,
+				"business_reason": e.business_reason,
+				"solution_note": e.solution_note,
+			}
+			for e in elements
+		]
+	return snap
+
+
+REQUIREMENT_KEYS = ("req_id", "step_code", "lane", "story", "moscow", "disposition", "req_class", "business_reason", "solution_note", "reject_reason")
+
+
+def _context(map: str) -> list[dict]:
+	if not frappe.db.table_exists("Intel Context Item"):
+		return []
+	fields = ["kind", "text", "measure", "sequence"]
+	return [dict(r) for r in frappe.get_all("Intel Context Item", filters={"process_map": map}, fields=fields)]
 
 
 def rebuild_args(stored: dict) -> dict:
 	"""build_snapshot arguments that reproduce a stored snapshot from an unedited design: the schema it was built with
-	and the consultant's JavaScript acknowledgement it froze (R59d)."""
+	and the consultant's JavaScript acknowledgement it froze (R59d); a staged snapshot also its stage (and B its base)."""
 	reasons = {c.get("js_unread_ack") for c in (stored.get("step_cards") or {}).values() if c.get("js_unread_ack")}
-	return {"schema": stored.get("schema", 1), "js_unread_reason": next(iter(sorted(reasons)), None)}
+	args = {"schema": stored.get("schema", 1), "js_unread_reason": next(iter(sorted(reasons)), None)}
+	if stored.get("stage"):
+		args["stage"] = stored["stage"]
+	if stored.get("stage") == "B":
+		args["base_hash"] = stored.get("base_hash")  # rebuild against the A it was signed on
+	return args
 
 
 def _step_cards(cycle: str, step_rows: list, js_unread_reason: str | None = None) -> dict:
@@ -87,7 +171,7 @@ def _gates(cycle: str) -> list[dict]:
 	]
 
 
-def _step(s) -> dict:
+def _step(s, schema: int = SNAPSHOT_SCHEMA) -> dict:
 	"""A sub-typed step (step_id = node id "Stock Entry·Manufacture") adds `subtype`; plain steps carry no such key,
 	so designs without sub-types hash exactly as before."""
 	out = {
@@ -99,6 +183,8 @@ def _step(s) -> dict:
 	}
 	if s.intel_subtype:
 		out["subtype"] = s.intel_subtype
+	if schema >= 3:
+		out["step_code"] = s.get("intel_step_code")
 	return out
 
 
@@ -163,14 +249,12 @@ def _roles(map: str) -> list[dict]:
 	return [dict(r) for r in frappe.get_all("Intel Role Matrix Row", filters={"process_map": map}, fields=fields)]
 
 
-def _gaps(map: str, step_ids: dict) -> list[dict]:
-	"""Gaps from before the register only (`legacy`, or not yet migrated: no requirement), read through the four
-	fields they froze, so a register element added later never changes a schema-1/2 rebuild (R70)."""
+def _gaps(map: str, step_ids: dict, legacy_only: bool = True) -> list[dict]:
+	"""Schema 1/2 gaps: rows from before the register only (`legacy`, or not yet migrated: no requirement), read through
+	the four fields they froze, so a register element added later never changes an old rebuild (R70)."""
+	or_filters = {"legacy": 1, "requirement": ["is", "not set"]} if legacy_only else None
 	rows = frappe.get_all(
-		"Intel Gap",
-		filters={"process_map": map},
-		or_filters={"legacy": 1, "requirement": ["is", "not set"]},
-		fields=["map_step", "gap_type", "title", "acceptance_test"],
+		"Intel Gap", filters={"process_map": map}, or_filters=or_filters, fields=["map_step", "gap_type", "title", "acceptance_test"]
 	)
 	return [
 		{"step_id": step_ids.get(r.map_step), "gap_type": r.gap_type, "title": r.title, "acceptance_test": r.acceptance_test}
@@ -203,16 +287,20 @@ def lane_slices(snap: dict) -> dict[str, dict]:
 
 	A connection belongs to its source lane; a target-lane change re-signs via the target step row.
 	Rules/gaps with no step and all scope items form the pseudo-lane "Overall" (always present, always re-signs).
+	Stage B (R72): each lane holds its requirements and their elements; Overall the step-less ones and `base_hash`.
 	"""
+	if snap.get("stage") == "B":
+		return _b_slices(snap)
 	lane_of = {s["step_id"]: s["lane"] for s in snap["steps"]}
 	rules = [{k: v for k, v in r.items() if k != "approval_state"} for r in snap["rules"]]  # frozen state is in content_hash, not lane hashes
 	lanes = {s["lane"] for s in snap["steps"]} | {r["lane"] for r in snap["roles"] if r["lane"]}
+	gaps = "gaps" in snap  # schema 1/2; stage A carries no gaps
 	out = {
 		lane: {
 			"steps": [s for s in snap["steps"] if s["lane"] == lane],
 			"connections": [c for c in snap["connections"] if lane_of.get(c["from"]) == lane],
 			"rules": [r for r in rules if lane_of.get(r["step_id"]) == lane],
-			"gaps": [g for g in snap["gaps"] if lane_of.get(g["step_id"]) == lane],
+			**({"gaps": [g for g in snap["gaps"] if lane_of.get(g["step_id"]) == lane]} if gaps else {}),
 			"roles": [r for r in snap["roles"] if r["lane"] == lane],
 		}
 		for lane in sorted(lanes - {OVERALL}, key=str)
@@ -223,9 +311,26 @@ def lane_slices(snap: dict) -> dict[str, dict]:
 			piece["step_cards"] = {sid: card for sid, card in snap["step_cards"].items() if sid in ids}
 	out[OVERALL] = {
 		"rules": [r for r in rules if r["step_id"] is None],
-		"gaps": [g for g in snap["gaps"] if g["step_id"] is None],
+		**({"gaps": [g for g in snap["gaps"] if g["step_id"] is None]} if gaps else {}),
 		"scope": snap["scope"],
 	}
+	if "context" in snap:
+		out[OVERALL]["context"] = snap["context"]
+	return out
+
+
+def _b_slices(snap: dict) -> dict[str, dict]:
+	lane_of = {r["req_id"]: r.get("lane") for r in snap.get("requirements", [])}
+	lanes = sorted({lane for lane in lane_of.values() if lane and lane != OVERALL}, key=str)
+
+	def piece(lane):
+		return {
+			"requirements": [r for r in snap.get("requirements", []) if (r.get("lane") or None) == lane],
+			"gap_elements": [e for e in snap.get("gap_elements", []) if (lane_of.get(e["req_id"]) or None) == lane],
+		}
+
+	out = {lane: piece(lane) for lane in lanes}
+	out[OVERALL] = {**piece(None), "base_hash": snap.get("base_hash")}
 	return out
 
 

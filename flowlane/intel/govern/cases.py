@@ -14,6 +14,7 @@ import frappe.utils
 
 from flowlane.intel import status
 from flowlane.intel.govern.keys import fingerprint
+from flowlane.intel.signoff.stages import GOVERNED_STAGES
 from flowlane.intel.nodes import COMPANY_OWNER_FIELDS, STATUS_KIND, NodeIndex, label, node_id
 
 NEW = "__new__"
@@ -574,7 +575,7 @@ def pack_in_force(cycle: str, company: str | None, at) -> str | None:
 		return None
 	packs = frappe.get_all(
 		PACK,
-		filters={"cycle": cycle, "company": company, "status": ["in", IN_FORCE], "effective_from": ["<=", at]},
+		filters={"cycle": cycle, "company": company, "status": ["in", IN_FORCE], "effective_from": ["<=", at], "stage": ["in", GOVERNED_STAGES]},
 		fields=["name", "previous_pack", "effective_from"],
 		order_by="effective_from desc, creation desc",
 		limit_page_length=0,

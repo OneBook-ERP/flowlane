@@ -10,6 +10,7 @@ from flowlane.intel.api import scope
 from flowlane.intel.api.design import READ_ROLES
 from flowlane.intel.design.guard import intel_write
 from flowlane.intel.govern import audit, report
+from flowlane.intel.signoff.stages import GOVERNED_STAGES
 
 PACK, EXC, SETTINGS = report.PACK, report.EXC, "Intel Settings"
 NEW = "__new__"
@@ -108,7 +109,7 @@ def get_governance(pack: str, period_from: str | None = None, period_to: str | N
 def list_summaries() -> dict:
 	"""{pack: {measured, conforming_pct, exceptions_open}} for every signed pack the user may see: the Home cards."""
 	_can_read()
-	packs = frappe.get_all(PACK, filters={"status": "Signed", **scope.company_filter()}, fields=["name", "cycle", "company"])
+	packs = frappe.get_all(PACK, filters={"status": "Signed", "stage": ["in", GOVERNED_STAGES], **scope.company_filter()}, fields=["name", "cycle", "company"])
 	out = {}
 	for p in packs:
 		h = report.headline(p, None, None)

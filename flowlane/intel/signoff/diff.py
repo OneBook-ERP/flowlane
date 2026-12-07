@@ -2,7 +2,7 @@
 
 from flowlane.intel.signoff.snapshot import canonical
 
-SECTIONS = ("steps", "connections", "rules", "roles", "gaps", "scope")
+SECTIONS = ("steps", "connections", "rules", "roles", "gaps", "scope", "context", "requirements", "gap_elements")
 # identity of a row within its section; remaining fields are the "content" that can change
 KEYS = {
 	"steps": ("step_id",),
@@ -11,6 +11,9 @@ KEYS = {
 	"roles": ("lane", "doctype_name", "action"),
 	"gaps": ("step_id", "gap_type", "title"),
 	"scope": ("kind", "text"),
+	"context": ("kind", "text"),
+	"requirements": ("req_id",),
+	"gap_elements": ("gap_id",),
 }
 
 
@@ -91,19 +94,24 @@ def _changed_lanes(old: dict | None, new: dict, added: dict, removed: dict, chan
 	lane_of = {s["step_id"]: s["lane"] for s in (old or {}).get("steps", [])}
 	lane_of.update({s["step_id"]: s["lane"] for s in new.get("steps", [])})
 	old_lane = {s["step_id"]: s["lane"] for s in (old or {}).get("steps", [])}
+	req_lane = {r["req_id"]: r.get("lane") or "Overall" for r in (old or {}).get("requirements", []) + new.get("requirements", [])}
 	lanes = set()
 	for section in SECTIONS:
 		rows = added[section] + removed[section]
 		for c in changed[section]:
 			rows += [c["old"], c["new"]]
 		for row in rows:
-			lanes |= _row_lanes(section, row, lane_of, old_lane)
+			lanes |= _row_lanes(section, row, lane_of, old_lane, req_lane)
 	return sorted(lane for lane in lanes if lane)
 
 
-def _row_lanes(section: str, row: dict, lane_of: dict, old_lane: dict) -> set:
-	if section == "scope":
+def _row_lanes(section: str, row: dict, lane_of: dict, old_lane: dict, req_lane: dict | None = None) -> set:
+	if section in ("scope", "context"):
 		return {"Overall"}
+	if section == "requirements":
+		return {row.get("lane") or "Overall"}
+	if section == "gap_elements":
+		return {(req_lane or {}).get(row["req_id"], "Overall")}
 	if section == "steps":
 		return {row["lane"], old_lane.get(row["step_id"])}
 	if section == "roles":

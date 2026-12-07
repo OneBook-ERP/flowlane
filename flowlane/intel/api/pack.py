@@ -11,11 +11,12 @@ from flowlane.intel.api.design import READ_ROLES
 from flowlane.intel.api.scope import allowed_companies
 from flowlane.intel.design.generate import NEW, START_ID
 from flowlane.intel.signoff import pack as pack_module
+from flowlane.intel.signoff import stages
 from flowlane.intel.signoff.pdf import render_pack_pdf
 from flowlane.intel.signoff.snapshot import build_snapshot, lane_hashes
 
 PACK = pack_module.PACK
-LIST_FIELDS = ["name", "process_map", "cycle", "company", "version", "status", "content_hash", "effective_from", "submitted_by", "submitted_on"]
+LIST_FIELDS = ["name", "process_map", "cycle", "company", "version", "status", "stage", "content_hash", "effective_from", "submitted_by", "submitted_on"]
 OPEN_STATES = ("Pending",)
 FINAL_STATES = ("Signed", "Superseded")
 
@@ -39,10 +40,15 @@ def get_pack(pack: str) -> dict:
 	_can_read()
 	doc = _readable_pack(pack)
 	snap = json.loads(doc.snapshot)
+	base = _base_snapshot(doc)
 	return {
-		"pack": {f: doc.get(f) for f in LIST_FIELDS + ["previous_pack", "pdf"]},
+		"pack": {f: doc.get(f) for f in LIST_FIELDS + ["previous_pack", "pdf", "base_pack"]},
+		"stage_label": stages.STAGE_LABELS.get(doc.stage or "Full"),
+		"app_versions": json.loads(doc.app_versions) if doc.app_versions else None,
+		"base": {"name": doc.base_pack, "version": frappe.db.get_value(PACK, doc.base_pack, "version")} if doc.base_pack else None,
 		"snapshot": snap,
-		"graph": snapshot_graph(snap),
+		"graph": snapshot_graph(base or snap),
+		"step_names": {s["step_id"]: s["name"] for s in (base or snap).get("steps", [])},
 		"signatories": [_signatory(r) for r in doc.signatories],
 		"my_scopes": _my_scopes(doc),
 		"can_withdraw": doc.status == "In Review" and bool(set(frappe.get_roles()) & set(pack_module.CONSULTANT_ROLES)),
@@ -50,11 +56,19 @@ def get_pack(pack: str) -> dict:
 		"status_drift": status_drift(snap, doc.effective_from or doc.creation),
 		"versions": frappe.get_list(
 			PACK,
-			filters={"cycle": doc.cycle, "company": doc.company},
-			fields=["name", "version", "status"],
+			filters={"cycle": doc.cycle, "company": doc.company, "stage": ["in", pack_module.stage_group(doc.stage)]},
+			fields=["name", "version", "status", "stage"],
 			order_by="creation desc",
 		),
 	}
+
+
+def _base_snapshot(doc) -> dict | None:
+	"""A stage-B pack draws the flow of the A it was signed on."""
+	if doc.stage != "B" or not doc.base_pack:
+		return None
+	stored = frappe.db.get_value(PACK, doc.base_pack, "snapshot")
+	return json.loads(stored) if stored else None
 
 
 def status_drift(snap: dict, signed_at=None) -> list[str]:
@@ -102,12 +116,23 @@ def _my_scopes(doc) -> list[str]:
 
 
 @frappe.whitelist()
-def prepare_submit(map: str) -> dict:
-	"""What the submit dialog needs: scopes to sign, defaults from the previous version, eligible approvers."""
+def prepare_submit(map: str, stage: str = "A") -> dict:
+	"""What the submit dialog needs: scopes to sign, defaults from the previous version of the stage group, eligible
+	approvers, and for stage B its blockers (the dialog keeps Submit disabled while any exist)."""
 	frappe.only_for(pack_module.CONSULTANT_ROLES)
-	snap = build_snapshot(map, schema=1)  # lanes only: step cards do not add or remove a scope
+	group = pack_module.stage_group(stage)
+	blockers = []
+	if stage == "B":
+		snap = build_snapshot(map, stage="B", base_hash=None)  # lanes only: the base does not add or remove a scope
+		blockers = stages.stage_b_blockers(map)
+		empty = not snap["requirements"]
+	else:
+		snap = build_snapshot(map, schema=1)  # lanes only: step cards do not add or remove a scope
+		empty = not snap["steps"]
 	scopes = list(lane_hashes(snap))
-	previous = frappe.db.get_value(PACK, {"process_map": map, "status": ["in", ["Signed", "In Review", "Superseded"]]}, "name", order_by="creation desc")
+	previous = frappe.db.get_value(
+		PACK, {"process_map": map, "status": ["in", ["Signed", "In Review", "Superseded"]], "stage": ["in", group]}, "name", order_by="creation desc"
+	)
 	defaults = {}
 	if previous:
 		rows = frappe.get_all("Intel Signatory", filters={"parent": previous, "parenttype": PACK}, fields=["scope", "user", "designation"])
@@ -116,8 +141,10 @@ def prepare_submit(map: str) -> dict:
 		"scopes": scopes,
 		"defaults": defaults,
 		"approvers": _approvers(),
-		"in_review": frappe.db.get_value(PACK, {"process_map": map, "status": "In Review"}, "name"),
-		"empty": not snap["steps"],
+		"in_review": frappe.db.get_value(PACK, {"process_map": map, "status": "In Review", "stage": ["in", group]}, "name"),
+		"empty": empty,
+		"stage": stage,
+		"blockers": blockers,
 	}
 
 
@@ -132,11 +159,11 @@ def _approvers() -> list[dict]:
 
 
 @frappe.whitelist(methods=["POST"])
-def submit_for_review(map: str, signatories, diagram_svg: str = "", js_unread_reason: str = "") -> str:
+def submit_for_review(map: str, signatories, diagram_svg: str = "", js_unread_reason: str = "", stage: str = "A") -> str:
 	if isinstance(signatories, str):
 		signatories = json.loads(signatories)
 	# The diagram is rebuilt from an allowlist inside submit_for_review and again in the pack's validate.
-	return pack_module.submit_for_review(map, signatories, diagram_svg, js_unread_reason)
+	return pack_module.submit_for_review(map, signatories, diagram_svg, js_unread_reason, stage)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -178,13 +205,13 @@ def _pdf_bytes(doc, name: str) -> bytes:
 
 def snapshot_graph(snap: dict) -> dict:
 	"""A graph shaped like get_design's, built from the frozen snapshot, so the page reuses CycleDiagram."""
-	node_ids = _node_ids(snap["steps"])
+	node_ids = _node_ids(snap.get("steps", []))
 	gap_count = {}
-	for gap in snap["gaps"]:
+	for gap in snap.get("gaps", []):
 		gap_count[gap["step_id"]] = gap_count.get(gap["step_id"], 0) + 1
-	nodes = [_node(s, node_ids[s["step_id"]], gap_count.get(s["step_id"], 0)) for s in snap["steps"]]
+	nodes = [_node(s, node_ids[s["step_id"]], gap_count.get(s["step_id"], 0)) for s in snap.get("steps", [])]
 	names = _variant_names(snap["cycle"])
-	edges = [_edge(i, c, node_ids, names) for i, c in enumerate(snap["connections"]) if c["from"] in node_ids and c["to"] in node_ids]
+	edges = [_edge(i, c, node_ids, names) for i, c in enumerate(snap.get("connections", [])) if c["from"] in node_ids and c["to"] in node_ids]
 	lanes = []
 	for node in nodes:
 		if node["lane"] not in lanes:
