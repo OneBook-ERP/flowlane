@@ -275,6 +275,37 @@ with documents generated from it (`register/`, roadmap §4.9). Open it from a de
   (12 requirements + the 2 migrated ones, business context, 2 decisions) and O2C (8), Retail O2C (3); Trading P2P and O2C
   signed A then B (effective now: home cards show the new A, which has no cases yet).
 
+## Acceptance tests, UAT and traceability (Plan 12)
+
+Standard §5–§6 and document sections 12, 13 and 15 (`acceptance/`, roadmap §4.10). Open from a design: *Tests*,
+*UAT*, *Audit*; the register shows each requirement's test count and *Add test*.
+
+- **Tests.** `Intel Acceptance Test`: kind Standard / Requirement / Gap / Negative, status Draft / Ready / Retired
+  (never deleted), a Gherkin scenario checked and stored in canonical form (`acceptance/gherkin.py`; a Then that says
+  "blocked", "cannot", "is not allowed", or kind Negative, marks it negative), test data and an expected document chain (builder-only). IDs:
+  `<CLIENT>-<CYCLE>-T<req seq><letter>`; standard instances keep their library ID.
+- **Library.** `Intel Standard Test` per cycle (`STD-<CYCLE>-T-nn`): a happy path per variant and negatives from
+  blocking rules, drafted by `acceptance/library.py` (`seed_drafts`), curated rows kept. *Adopt standard tests* renders
+  them with the design's values (`[ref]` where a value is missing).
+- **Build artefacts.** Tag a customisation with the gap element ID (`DTC-P2P-R005-G1`) in its description / script /
+  name, or in a comment inside the custom-app function; *Scan for tags* links them. Anything else is linked by hand
+  (Property Setter, Custom DocPerm, a commit, "Other"). Customisations of the design's steps that no artefact covers are
+  listed as **Undocumented** (information, not a fault) with one-click link suggestions.
+- **UAT.** `Intel UAT Run` (`<CLIENT>-<CYCLE>-UAT<n>`): window, environment, business owner (an Intel Approver),
+  entry / exit criteria (automatic ones evaluated live), one result row per Ready test with its tester. Only the tester
+  records a result; Fail / Blocked need a defect reference and severity. *Evidence* lists mined cases of the test's
+  expected chain created by the tester in the window (advisory). The business owner signs once the exit criteria hold;
+  the run keeps a hash of its results.
+- **Sign-off.** Snapshot schema 4: stage B carries the Ready tests (no expected chain). B is blocked while a Must
+  requirement or a live gap element has no Ready test. Older packs rebuild at their own schema.
+- **Audit.** `get_completeness` / `get_trace` / `download_trace_csv`: Must without a test, element without a test,
+  element without an artefact, Undocumented, test without a result in the latest run, T3 without approval; one trace
+  row per step / requirement / element / test with artefacts, latest result and the A, B and UAT versions.
+- **Demo:** `demo/acceptance_demo.py` (`setup` / `teardown`), after `register_demo`: Trading P2P and O2C tests (library
+  + Gherkin, negatives for the capex check), tags and links, B re-signed at schema 4, DTC-P2P-UAT1 signed (DEF-101 P2
+  failed then passed, a P3 accepted with an exception note, mined evidence), DTC-O2C-UAT1 in progress (2 not run).
+  Undocumented on purpose: Assignment Rule "Capex PO review" and the PO override hook.
+
 ## Custom apps
 
 **Captured automatically**

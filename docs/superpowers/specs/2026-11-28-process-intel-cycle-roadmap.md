@@ -727,6 +727,88 @@ while an A is signed), 12 (R102), 13 (`test_ids` rollbacks in cleanup). Skipped:
 added with default Full and the patch fills every row; accepting NULL in every governance filter would hide a real
 data error.
 
+### 4.10 Acceptance tests, UAT and traceability (Plan 12, 2026-12-07)
+
+#### 4.10.1 Design
+
+Standard §6 (acceptance tests and UAT), §5 (traceability and build completeness) and document sections 12, 13 and 15.
+Every Must requirement and every live gap element gets a Gherkin test; the library of standard tests per cycle and path
+is adopted into a design; build artefacts are tagged with the element's G-ID (or linked by hand); UAT runs record a
+result per test and the business owner signs the run; the audit view traces step → requirement → element → artefact →
+test → result → sign-off and reports customisations nothing documents as *Undocumented*. The plan is
+`docs/superpowers/plans/2026-12-06-process-intel-p12-acceptance-uat-traceability.md`.
+
+#### 4.10.2 As built
+
+- Task 0 — Plan 11 re-review Minors 1, 2 and 7: an insert never brings its own `gap_id` / `legacy`; `last_gap_no` is
+  server-only; `approve_gap` resolves the element and checks its design; step-card events read as business words.
+- Task 1 — `acceptance/gherkin.py` (parse, canonical render, negative detection), `Intel Acceptance Test` (kinds
+  Standard / Requirement / Gap / Negative; Draft / Ready / Retired; test data; expected chain), test IDs, legacy
+  acceptance text migrated to Draft gap tests (patch `intel_legacy_acceptance_tests`).
+- Task 2 — `Intel Standard Test` library (`STD-<CYCLE>-T-nn`), drafted from the cycle's variants and blocking rules
+  (`acceptance/library.py`), adopted per design with its values; P2P 21, O2C 18 library tests seeded.
+- Task 3 — `Intel Build Artefact`, tag scan over record text and custom-app code (`acceptance/artefacts.py`), manual
+  links, "Undocumented" customisations with link suggestions.
+- Task 4 — `Intel UAT Run` with criteria and results (`acceptance/uat.py`): entry / exit criteria, testers, results with
+  defects, mined evidence, business-owner signature with a results hash.
+- Task 5 — snapshot schema 4 (stage B `tests`), stage-B test blockers, `acceptance/completeness.py`,
+  `acceptance/trace.py` (+ CSV), document sections 12, 13 and 15 (`acceptance/doc_sections.py`), views `uat` / `audit`.
+- Task 6 — pages `AcceptanceTests.vue`, `UatRuns.vue`, `AuditView.vue` (own-root scroll), Gherkin editor, result grid,
+  criteria, trace table, completeness tiles; test counts and *Add test* on the register; §12 / §13 / §15 in the
+  document view.
+- Task 7 — `demo/acceptance_demo.py`: Trading P2P (27 tests, 12 standard) and O2C (16, 10 standard); tags and links;
+  Trading P2P and O2C B re-signed at schema 4 (v1.1); DTC-P2P-UAT1 signed, DTC-O2C-UAT1 in progress.
+
+#### 4.10.3 Rulings
+
+(Plan 12's own numbering R79–R87 collided with Plan 11; renumbered from R103.)
+
+- R103 test ID = the requirement's sequence + a letter (`DTC-P2P-T011a`, `…b`; `last_test_letter` row-locked on the
+  requirement, never reused); a standard instance keeps its library ID (`STD-P2P-T-03`); an insert never supplies an ID
+  — why: a test reads back to its requirement at a glance, and IDs are stable across retire — cost if wrong: a test
+  moved to another requirement needs a new test (requirement / gap are immutable).
+- R104 library drafting: a happy path per variant, negatives once per DocType on the first variant that uses it,
+  only blocking rules whose message reads as business text; placeholders not found render as `[ref]` and are listed;
+  library rows are matched by `draft_key`, curated rows are kept, vanished drafted rows retire — cost if wrong: a
+  consultant curates a few extra drafts.
+- R105 artefact tag convention: the G-ID in the record's free text (`TAG_FIELDS`) or in a comment inside / above the
+  custom-app function; the scan re-derives Tag rows each time, Manual rows are kept — why: no new field on the client's
+  customisations — cost if wrong: records without free text (Property Setter, Custom DocPerm) are linked by hand.
+- R106 default criteria (entry: A current, B on it, every element built with an artefact, tests in scope Ready, testers,
+  test data; exit: every test has a result, no open P1 / P2, open P3 has an exception note, owner accepts); Fail /
+  Blocked need a defect reference and severity and leave the defect open; a later Pass closes it; signing ticks the
+  owner's acceptance — cost if wrong: a stricter client adds manual criteria.
+- R107 a schema-3 B (signed before tests were in packs) scopes UAT to all live (non-retired) tests of the design.
+- R108 UAT sign-off is a results hash on the run (not a new pack stage) — why: UAT signs results, not design — cost if
+  wrong: a "C" stage later can embed the hash.
+- R109 mined evidence is advisory and read-only: cases whose path shows the test's expected chain, started in the
+  run window, whose anchor document was created by the row's tester; it never sets a result.
+- R110 stage B is blocked only by a Must requirement or a live gap element without a Ready test; artefacts and UAT
+  results come after B and never block it — cost if wrong: none (they block UAT entry / exit instead).
+- R111 coverage is per record (a Custom Field, a script, a code file), not per card item; set-up (User Permission,
+  Accounting Dimension and its child fields, Naming Rule, setters made through a settings screen) is out of scope;
+  an uncovered record is *Undocumented*, severity info, shown grey — why: on a takeover it is earlier work or scope
+  creep, not a fault — cost if wrong: a reviewer links or ignores a few extra rows.
+- R112 schema 4 adds stage-B `tests` rows (test_id, kind, req_id, gap_id, std_id, step_code, title, scenario,
+  test_data, negative) for Ready tests only; `expected_chain` is builder-only and never hashed; a test sits on its
+  requirement's lane, standard tests on Overall; stage A at schema 4 equals schema 3 apart from `schema` — stored packs
+  rebuild at their own schema, so a schema-3 B stays current (the demo re-signs it once).
+- R113 completeness: `GAP_WITHOUT_ARTEFACT` skips fix types with nothing to build (S0, S1, P1);
+  `TEST_WITHOUT_RESULT` reads the latest non-abandoned run only; T3 without approval is reported too.
+- R114 (Task 0) `gap_id` / `legacy` are forced on insert, `last_gap_no` / `last_test_letter` are server-only, `approve_gap`
+  accepts a G-ID or name and checks the element's design; step-card events read "when saving", "when submitting", ….
+- R115 §12 in a live client view lists the Ready tests a B would sign, pinned it reads the B snapshot; §13 shows the
+  latest run (pinned: the run on that B); §15, the builder and audit views are always live and builder-only.
+- R116 demo: UAT window 2026-11-02..30 (the demo event log ends 10 Nov, so 17 Nov would find no evidence); the demo
+  teardown resets the run series and test letters of the demo designs after purging (demo only — IDs are never reused
+  otherwise).
+
+#### 4.10.4 Open points
+
+- The library is drafted for P2P and O2C; other cycles draft on first adopt.
+- `Intel UAT Result.attachment` is stored but has no upload control in the grid yet.
+- The business owner and testers are typed as user IDs on the UAT page (no picker).
+
 ## 5. Later steps (outline)
 
 - **Step 2 — HRMS:** install `hrms` on intel.localhost; cycles Hire-to-Pay and Expense;
