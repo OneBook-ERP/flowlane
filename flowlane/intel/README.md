@@ -205,15 +205,15 @@ A cycle map says which documents follow which; the **step card** says what happe
   sibling value are hidden.
 - **Parsing:** Python with `ast`, JavaScript with acorn in a `node` subprocess (`stepcard/js_scan.cjs`, acorn from
   `frontend/node_modules`, else Frappe's). Nothing is imported or run. Without node or acorn the card says "JavaScript
-  not read". node is looked up in Intel Settings › Node Path, `flowlane_node_path` in site config, PATH, /usr/bin,
-  /usr/local/bin, nvm (newest) and the bench's `node_modules/.bin` — set Node Path on benches whose workers run without
-  the nvm PATH. Server Scripts are listed even when disabled (record or bench); the card flags them.
+  not read". node is looked up in `flowlane_node_path` (site config), PATH, /usr/bin, /usr/local/bin, nvm (newest) and
+  the bench's `node_modules/.bin` — set the site config key on benches whose workers run without the nvm PATH; a binary
+  is used only if it really is node (name and `--version`). Server Scripts are listed even when disabled (record or bench); the card flags them.
 - **Storage:** computed on demand and cached in Redis per DocType under a stamp (config records' count and last change,
   code file times, installed / standard apps, the Server Script switch, last extractor run; files the build read are
   re-checked on read); the extractor does no card work. API: `flowlane.intel.api.stepcard.get_step_card`.
 - **Signed packs:** new snapshots (`schema: 2`) freeze each step's low-noise, redacted card, built fresh (`step_cards`;
   no dates, line numbers, user counts or script code; script lists and notes included; hidden conditions keep a
-  `condition_digest`, so changing one re-signs the lane). A card that cannot be built stops the submit; a card whose
+  `condition_digest`, keyed per site, so changing one re-signs the lane). A card that cannot be built stops the submit; a card whose
   JavaScript could not be read is frozen only with the consultant's reason, shown on the pack page. Packs signed before keep their snapshot and hash; the pack page lists frozen cards and what changed
   per step; the first card pack says why every lane re-signs.
 - **Not read (yet):** CRM's `CRM Form Script` and Vue UI, rules reached only through other apps' base classes, buttons

@@ -560,10 +560,11 @@ Amendments to R55–R67 (Plans 11–13 number new rulings from R68, so these are
 
 - **R59c — Frozen cards keep the design that redaction hides, and signing never depends on node.** Every item whose
   text is masked or dropped (site-record conditions, custom-app code conditions, webhook hosts, workflow transitions)
-  keeps `condition_digest` = sha256 of the whitespace-normalised text before masking; workflows add `workflow_digest`.
+  keeps `condition_digest` = digest of the whitespace-normalised text before masking (keyed, R59d); workflows add
+  `workflow_digest`.
   A threshold change in a Server Script, a Notification condition or a Client Script button therefore changes the lane
-  hash and re-signs the lane, without putting the literal in the pack. node is found from Intel Settings › Node Path,
-  site config `flowlane_node_path`, PATH, /usr/bin and /usr/local/bin, nvm (`$NVM_DIR`, `~/.nvm`, newest version), then
+  hash and re-signs the lane, without putting the literal in the pack. node is found from site config
+  `flowlane_node_path`, PATH, /usr/bin and /usr/local/bin, nvm (`$NVM_DIR`, `~/.nvm`, newest version), then
   the bench's `node_modules/.bin`; acorn from Flowlane's frontend, Frappe's or the bench's `node_modules`, then the
   global modules beside node. When JavaScript still cannot be read, `submit_for_review` is refused with the reason
   unless the consultant gives `js_unread_reason`; the step's frozen card then carries the "JavaScript not read: …" note
@@ -579,6 +580,19 @@ Amendments to R55–R67 (Plans 11–13 number new rulings from R68, so these are
   non-consultants and in frozen cards (with their digest).
 - **Not done:** N8 (the declaration index ignores uncommitted edits for up to 24 h; a consultant "rebuild" action is
   backlog — committed or deployed code always refreshes it).
+
+#### 4.8.10 Final round (2026-12-07)
+
+- **R59d — node, digests and the acknowledgement are hardened.** The Intel Settings Node Path field is removed: a
+  configured node comes only from site config `flowlane_node_path`, set by whoever runs the bench. Every configured or
+  discovered binary is used only if its real path is named `node…` and `--version` answers `v<digits>` (checked once per
+  path and mtime); node runs by its real path. `condition_digest` and `workflow_digest` are HMAC-SHA256 under a key
+  derived from the site's encryption key, so hashes stay deterministic on the site while a short literal cannot be
+  recovered by hashing guesses; stored packs had no digests and are untouched. The consultant's reason is whitespace
+  normalised and capped at 500 characters (server and dialog). `snapshot.rebuild_args(stored)` gives the schema and the
+  stored acknowledgement, so the "unedited design rebuilds to its signed hash" guards reproduce reason-signed packs. —
+  why: an Intel Consultant must not be able to point the server at an arbitrary binary — cost if wrong: a bench without
+  node on any known path needs one line of site config.
 
 ## 5. Later steps (outline)
 
