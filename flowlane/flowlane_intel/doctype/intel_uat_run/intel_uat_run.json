@@ -1,0 +1,187 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-07 20:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "process_map",
+  "run_id",
+  "title",
+  "status",
+  "environment",
+  "window_from",
+  "window_to",
+  "business_owner",
+  "sec_criteria",
+  "criteria",
+  "sec_results",
+  "results",
+  "sec_sign",
+  "a_pack",
+  "b_pack",
+  "started_on",
+  "signed_on",
+  "results_hash"
+ ],
+ "fields": [
+  {
+   "fieldname": "process_map",
+   "fieldtype": "Link",
+   "label": "Process Map",
+   "options": "Flowlane Process Map",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "run_id",
+   "fieldtype": "Data",
+   "label": "Run ID",
+   "unique": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Planned\nIn Progress\nCompleted\nSigned\nAbandoned",
+   "default": "Planned",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "environment",
+   "fieldtype": "Data",
+   "label": "Environment"
+  },
+  {
+   "fieldname": "window_from",
+   "fieldtype": "Date",
+   "label": "Window From"
+  },
+  {
+   "fieldname": "window_to",
+   "fieldtype": "Date",
+   "label": "Window To"
+  },
+  {
+   "fieldname": "business_owner",
+   "fieldtype": "Link",
+   "label": "Business Owner",
+   "options": "User"
+  },
+  {
+   "fieldname": "sec_criteria",
+   "fieldtype": "Section Break",
+   "label": "Entry and exit criteria"
+  },
+  {
+   "fieldname": "criteria",
+   "fieldtype": "Table",
+   "label": "Criteria",
+   "options": "Intel UAT Criterion"
+  },
+  {
+   "fieldname": "sec_results",
+   "fieldtype": "Section Break",
+   "label": "Results"
+  },
+  {
+   "fieldname": "results",
+   "fieldtype": "Table",
+   "label": "Results",
+   "options": "Intel UAT Result"
+  },
+  {
+   "fieldname": "sec_sign",
+   "fieldtype": "Section Break",
+   "label": "Sign-off"
+  },
+  {
+   "fieldname": "a_pack",
+   "fieldtype": "Link",
+   "label": "Stage A Pack",
+   "options": "Intel Signed Pack",
+   "read_only": 1
+  },
+  {
+   "fieldname": "b_pack",
+   "fieldtype": "Link",
+   "label": "Stage B Pack",
+   "options": "Intel Signed Pack",
+   "read_only": 1
+  },
+  {
+   "fieldname": "started_on",
+   "fieldtype": "Datetime",
+   "label": "Started On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "signed_on",
+   "fieldtype": "Datetime",
+   "label": "Signed On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "results_hash",
+   "fieldtype": "Data",
+   "label": "Results Hash",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-07 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Flowlane Intel",
+ "name": "Intel UAT Run",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "Intel Consultant",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Intel Approver"
+  },
+  {
+   "read": 1,
+   "role": "Process Analyst"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "field:run_id",
+ "title_field": "title",
+ "search_fields": "title,status",
+ "naming_rule": "By fieldname"
+}

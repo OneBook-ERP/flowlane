@@ -504,7 +504,7 @@ def link_artefact(gap_id: str, artefact_type: str, ref_doctype: str | None = Non
 	_intel_map(map)
 	from flowlane.intel.acceptance import artefacts
 
-	return artefacts.link(gap_id, ref_doctype, ref_name, artefact_type, note, commit_ref)
+	return artefacts.link(gap_id, artefact_type, ref_doctype, ref_name, note, commit_ref)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -541,3 +541,120 @@ def untagged_customisations(map: str) -> list[dict]:
 			}
 		)
 	return out
+
+
+# ---------------------------------------------------------------- UAT runs (Plan 12)
+
+RUN = "Intel UAT Run"
+RUN_FIELDS = ["name", "run_id", "title", "status", "environment", "window_from", "window_to", "business_owner", "a_pack", "b_pack", "started_on", "signed_on", "results_hash"]
+
+
+def _run(run: str) -> frappe._dict:
+	"""The run, readable by Intel roles of its company and by its own testers and business owner."""
+	row = frappe.db.get_value(RUN, run, ["name", "process_map", "business_owner"], as_dict=True)
+	if not row:
+		frappe.throw(frappe._("UAT run {0} not found").format(run))
+	user = frappe.session.user
+	if not set(frappe.get_roles()) & set(READ_ROLES) and user != row.business_owner and not frappe.db.exists("Intel UAT Result", {"parent": run, "tester": user}):
+		frappe.throw(frappe._("Not permitted"), frappe.PermissionError)
+	_intel_map(row.process_map)
+	return row
+
+
+@frappe.whitelist()
+def list_runs(map: str) -> dict:
+	_can_read()
+	m = _intel_map(map)
+	runs = frappe.get_all(RUN, filters={"process_map": map}, fields=RUN_FIELDS, order_by="creation desc")
+	for r in runs:
+		counts = frappe.db.sql("select result, count(*) from `tabIntel UAT Result` where parent = %s group by result", r.name)
+		r["counts"] = dict(counts)
+	return {"map": map, "cycle": m.intel_cycle, "company": m.intel_company, "can_write": design_api._has_write(), "runs": runs}
+
+
+@frappe.whitelist()
+def get_run(run: str) -> dict:
+	"""The run with its criteria (auto ones evaluated now while it is planned or open) and results; `mine` marks the
+	rows the current user may record."""
+	_run(run)
+	from flowlane.intel.acceptance import uat
+
+	doc = frappe.get_doc(RUN, run)
+	if doc.status not in ("Signed", "Abandoned"):
+		uat.evaluate_criteria(doc)  # shown, not saved
+	tests = {t.name: t for t in frappe.get_all(TEST, filters={"name": ["in", [r.test for r in doc.results] or [""]]}, fields=["name", "title", "status", "scenario", "test_data", "expected_chain", "kind", "negative"])}
+	out = doc.as_dict()
+	for r in out["results"]:
+		t = tests.get(r["test"]) or {}
+		r.update({"title": t.get("title"), "test_status": t.get("status"), "scenario": t.get("scenario"), "test_data": t.get("test_data"), "kind": t.get("kind"), "has_chain": bool(t.get("expected_chain")), "mine": r["tester"] == frappe.session.user})
+		r["mined_evidence"] = json.loads(r["mined_evidence"]) if r.get("mined_evidence") else None
+	out["exit_findings"] = uat.exit_findings(out["results"]) if out["results"] else []
+	out["can_write"] = design_api._has_write()
+	out["can_sign"] = frappe.session.user == doc.business_owner and doc.status in ("In Progress", "Completed")
+	out["session_user"] = frappe.session.user
+	return out
+
+
+@frappe.whitelist(methods=["POST"])
+def save_run(doc) -> dict:
+	"""Create a run or edit its header and manual criteria (consultants); results go through record_result."""
+	_can_write()
+	values = {k: v for k, v in _values(doc).items() if k not in ("run_id", "status", "a_pack", "b_pack", "started_on", "signed_on", "results_hash", "results", "doctype")}
+	if values.get("name"):
+		row = frappe.get_doc(RUN, values.pop("name"))
+		_intel_map(row.process_map)
+		values.pop("process_map", None)
+		criteria = values.pop("criteria", None)
+		row.update(values)
+		if criteria is not None:
+			row.set("criteria", criteria)
+	else:
+		_intel_map(values.get("process_map"))
+		row = frappe.get_doc({**values, "doctype": RUN})
+	with intel_write():
+		row.save(ignore_permissions=True)
+	return row.as_dict()
+
+
+@frappe.whitelist(methods=["POST"])
+def start_run(run: str, testers=None) -> dict:
+	_can_write()
+	_run(run)
+	from flowlane.intel.acceptance import uat
+
+	return uat.start(run, frappe.parse_json(testers) if isinstance(testers, str) else testers)
+
+
+@frappe.whitelist(methods=["POST"])
+def record_result(run: str, test_id: str, result: str, evidence: str = "", defect_ref: str = "", defect_severity: str = "", exception_note: str = "") -> dict:
+	"""Only the row's tester (checked in uat.record), whatever their roles."""
+	_run(run)
+	from flowlane.intel.acceptance import uat
+
+	return uat.record(run, test_id, result, evidence, defect_ref, defect_severity, exception_note)
+
+
+@frappe.whitelist(methods=["POST"])
+def find_evidence(run: str, test_id: str) -> dict:
+	_run(run)
+	from flowlane.intel.acceptance import uat
+
+	cases, note = uat.uat_evidence(run, test_id)
+	return {"cases": cases, "note": note}
+
+
+@frappe.whitelist(methods=["POST"])
+def sign_run(run: str) -> dict:
+	_run(run)
+	from flowlane.intel.acceptance import uat
+
+	return uat.sign(run)
+
+
+@frappe.whitelist(methods=["POST"])
+def abandon_run(run: str) -> dict:
+	_can_write()
+	_run(run)
+	from flowlane.intel.acceptance import uat
+
+	return uat.abandon(run)

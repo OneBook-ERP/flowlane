@@ -1,0 +1,107 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-07 20:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "test",
+  "test_id",
+  "tester",
+  "tested_on",
+  "result",
+  "evidence",
+  "attachment",
+  "defect_ref",
+  "defect_severity",
+  "defect_open",
+  "exception_note",
+  "mined_evidence"
+ ],
+ "fields": [
+  {
+   "fieldname": "test",
+   "fieldtype": "Link",
+   "label": "Test",
+   "options": "Intel Acceptance Test",
+   "reqd": 1
+  },
+  {
+   "fieldname": "test_id",
+   "fieldtype": "Data",
+   "label": "Test ID",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "tester",
+   "fieldtype": "Link",
+   "label": "Tester",
+   "options": "User",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "tested_on",
+   "fieldtype": "Date",
+   "label": "Tested On"
+  },
+  {
+   "fieldname": "result",
+   "fieldtype": "Select",
+   "label": "Result",
+   "options": "Not run\nPass\nFail\nBlocked",
+   "default": "Not run",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "evidence",
+   "fieldtype": "Small Text",
+   "label": "Evidence"
+  },
+  {
+   "fieldname": "attachment",
+   "fieldtype": "Attach",
+   "label": "Attachment"
+  },
+  {
+   "fieldname": "defect_ref",
+   "fieldtype": "Data",
+   "label": "Defect"
+  },
+  {
+   "fieldname": "defect_severity",
+   "fieldtype": "Select",
+   "label": "Defect Severity",
+   "options": "\nP1\nP2\nP3\nP4"
+  },
+  {
+   "fieldname": "defect_open",
+   "fieldtype": "Check",
+   "label": "Defect Open"
+  },
+  {
+   "fieldname": "exception_note",
+   "fieldtype": "Small Text",
+   "label": "Exception Note"
+  },
+  {
+   "fieldname": "mined_evidence",
+   "fieldtype": "Small Text",
+   "label": "Mined Evidence",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-07 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Flowlane Intel",
+ "name": "Intel UAT Result",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "editable_grid": 1
+}

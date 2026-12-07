@@ -230,7 +230,7 @@ def _slice(rel: str, line: int | None = None, func: str | None = None) -> list[t
 	return [(rel, "\n".join(lines[start - 1 : end]))] if end >= start else []
 
 
-def link(gap_id: str, ref_doctype: str | None, ref_name: str | None, artefact_type: str, note: str = "", commit_ref: str = "") -> dict:
+def link(gap_id: str, artefact_type: str, ref_doctype: str | None = None, ref_name: str | None = None, note: str = "", commit_ref: str = "") -> dict:
 	gap = frappe.db.get_value(GAP, {"gap_id": gap_id}, ["name", "process_map"], as_dict=True)
 	if not gap:
 		frappe.throw(frappe._("Gap element {0} not found").format(gap_id))
