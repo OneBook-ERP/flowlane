@@ -63,6 +63,8 @@ def validate_requirement(doc) -> None:
 	if doc.disposition == "Rejected" and not (doc.reject_reason or "").strip():
 		frappe.throw(frappe._("Say why the requirement is rejected"))
 	before = doc.get_doc_before_save()
+	if not _bypass():  # the G-ID counter moves only in ids.next_gap_id (row-locked): never from a form or a stale doc
+		doc.last_gap_no = before.last_gap_no if before else 0
 	if before and (before.process_map, before.req_id) != (doc.process_map, doc.req_id):
 		frappe.throw(frappe._("A requirement keeps its design and ID"))
 	if before and not _bypass():
@@ -104,6 +106,9 @@ def guard_element(doc) -> None:
 				frappe.throw(frappe._("A new gap element starts as Proposed: only a senior consultant's approval changes it"), frappe.PermissionError)
 		elif any((before.get(f) or None) != (doc.get(f) or None) for f in APPROVAL_ONLY):
 			frappe.throw(frappe._("Approval is set only through Approve / Return by a senior consultant"), frappe.PermissionError)
+	if not before and not bypass and doc.requirement:
+		# an insert never brings its own G-ID or legacy flag (REST): the ID comes from the requirement's counter
+		doc.gap_id, doc.legacy = None, 0
 	if not before or bypass:
 		return
 	changed = [f for f in GAP_IMMUTABLE if before.get(f) and before.get(f) != doc.get(f)]

@@ -218,9 +218,9 @@ def _customisations(doctype: str) -> list[dict]:
 @frappe.whitelist(methods=["POST"])
 def approve_gap(gap_id: str, decision: str, comment: str = "") -> dict:
 	_can_read()
-	map = frappe.db.get_value(GAP, {"gap_id": gap_id}, "process_map")
-	if map:
-		_intel_map(map)
+	name = frappe.db.get_value(GAP, {"gap_id": gap_id}) or (gap_id if frappe.db.exists(GAP, gap_id) else None)
+	if name:  # by G-ID or by document name: the same company check on the element that will be approved
+		_intel_map(frappe.db.get_value(GAP, name, "process_map"))
 	return req_module.approve_gap(gap_id, decision, comment)
 
 

@@ -277,15 +277,41 @@ def _field_line(f: dict) -> dict:
 	return {"text": f"{f['label']}{where}{need}", "tag": f.get("origin") if f.get("origin") != "Standard" or not tags else tags[0]}
 
 
+# lifecycle events (controller methods and Server Script DocType events) in the words a client uses (Minor 7)
+EVENT_WORDS = {
+	"autoname": "when creating", "before_naming": "when creating", "before_insert": "when creating",
+	"after_insert": "after creating", "before_validate": "when saving", "validate": "when saving",
+	"before_save": "when saving", "on_update": "after saving", "after_save": "after saving",
+	"before_submit": "when submitting", "on_submit": "after submitting", "after_submit": "after submitting",
+	"before_cancel": "when cancelling", "on_cancel": "after cancelling", "after_cancel": "after cancelling",
+	"before_update_after_submit": "when changing a submitted document", "on_update_after_submit": "after changing a submitted document",
+	"before_save_(submitted_document)": "when changing a submitted document", "after_save_(submitted_document)": "after changing a submitted document",
+	"on_trash": "when deleting", "before_delete": "when deleting", "after_delete": "after deleting", "on_change": "after any change",
+	"before_rename": "when renaming", "after_rename": "after renaming", "before_print": "when printing",
+}
+NOTIFICATION_WORDS = {"New": "when created", "Save": "when saved", "Submit": "when submitted", "Cancel": "when cancelled"}
+
+
+def event_words(events: list) -> str:
+	out = []
+	for e in events:
+		words = EVENT_WORDS.get(str(e).strip().lower().replace(" ", "_"), "at another moment")
+		if words not in out:
+			out.append(words)
+	return ", ".join(out)
+
+
 def _rule_line(r: dict) -> dict:
 	text = re.sub(r"\{[^}]*\}", "…", (r.get("message") or "A check stops the document").strip())  # format placeholders
 	events = r.get("events") or []
-	when = f" (on {', '.join(e.lower() for e in events)})" if events else ""
+	when = f" ({event_words(events)})" if events else ""
 	return {"text": text + when + (" — not active" if r.get("disabled") else ""), "tag": r.get("origin")}
 
 
 def _notification_line(n: dict) -> dict:
-	return {"text": f"Notification: {n['name']}" + (f" (on {str(n['event']).lower()})" if n.get("event") else ""), "tag": n.get("origin")}
+	event = str(n.get("event") or "")
+	when = NOTIFICATION_WORDS.get(event) or ("when a value changes" if event.startswith("Value Change") else "on a schedule or other trigger" if event else "")
+	return {"text": f"Notification: {n['name']}" + (f" ({when})" if when else ""), "tag": n.get("origin")}
 
 
 @builder("settings")

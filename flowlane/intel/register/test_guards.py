@@ -211,3 +211,47 @@ class TestPinnedStatus(StageTestCase):
 		frappe.db.set_value(pk.PACK, a, {"stage": "Full", "snapshot": json.dumps(snap)})
 		register = next(s for s in document.document_model(self.map, "client", a)["sections"] if s["key"] == "register")["content"]
 		self.assertEqual([(g["title"], g["gap_type"], g["acceptance_test"]) for g in register["gaps"]], [("Capex flag", "Custom Field", "Given a capex PO")])
+
+
+class TestRegisterMinors(StageTestCase):
+	"""Plan 11 re-review Minors 1, 2 and 7."""
+
+	def test_insert_cannot_forge_gap_id_or_legacy(self):
+		req, el = self.register(approve=False)
+		doc = frappe.get_doc({"doctype": "Intel Gap", "process_map": self.map, "requirement": req["name"], "title": "Forged", "fix_type": "C3", "gap_id": "TIC-P2P-R999-G7", "legacy": 1})
+		doc.insert()
+		self.assertEqual((doc.gap_id, doc.legacy), (f"{req['name']}-G2", 0))
+		self.assertEqual(el["gap_id"], f"{req['name']}-G1")
+
+	def test_requirement_gap_counter_not_writable(self):
+		req, _ = self.register(approve=False)
+		doc = frappe.get_doc("Intel Requirement", req["name"])
+		api.save_gap_element({"requirement": req["name"], "title": "Second", "fix_type": "C3"})  # counter moves in the DB
+		doc.last_gap_no = 0
+		doc.story = doc.story + " (edited)"
+		doc.save()
+		self.assertEqual(frappe.db.get_value("Intel Requirement", req["name"], "last_gap_no"), 2)
+		forged = frappe.get_doc({"doctype": "Intel Requirement", "process_map": self.map, "story": "As a x I want y so that z", "last_gap_no": 7}).insert()
+		self.assertEqual(forged.last_gap_no, 0)
+
+	def test_approve_by_document_name_is_scoped(self):
+		_, el = self.register(approve=False)
+		restrict(SENIOR, TEST_COMPANY_2)
+		frappe.set_user(SENIOR)
+		self.assertRaises(frappe.PermissionError, api.approve_gap, el["name"], "Approve")
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value("Intel Gap", el["name"], "approval_status"), "Proposed")
+
+	def test_client_rule_events_in_business_words(self):
+		card = {
+			"rules": [
+				{"message": "Budget exceeded", "events": ["before_submit", "validate"], "origin": "Standard"},
+				{"message": "Capex needs a code", "events": ["Before Submit"], "origin": "Configured"},
+			],
+			"notifications": [{"name": "Capex PO raised", "event": "Submit", "origin": "Configured"}],
+		}
+		lines = [i["text"] for g in document.client_card(card)["groups"] for i in g["items"]]
+		self.assertIn("Budget exceeded (when submitting, when saving)", lines)
+		self.assertIn("Capex needs a code (when submitting)", lines)
+		self.assertIn("Notification: Capex PO raised (when submitted)", lines)
+		self.assertFalse([t for t in lines if re.search(r"\(on |_", t)])
