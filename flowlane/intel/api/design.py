@@ -24,6 +24,7 @@ ENTITIES = {
 	"role_row": "Intel Role Matrix Row",
 	"scope": "Intel Scope Item",
 	"context": "Intel Context Item",
+	"decision": "Intel Decision",
 }
 
 
@@ -128,9 +129,18 @@ def get_design(map: str) -> dict:
 		"rules": _rows("Intel Rule", map),
 		"roles": _rows("Intel Role Matrix Row", map),
 		"scope": _rows("Intel Scope Item", map),
+		"context": _rows("Intel Context Item", map),
+		"decisions": _rows("Intel Decision", map),
+		"register": _register_summary(map),
 		"summary": _summary(m, graph, gaps),
 		"proposals": regen.compute_proposals(map),
 	}
+
+
+def _register_summary(map: str) -> dict:
+	from flowlane.intel.api.register import register_summary
+
+	return register_summary(map)
 
 
 def _rows(doctype: str, map: str) -> list[dict]:
@@ -141,7 +151,7 @@ def _graph(m, gaps: list[dict]) -> dict:
 	steps = frappe.get_all(
 		"Flowlane Map Step",
 		filters={"process_map": m.name},
-		fields=["name", "step_id", "step_name", "erpnext_doctype", "intel_subtype", "lane_role", "intel_state", "sequence"],
+		fields=["name", "step_id", "step_name", "erpnext_doctype", "intel_subtype", "lane_role", "intel_state", "sequence", "intel_step_code"],
 		order_by="sequence asc",
 	)
 	node_ids = _unique_node_ids(steps)
@@ -203,6 +213,7 @@ def _node(step, node_id: str, gap_count: int) -> dict:
 		"workflow": workflows[0] if workflows else None,
 		"missing": False,
 		"step": step.name,
+		"step_code": step.get("intel_step_code"),
 		"intel_state": "Gap" if gap_count else step.intel_state,
 		"gap_count": gap_count,
 		**({"subtype": step.intel_subtype} if step.intel_subtype else {}),

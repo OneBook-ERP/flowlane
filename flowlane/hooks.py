@@ -174,6 +174,7 @@ doc_events = {
 	"Intel Role Matrix Row": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
 	"Intel Scope Item": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
 	"Intel Context Item": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
+	"Intel Decision": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
 }
 # doc_events = {
 # 	"*": {

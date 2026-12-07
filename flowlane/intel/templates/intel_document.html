@@ -1,0 +1,75 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+ body { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 10pt; color: #1f2937; }
+ h1 { font-size: 22pt; margin: 0 0 4px; }
+ h2 { font-size: 13pt; margin: 20px 0 6px; padding-bottom: 3px; border-bottom: 1px solid #d1d5db; page-break-after: avoid; }
+ h3 { font-size: 10.5pt; margin: 10px 0 4px; }
+ table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+ th { text-align: left; font-size: 8pt; color: #6b7280; text-transform: uppercase; border-bottom: 1px solid #9ca3af; padding: 3px 6px 3px 0; }
+ td { padding: 3px 6px 3px 0; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+ tr { page-break-inside: avoid; }
+ .muted { color: #6b7280; } .small { font-size: 8.5pt; }
+ .draft { background: #fef3c7; color: #92400e; padding: 6px 10px; border-radius: 4px; font-weight: 600; }
+ .placeholder { color: #6b7280; font-style: italic; }
+ .signed { font-size: 8pt; color: #6b7280; font-weight: normal; }
+ .el { font-family: Menlo, monospace; font-size: 8.5pt; }
+ ul { margin: 2px 0 2px 16px; padding: 0; }
+</style></head><body>
+<h1>{{ meta.title }}</h1>
+<p class="muted" style="margin-top:0">Client view · OneBook Requirement &amp; Solution Standard
+ {% if meta.pack_a %} · A v{{ meta.pack_a.version }} ({{ meta.pack_a.status }}){% endif %}
+ {% if meta.pack_b %} · B v{{ meta.pack_b.version }} ({{ meta.pack_b.status }}){% endif %}</p>
+{% if meta.draft %}<p class="draft">Draft — not signed. Generated {{ meta.generated_on[:16] }} from the live design.</p>{% endif %}
+
+<h2 style="font-size:11pt">Contents</h2>
+<table>{% for s in sections %}<tr><td style="width:30px">{{ s.no }}</td><td>{{ s.title }}</td><td class="muted small">{{ s.signed_in }}{% if not s.built %} · not in scope of this version{% endif %}</td></tr>{% endfor %}</table>
+
+{% for s in sections %}
+<h2>{{ s.no }}. {{ s.title }} <span class="signed">signed in: {{ s.signed_in }}</span></h2>
+{% set c = s.content %}
+{% if not s.built %}<p class="placeholder">{{ c.note }}</p>
+{% elif s.key == "control" %}
+ {% for p in c.packs %}
+  <h3>{{ p.label }} · v{{ p.version }} · {{ p.status }}</h3>
+  <p class="small muted">hash {{ (p.content_hash or "")[:12] }}{% if p.effective_from %} · effective {{ p.effective_from|string|truncate(10, True, "") }}{% endif %}</p>
+  <table><tr><th>Scope</th><th>Signatory</th><th>Designation</th><th>Status</th><th>Date</th></tr>
+  {% for g in p.signatories %}<tr><td>{{ g.scope }}</td><td>{{ g.name }}</td><td>{{ g.designation or "" }}</td><td>{{ g.status }}</td><td>{{ g.date }}</td></tr>{% endfor %}</table>
+ {% else %}<p class="muted">No signed version yet.</p>{% endfor %}
+ <h3>Application versions</h3>
+ <p class="small">{% for app, v in c.app_versions.items() %}{{ app }} {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+ <h3>Change log</h3>
+ <table><tr><th>Stage</th><th>Version</th><th>Status</th><th>Effective</th><th>Hash</th></tr>
+ {% for v in c.change_log %}<tr><td>{{ v.stage }}</td><td>{{ v.version }}</td><td>{{ v.status }}</td><td>{{ v.effective }}</td><td class="el">{{ v.hash }}</td></tr>{% endfor %}</table>
+{% elif s.key == "context" %}
+ {% if c.note %}<p class="muted">{{ c.note }}</p>{% endif %}
+ {% for kind, items in c["items"].items() %}{% if items %}<h3>{{ kind }}</h3><ul>{% for i in items %}<li>{{ i.text }}{% if i.measure %} — <b>{{ i.measure }}</b>{% endif %}</li>{% endfor %}</ul>{% endif %}{% endfor %}
+{% elif s.key == "scope" %}
+ <p>Company: <b>{{ c.company }}</b> · paths: {{ c.variants | join(", ") or "Standard" }}</p>
+ {% for kind, items in c["items"].items() %}<h3>{{ kind }}</h3><ul>{% for t in items %}<li>{{ t }}</li>{% endfor %}</ul>{% endfor %}
+{% elif s.key == "flow" %}
+ <table><tr><th>Step</th><th>Name</th><th>Lane</th><th>State</th></tr>
+ {% for st in c.steps %}<tr><td class="el">{{ st.step_code or "" }}</td><td>{{ st.name }}</td><td>{{ st.lane }}</td><td>{{ st.state }}</td></tr>{% endfor %}</table>
+ {% if c.deviations %}<h3>Deviations from the standard flow</h3><ul>{% for d in c.deviations %}<li>{{ d["from"] }} → {{ d["to"] }}{% if d.label %} ({{ d.label }}){% endif %}</li>{% endfor %}</ul>{% endif %}
+{% elif s.key == "step_cards" %}
+ {% if c.note %}<p class="muted">{{ c.note }}</p>{% endif %}
+ {% for st in c.steps %}<h3><span class="el">{{ st.step_code or "" }}</span> {{ st.name }} <span class="muted small">{{ st.lane }}</span></h3>
+ <ul class="small">{% for i in st["items"] %}<li>{{ i }}</li>{% endfor %}{% if st.more %}<li class="muted">… {{ st.more }} more</li>{% endif %}</ul>{% endfor %}
+{% elif s.key == "settings" %}
+ <table><tr><th>Step</th><th>Rule</th><th>Type</th></tr>{% for r in c.rules %}<tr><td>{{ r.step }}</td><td>{{ r.text }}</td><td>{{ r.type }}</td></tr>{% endfor %}</table>
+ {% if c.gates %}<h3>Settings that switch the flow</h3><ul>{% for g in c.gates %}<li>{{ g.gate }}: {{ g["from"] }} → {{ g["to"] }} ({{ "open" if g.open else "closed" }})</li>{% endfor %}</ul>{% endif %}
+ <p class="placeholder">{{ c.note }}</p>
+{% elif s.key == "roles" %}
+ {% for lane, rows in c.lanes.items() %}<h3>{{ lane }}</h3><ul class="small">{% for r in rows %}<li>{{ r.action }} {{ r.doctype }}{% if r.roles %} <span class="muted">({{ r.roles }})</span>{% endif %}</li>{% endfor %}</ul>{% endfor %}
+{% elif s.key == "register" %}
+ {% if c.note %}<p class="muted">{{ c.note }}</p>{% else %}
+ <p class="small">{% for k, n in c.counts.items() %}{{ k }} {{ n }}{% if not loop.last %} · {% endif %}{% endfor %} · Must {{ c.effort_share.must_pct }} % of effort</p>
+ <table><tr><th style="width:110px">ID</th><th style="width:60px">Step</th><th>Requirement</th><th>MoSCoW</th><th>Disposition</th></tr>
+ {% for r in c.rows %}<tr><td class="el">{{ r.req_id }}</td><td class="el">{{ r.step_code or "" }}</td>
+  <td>{{ r.story }}{% if r.reject_reason %}<br><span class="muted small">Rejected: {{ r.reject_reason }}</span>{% endif %}
+  {% for e in r.elements %}<br><span class="el">{{ e.line }}</span>{% if e.solution_note %} <span class="small muted">— {{ e.solution_note }}</span>{% endif %}{% endfor %}</td>
+  <td>{{ r.moscow }}</td><td>{{ r.disposition }}</td></tr>{% endfor %}
+ </table>{% endif %}
+{% endif %}
+{% endfor %}
+</body></html>

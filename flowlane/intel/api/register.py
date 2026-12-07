@@ -257,3 +257,75 @@ def draft_from_site(map: str) -> list[dict]:
 				}
 			)
 	return out
+
+
+# ---------------------------------------------------------------- document views (§3), context (§1), decisions (§14)
+
+
+@frappe.whitelist()
+def get_document(map: str, view: str = "client", pack: str | None = None) -> dict:
+	"""Client view (pinned to a stage-A pack, or the live draft) or builder view (always live, consultants only)."""
+	_can_read()
+	_intel_map(map)
+	if view == "builder":
+		_can_write()
+	from flowlane.intel.register import document
+
+	return document.document_model(map, view, pack or None)
+
+
+@frappe.whitelist(methods=["POST"])
+def download_document_pdf(map: str, pack: str | None = None) -> None:
+	"""The client view as a PDF, streamed as a download (POST: rendering is expensive)."""
+	_can_read()
+	_intel_map(map)
+	from flowlane.intel.signoff.pdf import render_document_pdf
+
+	cycle, company = frappe.db.get_value("Flowlane Process Map", map, ["intel_cycle", "intel_company"])
+	frappe.local.response.filename = frappe.scrub(f"{cycle}-{company}-client-view") + ".pdf"
+	frappe.local.response.filecontent = render_document_pdf(map, pack or None)
+	frappe.local.response.type = "download"
+
+
+@frappe.whitelist(methods=["POST"])
+def save_context(doc) -> dict:
+	return design_api._save("context", doc)
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_context(name: str) -> None:
+	design_api._delete("context", name)
+
+
+@frappe.whitelist(methods=["POST"])
+def save_decision(doc) -> dict:
+	return design_api._save("decision", doc)
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_decision(name: str) -> None:
+	design_api._delete("decision", name)
+
+
+def register_summary(map: str) -> dict:
+	"""The designer's Register tab: counts by disposition and each requirement with its live elements."""
+	reqs = frappe.get_all(REQUIREMENT, filters={"process_map": map}, fields=["name", "req_id", "story", "disposition", "step_code"], order_by="seq asc")
+	elements = frappe.get_all(
+		GAP,
+		filters={"process_map": map, "requirement": ["is", "set"], "status": ["in", LIVE]},
+		fields=["gap_id", "requirement", "fix_type", "tier", "size", "approval_status"],
+		order_by="creation asc",
+	)
+	by_req: dict = {}
+	for e in elements:
+		by_req.setdefault(e.requirement, []).append(e)
+	counts: dict = {}
+	for r in reqs:
+		counts[r.disposition] = counts.get(r.disposition, 0) + 1
+	return {
+		"requirements": len(reqs),
+		"elements": len(elements),
+		"unapproved": sum(1 for e in elements if e.approval_status != "Approved"),
+		"counts": counts,
+		"rows": [{"req_id": r.req_id, "story": r.story, "step_code": r.step_code, "disposition": r.disposition, "elements": by_req.get(r.name, [])} for r in reqs],
+	}
