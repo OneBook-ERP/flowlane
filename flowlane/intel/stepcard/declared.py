@@ -259,15 +259,20 @@ class Declarations:
 	def _dict(self, node: ast.Dict) -> None:
 		if self.controller is not None:
 			return
+		# a {dt, fieldname} or {doc_type, property} dict is a declaration only when it is a record to create, never a
+		# lookup filter such as frappe.db.exists("Custom Field", {"dt": …, "fieldname": …}) (N3)
+		record = _dict_str(node, "doctype")
 		dt, fieldname = _dict_str(node, "dt"), _dict_str(node, "fieldname")
 		if dt and fieldname:
-			self.fields.add(field_key(dt, fieldname))
+			if record == "Custom Field" or _field_def_name(node):
+				self.fields.add(field_key(dt, fieldname))
 			return
 		doc_type, prop = _dict_str(node, "doc_type"), _dict_str(node, "property")
 		if doc_type and prop:
 			values = self._values(_dict_value(node, "value"), {})
-			bucket = self.setters.setdefault(setter_key(doc_type, _dict_str(node, "field_name"), prop), set())
-			bucket.update(values or ["*"])
+			if values or (record == "Property Setter" and _dict_value(node, "value") is not None):
+				bucket = self.setters.setdefault(setter_key(doc_type, _dict_str(node, "field_name"), prop), set())
+				bucket.update(values or ["*"])
 			return
 		for key, value in zip(node.keys, node.values):
 			for dt in _doctype_keys(key):

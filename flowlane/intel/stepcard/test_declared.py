@@ -98,6 +98,19 @@ class TestDeclared(IntegrationTestCase):
 		self.assertEqual(origin.setter_origin(PO, "supplier", "bold", "1", None, True, "0"), {"origin": "Configured", "unattributed": True})
 		self.assertEqual(origin.setter_origin(PO, "supplier", "bold", "0", None, True, "0"), {"origin": "Standard"})  # no-op
 
+	def test_lookup_filters_are_not_declarations(self):
+		code = textwrap.dedent(
+			"""
+			def check():
+				if frappe.db.exists("Custom Field", {"dt": "Purchase Order", "fieldname": "supplier_ref"}):
+					frappe.db.get_value("Property Setter", {"doc_type": "Purchase Order", "property": "hidden"})
+				frappe.get_doc({"doctype": "Custom Field", "dt": "Purchase Order", "fieldname": "acme_made"}).insert()
+			"""
+		)
+		found = declared.Declarations("/x/acme/acme/utils.py").scan(ast.parse(code))
+		self.assertEqual(found["fields"], [declared.field_key(PO, "acme_made")])
+		self.assertEqual(found["setters"], {})
+
 	def test_loops_and_constants_followed(self):
 		code = textwrap.dedent(
 			"""
