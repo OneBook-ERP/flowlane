@@ -556,6 +556,30 @@ Amendments to R55–R67 (Plans 11–13 number new rulings from R68, so these are
   shadowing across the override and ERPNext chains (an override method without `super()` still shows the ERPNext
   method's rules).
 
+#### 4.8.9 Second review round (2026-12-06)
+
+- **R59c — Frozen cards keep the design that redaction hides, and signing never depends on node.** Every item whose
+  text is masked or dropped (site-record conditions, custom-app code conditions, webhook hosts, workflow transitions)
+  keeps `condition_digest` = sha256 of the whitespace-normalised text before masking; workflows add `workflow_digest`.
+  A threshold change in a Server Script, a Notification condition or a Client Script button therefore changes the lane
+  hash and re-signs the lane, without putting the literal in the pack. node is found from Intel Settings › Node Path,
+  site config `flowlane_node_path`, PATH, /usr/bin and /usr/local/bin, nvm (`$NVM_DIR`, `~/.nvm`, newest version), then
+  the bench's `node_modules/.bin`; acorn from Flowlane's frontend, Frappe's or the bench's `node_modules`, then the
+  global modules beside node. When JavaScript still cannot be read, `submit_for_review` is refused with the reason
+  unless the consultant gives `js_unread_reason`; the step's frozen card then carries the "JavaScript not read: …" note
+  and `js_unread_ack` (both hashed) and the pack page shows a banner. — why: a production worker under supervisor or
+  systemd often lacks the nvm PATH, and a hidden threshold must still force a re-sign — cost if wrong: a pack signed
+  with an acknowledgement lacks that step's buttons and script rules, in plain view.
+- **N3:** a `{dt, fieldname}` dict is a declaration only when it is a Custom Field record (`"doctype": "Custom Field"`)
+  or a field definition (`fieldtype` / `insert_after` / `label`); a `{doc_type, property}` dict only with a value — lookup
+  filters (`frappe.db.exists("Custom Field", {...})`) no longer turn a field Custom.
+- **N4:** a redacted card rebuilds its customisations list from the masked items. **N5:** acorn's `(line:column)` is
+  stripped from frozen notes. **N6:** a button keeps its own origin when a custom app overrides its method; it says
+  "overridden by <app>" and the override is the Custom hook. **N7:** conditions from custom-app Python are masked for
+  non-consultants and in frozen cards (with their digest).
+- **Not done:** N8 (the declaration index ignores uncommitted edits for up to 24 h; a consultant "rebuild" action is
+  backlog — committed or deployed code always refreshes it).
+
 ## 5. Later steps (outline)
 
 - **Step 2 — HRMS:** install `hrms` on intel.localhost; cycles Hire-to-Pay and Expense;
