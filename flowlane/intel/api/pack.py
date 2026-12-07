@@ -132,11 +132,11 @@ def _approvers() -> list[dict]:
 
 
 @frappe.whitelist(methods=["POST"])
-def submit_for_review(map: str, signatories, diagram_svg: str = "") -> str:
+def submit_for_review(map: str, signatories, diagram_svg: str = "", js_unread_reason: str = "") -> str:
 	if isinstance(signatories, str):
 		signatories = json.loads(signatories)
 	# The diagram is rebuilt from an allowlist inside submit_for_review and again in the pack's validate.
-	return pack_module.submit_for_review(map, signatories, diagram_svg)
+	return pack_module.submit_for_review(map, signatories, diagram_svg, js_unread_reason)
 
 
 @frappe.whitelist(methods=["POST"])

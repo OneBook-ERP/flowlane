@@ -4,6 +4,7 @@
 source. No node or no acorn: the JS sections stay empty and the card says why.
 """
 
+import glob
 import json
 import os
 import shutil
@@ -17,18 +18,60 @@ from flowlane.intel.stepcard.origin import compact
 SCRIPT = os.path.join(os.path.dirname(__file__), "js_scan.cjs")
 TIMEOUT = 20
 NODE_FALLBACKS = ("/usr/bin/node", "/usr/local/bin/node")
+NVM_GLOB = os.path.join("versions", "node", "*", "bin", "node")
 
 
 def find_node() -> str | None:
-	found = shutil.which("node")
-	return found or next((p for p in NODE_FALLBACKS if os.path.isfile(p)), None)
+	"""Intel Settings › Node Path, site config `flowlane_node_path`, PATH, /usr/bin and /usr/local/bin, nvm (newest
+	version), then the bench's own node_modules/.bin. Workers under supervisor or systemd often lack the nvm PATH."""
+	return next((c for c in _node_candidates() if c and os.path.isfile(c) and os.access(c, os.X_OK)), None)
 
 
-def find_acorn() -> str | None:
+def _node_candidates():
+	yield _setting("node_path")
+	yield frappe.conf.get("flowlane_node_path")
+	yield shutil.which("node")
+	yield from NODE_FALLBACKS
+	yield from nvm_nodes()
+	yield os.path.join(_bench_root(), "node_modules", ".bin", "node")
+
+
+def nvm_nodes(home: str | None = None) -> list[str]:
+	"""node binaries of nvm installs, newest version first ($NVM_DIR, then ~/.nvm)."""
+	roots = [os.environ.get("NVM_DIR"), os.path.join(home or os.path.expanduser("~"), ".nvm")]
+	found = []
+	for root in dict.fromkeys(r for r in roots if r):
+		found += glob.glob(os.path.join(root, NVM_GLOB))
+	return sorted(set(found), key=_version_key, reverse=True)
+
+
+def _version_key(path: str) -> tuple:
+	version = os.path.basename(os.path.dirname(os.path.dirname(path))).lstrip("v")
+	return tuple(int(p) if p.isdigit() else 0 for p in version.split("."))
+
+
+def _setting(field: str) -> str | None:
+	try:
+		return (frappe.db.get_single_value("Intel Settings", field) or "").strip() or None
+	except Exception:
+		return None
+
+
+def _bench_root() -> str:
+	return os.path.dirname(os.path.dirname(os.path.dirname(frappe.get_app_path("frappe"))))
+
+
+def find_acorn(node: str | None = None) -> str | None:
+	"""acorn from Flowlane's frontend, Frappe's or the bench's node_modules, else the global modules beside node."""
 	candidates = [
 		os.path.join(os.path.dirname(frappe.get_app_path("flowlane")), "frontend", "node_modules", "acorn"),
 		os.path.join(os.path.dirname(frappe.get_app_path("frappe")), "node_modules", "acorn"),
+		os.path.join(_bench_root(), "node_modules", "acorn"),
 	]
+	if node:
+		prefix = os.path.dirname(os.path.dirname(os.path.realpath(node)))
+		candidates.append(os.path.join(prefix, "lib", "node_modules", "acorn"))
+	candidates += ["/usr/lib/node_modules/acorn", "/usr/local/lib/node_modules/acorn"]
 	return next((c for c in candidates if os.path.isfile(os.path.join(c, "package.json"))), None)
 
 
@@ -40,9 +83,10 @@ def scan_sources(sources: list[dict]) -> dict:
 	"""{key: {ok, error, buttons, dynamic, handlers, throws}} for [{key, code}]."""
 	if not sources:
 		return {}
-	node, acorn = find_node(), find_acorn()
+	node = find_node()
+	acorn = find_acorn(node)
 	if not node or not acorn:
-		raise ParserUnavailable("node" if not node else "acorn")
+		raise ParserUnavailable("node not found" if not node else "acorn not found")
 	done = subprocess.run(
 		[node, SCRIPT, acorn],
 		input=json.dumps({"sources": sources}),

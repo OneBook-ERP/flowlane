@@ -14,7 +14,7 @@ OVERALL_SECTIONS = ("steps", "connections", "rules", "roles", "gaps", "scope", "
 SNAPSHOT_SCHEMA = 2
 
 
-def build_snapshot(map: str, schema: int = SNAPSHOT_SCHEMA) -> dict:
+def build_snapshot(map: str, schema: int = SNAPSHOT_SCHEMA, js_unread_reason: str | None = None) -> dict:
 	"""`schema=1` builds the pre-step-card shape (no `schema`, no `step_cards`): what packs signed before Plan 10 froze,
 	so an unedited design still rebuilds to their hash; also enough for callers that only need the lanes."""
 	m = frappe.db.get_value(
@@ -40,11 +40,11 @@ def build_snapshot(map: str, schema: int = SNAPSHOT_SCHEMA) -> dict:
 	}
 	if schema >= 2:
 		snap["schema"] = schema
-		snap["step_cards"] = _step_cards(m.intel_cycle, step_rows)
+		snap["step_cards"] = _step_cards(m.intel_cycle, step_rows, js_unread_reason)
 	return _sorted(snap)
 
 
-def _step_cards(cycle: str, step_rows: list) -> dict:
+def _step_cards(cycle: str, step_rows: list, js_unread_reason: str | None = None) -> dict:
 	"""step_id -> frozen step card of every step backed by a DocType of this site (manual steps have none). Built fresh
 	(never from the card cache); a card that cannot be built stops the snapshot with the reason, so an error is never
 	signed (R59a)."""
@@ -57,7 +57,7 @@ def _step_cards(cycle: str, step_rows: list) -> dict:
 			continue
 		node = s.step_id if split(s.step_id or "")[0] == s.erpnext_doctype else node_id(s.erpnext_doctype, s.intel_subtype)
 		try:
-			out[s.step_id] = frozen_card(node_card(cycle, node, fresh=True))
+			out[s.step_id] = frozen_card(node_card(cycle, node, fresh=True), js_unread_reason)
 		except StepCardError:
 			raise
 		except Exception as e:

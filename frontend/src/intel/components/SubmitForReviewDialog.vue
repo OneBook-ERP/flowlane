@@ -15,6 +15,9 @@ const prep = ref(null)
 const rows = ref({})
 const busy = ref(false)
 const error = ref('')
+// A step's JavaScript could not be read on this bench: the consultant may submit with a reason, frozen into the pack.
+const jsUnread = ref('')
+const jsReason = ref('')
 
 packApi('prepare_submit', { map: props.map })
   .then((data) => {
@@ -25,7 +28,9 @@ packApi('prepare_submit', { map: props.map })
   })
   .catch((e) => (error.value = errorText(e)))
 
-const ready = computed(() => prep.value && !prep.value.in_review && !prep.value.empty && Object.values(rows.value).every((r) => r.user))
+const ready = computed(
+  () => prep.value && !prep.value.in_review && !prep.value.empty && Object.values(rows.value).every((r) => r.user) && (!jsUnread.value || jsReason.value.trim())
+)
 const blocker = computed(() => {
   if (prep.value?.in_review) return 'A pack for this design is already In Review. Withdraw it before submitting a new version.'
   if (prep.value?.empty) return 'The design has no steps yet.'
@@ -37,14 +42,22 @@ async function submit() {
   busy.value = true
   try {
     const signatories = Object.entries(rows.value).map(([scope, r]) => ({ scope, user: r.user, designation: r.designation }))
-    const pack = await packApi('submit_for_review', { map: props.map, signatories: JSON.stringify(signatories), diagram_svg: props.getSvg() })
+    const params = { map: props.map, signatories: JSON.stringify(signatories), diagram_svg: props.getSvg() }
+    if (jsUnread.value) params.js_unread_reason = jsReason.value.trim()
+    const pack = await packApi('submit_for_review', params)
     toast.success('Submitted for review')
     emit('submitted', pack)
   } catch (e) {
-    toast.error(errorText(e))
+    const text = errorText(e)
+    if (isJsUnread(text)) jsUnread.value = text
+    else toast.error(text)
   } finally {
     busy.value = false
   }
+}
+
+function isJsUnread(text) {
+  return /JavaScript could not be read/.test(text || '')
 }
 </script>
 
@@ -70,9 +83,14 @@ async function submit() {
           </template>
         </div>
       </div>
+      <div v-if="jsUnread" class="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="js-unread">
+        <p>{{ jsUnread }}</p>
+        <label class="mt-2 block text-xs font-medium">Reason (frozen into the pack and shown to signatories)</label>
+        <textarea v-model="jsReason" rows="2" class="mt-1 w-full rounded-lg border border-amber-300 px-2 py-1 text-sm" aria-label="Reason for submitting without JavaScript" placeholder="e.g. node is not installed on the production bench; buttons checked by hand" />
+      </div>
       <div class="mt-6 flex justify-end gap-2">
         <Button variant="ghost" @click="emit('close')">Cancel</Button>
-        <Button variant="solid" :loading="busy" :disabled="!ready" @click="submit">Submit for review</Button>
+        <Button variant="solid" :loading="busy" :disabled="!ready" @click="submit">{{ jsUnread ? 'Submit with this reason' : 'Submit for review' }}</Button>
       </div>
     </div>
   </div>

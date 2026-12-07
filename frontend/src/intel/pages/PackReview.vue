@@ -219,6 +219,9 @@ const fmt = (v) => (v ? new Date(v.replace(' ', 'T')).toLocaleDateString() : '')
           <section class="rounded-xl border border-gray-200 bg-white p-4" aria-label="Step cards" data-testid="pack-step-cards">
             <h2 class="font-semibold">Step cards <span class="text-xs font-normal text-gray-500">{{ stepCards.length }}</span></h2>
             <p v-if="!snap.step_cards" class="mt-2 text-sm text-gray-500">This pack was signed before step cards were frozen into packs.</p>
+            <p v-for="sc in stepCards.filter((x) => x.card.js_unread_ack)" :key="'js' + sc.step.step_id" class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="js-unread-ack">
+              {{ sc.step.name }}: JavaScript was not read when this pack was frozen, so its buttons and script rules are missing. Consultant's reason: {{ sc.card.js_unread_ack }}
+            </p>
             <p v-if="data.diff?.schema_upgrade" class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="schema-upgrade">
               First pack with step cards: every lane is asked to sign again because its steps' cards are now part of what is signed, even where the design did not change.
             </p>

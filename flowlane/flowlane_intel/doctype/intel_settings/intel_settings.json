@@ -10,7 +10,8 @@
   "visibility_mode",
   "last_mined_at",
   "last_mining_summary",
-  "standard_apps"
+  "standard_apps",
+  "node_path"
  ],
  "fields": [
   {
@@ -51,12 +52,18 @@
    "label": "Standard Apps",
    "default": "frappe\nerpnext\nhrms\ncrm\npayments\nlending\nindia_compliance\neducation\nhealthcare\nwebshop\nflowlane",
    "description": "One app per line. Code-inferred edges from any other app count as custom."
+  },
+  {
+   "fieldname": "node_path",
+   "fieldtype": "Data",
+   "label": "Node Path",
+   "description": "Optional: full path of the node binary used to read JavaScript for step cards (e.g. /home/frappe/.nvm/versions/node/v24.13.0/bin/node). Empty: PATH, /usr/bin, /usr/local/bin, nvm, then the bench's node_modules."
   }
  ],
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-29 14:00:00.000000",
+ "modified": "2026-12-06 11:49:50.262086",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "name": "Intel Settings",

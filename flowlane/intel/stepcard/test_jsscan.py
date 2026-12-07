@@ -116,6 +116,31 @@ class TestJsScan(IntegrationTestCase):
 		self.assertEqual(items["buttons"], [])
 		self.assertTrue(any("parser unavailable" in n for n in items["notes"]))
 
+	def test_node_found_in_nvm_and_settings(self):
+		home = tempfile.mkdtemp()
+		paths = {}
+		for version in ("v9.11.2", "v24.13.0", "v18.20.1"):
+			path = os.path.join(home, ".nvm", "versions", "node", version, "bin", "node")
+			os.makedirs(os.path.dirname(path))
+			with open(path, "w") as f:
+				f.write("#!/bin/sh\n")
+			os.chmod(path, 0o755)
+			paths[version] = path
+		with mock.patch.dict(os.environ, {"NVM_DIR": ""}):
+			found = jsscan.nvm_nodes(home)
+		self.assertEqual(found, [paths["v24.13.0"], paths["v18.20.1"], paths["v9.11.2"]])  # newest first, by number not text
+		# a supervisor/systemd worker: no node on PATH or in /usr/bin, nvm only under the bench user's home
+		with (
+			mock.patch.object(jsscan.shutil, "which", return_value=None),
+			mock.patch.object(jsscan, "NODE_FALLBACKS", ()),
+			mock.patch.object(jsscan, "_setting", return_value=None),
+			mock.patch.dict(os.environ, {"NVM_DIR": os.path.join(home, ".nvm")}),
+			mock.patch.object(os.path, "expanduser", return_value=home),
+		):
+			self.assertEqual(jsscan.find_node(), paths["v24.13.0"])
+			with mock.patch.object(jsscan, "_setting", return_value=paths["v18.20.1"]):
+				self.assertEqual(jsscan.find_node(), paths["v18.20.1"])  # Intel Settings › Node Path wins
+
 	def test_purchase_order_buttons_link_transitions(self):
 		items = jsscan.js_items("Purchase Order", json_path("Purchase Order"))
 		receipt = next(b for b in items["buttons"] if b["label"] == "Purchase Receipt")

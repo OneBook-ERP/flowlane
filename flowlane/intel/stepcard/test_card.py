@@ -172,7 +172,7 @@ class TestStepCard(IntelDesignTestCase):
 			self.assertIn("intel_custom_demo.overrides.make_purchase_receipt", override["handler"])
 			button = next(b for b in c["buttons"] if b["label"] == "Purchase Receipt")
 			self.assertEqual(button["overridden_by"]["app"], "intel_custom_demo")
-			self.assertEqual(button["origin"], "Custom")
+			self.assertEqual(button["origin"], "Standard")  # the button is ERPNext's; the override is the Custom hook (N6)
 			self.assertTrue(all(t.get("overridden_by") == "intel_custom_demo" for t in button.get("transitions", []) if t.get("transition")))
 
 	def test_design_hash_stable(self):
@@ -209,9 +209,50 @@ class TestStepCard(IntelDesignTestCase):
 		with mock.patch.object(card, "node_card", side_effect=RuntimeError("boom")):
 			with self.assertRaises(card.StepCardError):
 				build_snapshot(design)
-		broken = {**card.get_card(PO), "notes": ["JavaScript not read: parser unavailable (node)"]}
-		with self.assertRaises(card.StepCardError):
-			card.frozen_card(broken)
+
+	def test_missing_node_needs_acknowledgement(self):
+		from flowlane.intel.stepcard import jsscan
+
+		design = self.make_design()
+		try:
+			with mock.patch.object(jsscan, "find_node", return_value=None):
+				with self.assertRaises(card.JavaScriptUnread) as raised:
+					build_snapshot(design)
+				self.assertIn("node not found", str(raised.exception))
+				first = build_snapshot(design, js_unread_reason="  node absent on prod;  buttons checked by hand ")
+				second = build_snapshot(design, js_unread_reason="node absent on prod; buttons checked by hand")
+		finally:
+			card.get_card(PO, fresh=True)  # the cache must not keep the card read without node
+		self.assertEqual(content_hash(first), content_hash(second))
+		po_step = next(s["step_id"] for s in first["steps"] if s["doctype"] == PO)
+		frozen = first["step_cards"][po_step]
+		self.assertEqual(frozen["js_unread_ack"], "node absent on prod; buttons checked by hand")
+		self.assertIn("JavaScript not read: parser unavailable (node not found)", frozen["notes"])
+		self.assertFalse([b for b in frozen["buttons"] if (b.get("source") or {}).get("doctype") == "Client Script"])
+
+	def test_hidden_condition_change_changes_lane_hash(self):
+		design = self.make_design()
+		frappe.db.savepoint("stepcard_digest")
+		try:
+			doc = frappe.get_doc(
+				{"doctype": "Notification", "__newname": "Intel SC big PO", "name": "Intel SC big PO", "document_type": PO, "event": "Submit",
+				 "channel": "System Notification", "enabled": 1, "subject": "big", "condition": "doc.grand_total > 500000 and doc.status == 'To Receive'",
+				 "recipients": [{"receiver_by_role": "Purchase Manager"}]}
+			).insert(ignore_permissions=True)
+			base = build_snapshot(design)
+			lane = next(s["lane"] for s in base["steps"] if s["doctype"] == PO)
+			self.assertEqual(lane_hashes(base)[lane], lane_hashes(build_snapshot(design))[lane])
+			frozen = json.dumps(base["step_cards"])
+			self.assertNotIn("To Receive", frozen)  # masked …
+			self.assertIn("condition_digest", frozen)  # … but digested
+			doc.db_set("condition", "doc.grand_total > 500000 and doc.status == 'Completed'")
+			self.assertNotEqual(lane_hashes(base)[lane], lane_hashes(build_snapshot(design))[lane])
+		finally:
+			frappe.db.rollback(save_point="stepcard_digest")
+
+	def test_frozen_notes_drop_parser_positions(self):
+		c = {**card.get_card(PO), "notes": ["client_script:X does not parse: Unexpected token (3:12)"]}
+		self.assertEqual(card.frozen_card(c)["notes"], ["client_script:X does not parse: Unexpected token"])
 
 	def test_freeze_builds_fresh(self):
 		card.get_card(PO)  # cached now
@@ -226,6 +267,7 @@ class TestStepCard(IntelDesignTestCase):
 			"rules": [
 				{"key": "r1", "condition": "doc.token == 'abc123'", "plain": 'Token is "abc123"', "source": {"doctype": "Server Script", "name": "S"}},
 				{"key": "r2", "condition": "self.status == 'Draft'", "source": {"file": "erpnext/x.py"}},
+				{"key": "r3", "condition": "self.region == 'North'", "origin": "Custom", "source": {"file": "acme/acme/po.py"}},
 			],
 			"assignments": [{"key": "a", "users": ["a@x.com", "b@x.com"], "condition": "owner == 'c@x.com'", "source": {"doctype": "Assignment Rule"}}],
 			"webhooks": [{"key": "w", "target": "POST hooks.example.com", "source": {"doctype": "Webhook"}}],
@@ -235,8 +277,13 @@ class TestStepCard(IntelDesignTestCase):
 		self.assertTrue(red["redacted"])
 		self.assertEqual(red["rules"][0]["condition"], 'doc.token == "…"')
 		self.assertNotIn("abc123", json.dumps(red))
-		self.assertEqual(red["rules"][1]["condition"], "self.status == 'Draft'")  # app code on disk is not site code
-		self.assertEqual(red["assignments"][0], {"key": "a", "user_count": 2, "condition": 'owner == "…"', "source": {"doctype": "Assignment Rule"}})
+		self.assertEqual(red["rules"][1]["condition"], "self.status == 'Draft'")  # standard app code is not masked
+		self.assertEqual(red["rules"][2]["condition"], 'self.region == "…"')  # custom-app code is (N7)
+		self.assertTrue(red["rules"][0]["condition_digest"])
+		self.assertNotIn("condition_digest", red["rules"][1])
+		self.assertEqual(red["assignments"][0]["condition"], 'owner == "…"')
+		self.assertEqual(red["assignments"][0]["user_count"], 2)
+		self.assertNotIn("users", red["assignments"][0])
 		self.assertNotIn("example.com", json.dumps(red))
 		self.assertEqual(red["who"]["workflow"]["transitions"][0]["parsed"]["value"], card.MASK)
 

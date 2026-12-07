@@ -243,9 +243,7 @@ def _mark_overridden(buttons: list[dict], original: str, replacement: str, app: 
 	for b in buttons:
 		if not any(t.get("method") == original for t in b.get("targets", [])):
 			continue
-		b["overridden_by"] = {"app": app, "method": replacement}
-		if origin.app_tag(app) == CUSTOM:
-			b["origin"] = CUSTOM
+		b["overridden_by"] = {"app": app, "method": replacement}  # the button keeps its own origin; the hook is listed (N6)
 		for link in b.get("transitions", []):
 			link["overridden_by"] = app
 
@@ -379,26 +377,49 @@ MASK = '"…"'
 
 
 def redact(card: dict) -> dict:
-	"""The card for a reader who is not a consultant: string literals in site-code and site-configuration conditions
-	masked, assignment users replaced by a count, webhook hosts hidden, workflow conditions masked."""
+	"""The card for a reader who is not a consultant: string literals masked in conditions of site records and of
+	custom-app code, assignment users replaced by a count, webhook hosts hidden, workflow conditions masked. Every item
+	that loses text keeps `condition_digest` (sha256 of the text before masking), so a frozen card still changes when
+	a hidden threshold changes (R63a, R59c)."""
 	out = copy.deepcopy(card)
 	out["redacted"] = True
 	for section in LIST_SECTIONS:
 		for item in out.get(section) or []:
-			if _record_doctype(item) in REDACT_SOURCES:
+			if _masked_item(item):
+				_digest(item)
 				_mask(item)
 	for item in out.get("assignments") or []:
 		users = item.pop("users", None)
 		if users:
 			item["user_count"] = len(users)
 	for item in out.get("webhooks") or []:
+		_digest(item, ("target",))
 		item["target"] = item.get("target", "").split(" ", 1)[0] + " (host hidden)"
 	flow = (out.get("who") or {}).get("workflow")
 	for t in (flow or {}).get("transitions") or []:
+		_digest(t)
 		_mask(t)
 		if isinstance(t.get("parsed"), dict):
 			t["parsed"] = {**t["parsed"], "value": MASK}
+	if "customisations" in out:  # labels fall back to conditions: rebuild from the masked items (N4)
+		out["customisations"] = customisations(out)
 	return out
+
+
+def _masked_item(item: dict) -> bool:
+	if _record_doctype(item) in REDACT_SOURCES:
+		return True
+	source = item.get("source")
+	return item.get("origin") == CUSTOM and isinstance(source, dict) and bool(source.get("file"))  # custom-app code (N7)
+
+
+def _digest(item: dict, extra: tuple = ()) -> None:
+	"""sha256 of the whitespace-normalised text that masking hides or freezing drops; kept once (first, unmasked)."""
+	if "condition_digest" in item:
+		return
+	parts = [f"{k}={' '.join(item[k].split())}" for k in (*REDACT_KEYS, *extra) if isinstance(item.get(k), str) and item[k].strip()]
+	if parts:
+		item["condition_digest"] = hashlib.sha256("\n".join(parts).encode()).hexdigest()
 
 
 def _record_doctype(item: dict) -> str | None:
@@ -420,6 +441,8 @@ FROZEN_FIELD_KEYS = (
 )
 DROP_SOURCE = ("line", "modified")
 LINE_IN_KEY = re.compile(r":\d+(?=:|$)")
+PARSER_POSITION = re.compile(r"\s*\(\d+:\d+\)")  # acorn's "(line:column)" in a does-not-parse note (N5)
+JS_UNREAD = "JavaScript not read"
 FROZEN_SECTIONS = (
 	"rules", "buttons", "dynamic", "created", "notifications", "assignments", "webhooks", "user_permissions", "dimensions",
 	"hooks", "handlers",
@@ -432,27 +455,42 @@ class StepCardError(frappe.ValidationError):
 	pass
 
 
-def frozen_card(card: dict) -> dict:
+class JavaScriptUnread(StepCardError):
+	"""The card's JavaScript could not be read; a consultant may acknowledge it with a reason (R59c)."""
+
+
+def frozen_card(card: dict, js_unread_reason: str | None = None) -> dict:
 	"""The low-noise card for a signed pack: non-Standard items, mandatory fields, the script lists and the notes; no
 	timestamps, record dates, code line numbers, user counts or site-script code (conditions of Server and Client Script
-	items are dropped, other site conditions masked), so a re-save, a code move or a new user leaves the hash alone
-	(R59, R59a). A card the scanner could not read fully is refused, never frozen."""
-	unread = [n for n in card.get("notes", []) if n.startswith("JavaScript not read")]
-	if unread:
-		raise StepCardError(
-			frappe._("Step card for {0} is incomplete: {1}. Fix the scanner before freezing it into a pack.").format(card["doctype"], unread[0])
+	items are dropped, other site conditions masked, each with its `condition_digest`), so a re-save, a code move or a
+	new user leaves the hash alone while a changed rule does not (R59, R59a, R59c). A card whose JavaScript could not be
+	read is frozen only with a consultant's reason, which is frozen with it."""
+	unread = [n for n in card.get("notes", []) if n.startswith(JS_UNREAD)]
+	reason = " ".join((js_unread_reason or "").split())
+	if unread and not reason:
+		raise JavaScriptUnread(
+			frappe._(
+				"JavaScript could not be read for {0} ({1}). Set the node path in Intel Settings, or submit again with a reason "
+				"acknowledging that this step's buttons and script rules are not in the pack."
+			).format(card["doctype"], unread[0])
 		)
 	card = redact(card) if not card.get("redacted") else card
+	flow = card["who"]["workflow"] or {}
 	out = {
 		"doctype": card["doctype"],
 		"fields": _sorted([_frozen_field(f) for f in card["fields"] if _keep_field(f)]),
 		"naming": _frozen_naming(card["naming"]),
 		"doctype_changes": _sorted([_strip(c) for c in card["doctype_changes"] if c["origin"] != STANDARD]),
-		"workflow": (card["who"]["workflow"] or {}).get("name"),
+		"workflow": flow.get("name"),
 		"custom_perms": card["who"]["perms"]["custom"],
 		"scripts": {kind: _sorted([_strip(s) for s in rows]) for kind, rows in card["scripts"].items()},
-		"notes": sorted(LINE_IN_KEY.sub("", n) for n in card.get("notes", [])),
+		"notes": sorted(PARSER_POSITION.sub("", LINE_IN_KEY.sub("", n)) for n in card.get("notes", [])),
 	}
+	digests = [t["condition_digest"] for t in flow.get("transitions") or [] if t.get("condition_digest")]
+	if digests:
+		out["workflow_digest"] = hashlib.sha256("\n".join(digests).encode()).hexdigest()
+	if unread:
+		out["js_unread_ack"] = reason
 	for section in FROZEN_SECTIONS:
 		out[section] = _sorted([_strip(i) for i in card[section] if i.get("origin") != STANDARD])
 	out["print_formats"] = _sorted([_strip(p) for p in card["print_formats"] if p.get("origin") != STANDARD or p.get("default")])

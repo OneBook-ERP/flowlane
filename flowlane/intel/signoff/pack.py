@@ -22,13 +22,15 @@ def _require_consultant() -> None:
 		frappe.throw(frappe._("Only an Intel Consultant can do this"), frappe.PermissionError)
 
 
-def submit_for_review(map: str, signatories: list[dict], diagram_svg: str = "") -> str:
+def submit_for_review(map: str, signatories: list[dict], diagram_svg: str = "", js_unread_reason: str = "") -> str:
+	"""`js_unread_reason`: the consultant's acknowledgement when a step's JavaScript cannot be read on this bench; it is
+	frozen into that step's card (R59c). Without it such a submit is refused with the reason."""
 	_require_consultant()
 	diagram_svg = sanitize_svg(diagram_svg)
 	m = frappe.db.get_value("Flowlane Process Map", map, ["intel_role", "intel_cycle", "intel_company"], as_dict=True)
 	if not m or not m.intel_role:
 		frappe.throw(frappe._("{0} is not a Process Intel design").format(map))
-	snap = build_snapshot(map)
+	snap = build_snapshot(map, js_unread_reason=js_unread_reason)
 	if not snap["steps"]:
 		frappe.throw(frappe._("The design has no steps; add steps before submitting for review"))
 	hashes = lane_hashes(snap)
