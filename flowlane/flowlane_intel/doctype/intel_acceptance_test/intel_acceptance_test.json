@@ -83,8 +83,9 @@
   },
   {
    "fieldname": "std_test",
-   "fieldtype": "Data",
-   "label": "Standard Test"
+   "fieldtype": "Link",
+   "label": "Standard Test",
+   "options": "Intel Standard Test"
   },
   {
    "fieldname": "variant",
@@ -128,7 +129,7 @@
  "index_web_pages_for_search": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-07 20:00:00.000000",
+ "modified": "2026-12-07 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "name": "Intel Acceptance Test",

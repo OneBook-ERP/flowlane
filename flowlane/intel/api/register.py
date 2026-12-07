@@ -440,3 +440,30 @@ def parse_scenario(text: str) -> dict:
 	except gherkin.GherkinError as e:
 		return {"ok": False, "error": e.message, "line": e.line}
 	return {"ok": True, "scenario": gherkin.as_dict(s), "canonical": gherkin.render(s), "negative": gherkin.is_negative(s)}
+
+
+@frappe.whitelist(methods=["POST"])
+def adopt_standard_tests(map: str) -> dict:
+	"""The library's standard tests for the design's variants and steps, rendered with its values (Draft instances are
+	refreshed, Ready ones left alone)."""
+	_can_write()
+	_intel_map(map)
+	from flowlane.intel.acceptance import library
+
+	return library.adopt(map)
+
+
+@frappe.whitelist()
+def list_library(cycle: str) -> dict:
+	_can_read()
+	from flowlane.intel.acceptance import library
+
+	rows = frappe.get_all(
+		library.STD,
+		filters={"cycle": cycle},
+		fields=["std_id", "variant", "title", "scenario_template", "expected_chain", "negative", "source", "retired", "step_node"],
+		order_by="std_id asc",
+	)
+	for r in rows:
+		r["expected_chain"] = json.loads(r.expected_chain) if r.expected_chain else []
+	return {"cycle": cycle, "tests": rows}

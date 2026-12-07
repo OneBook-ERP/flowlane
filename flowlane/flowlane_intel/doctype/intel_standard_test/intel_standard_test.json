@@ -1,0 +1,146 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-07 20:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "std_id",
+  "cycle",
+  "variant",
+  "title",
+  "scenario_template",
+  "expected_chain",
+  "negative",
+  "source",
+  "retired",
+  "catalog_version",
+  "step_node",
+  "draft_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "std_id",
+   "fieldtype": "Data",
+   "label": "Standard Test ID",
+   "unique": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "cycle",
+   "fieldtype": "Link",
+   "label": "Cycle",
+   "options": "Intel Cycle",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "variant",
+   "fieldtype": "Link",
+   "label": "Variant",
+   "options": "Intel Variant",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "scenario_template",
+   "fieldtype": "Text",
+   "label": "Scenario Template",
+   "reqd": 1
+  },
+  {
+   "fieldname": "expected_chain",
+   "fieldtype": "Small Text",
+   "label": "Expected Chain"
+  },
+  {
+   "fieldname": "negative",
+   "fieldtype": "Check",
+   "label": "Negative"
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "label": "Source",
+   "options": "Drafted\nCurated",
+   "default": "Drafted",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "retired",
+   "fieldtype": "Check",
+   "label": "Retired"
+  },
+  {
+   "fieldname": "catalog_version",
+   "fieldtype": "Data",
+   "label": "Catalog Version"
+  },
+  {
+   "fieldname": "step_node",
+   "fieldtype": "Data",
+   "label": "Step",
+   "read_only": 1,
+   "description": "The step a negative test is about"
+  },
+  {
+   "fieldname": "draft_key",
+   "fieldtype": "Data",
+   "label": "Draft Key",
+   "hidden": 1,
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-07 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Flowlane Intel",
+ "name": "Intel Standard Test",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "Intel Consultant",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Intel Approver"
+  },
+  {
+   "read": 1,
+   "role": "Process Analyst"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "field:std_id",
+ "title_field": "title",
+ "search_fields": "title,variant",
+ "naming_rule": "By fieldname"
+}
