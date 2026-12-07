@@ -629,7 +629,7 @@ def _design(company: str, variants: list[str], start, commit: bool, cycle: str =
 	frappe.db.set_value(pack_doctype, pack, "effective_from", datetime.combine(getdate(start), datetime.min.time()), update_modified=False)
 	# Keep the packs ordered: any earlier version of this scope must predate the back-dated one (it was signed "before" it).
 	before = datetime.combine(add_days(getdate(start), -1), datetime.min.time())
-	for other in frappe.get_all(pack_doctype, filters={"cycle": cycle, "company": company, "status": ["in", ["Signed", "Superseded"]], "name": ["!=", pack]}, fields=["name", "effective_from"]):
+	for other in frappe.get_all(pack_doctype, filters={"cycle": cycle, "company": company, "status": ["in", ["Signed", "Superseded"]], "name": ["!=", pack], "stage": ["in", pack_module.GOVERNED_STAGES]}, fields=["name", "effective_from"]):
 		if other.effective_from and other.effective_from >= datetime.combine(getdate(start), datetime.min.time()):
 			frappe.db.set_value(pack_doctype, other.name, "effective_from", before, update_modified=False)
 	_commit(commit)

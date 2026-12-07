@@ -10,7 +10,7 @@ from frappe.utils.synchronization import filelock
 from flowlane.flowlane_intel.doctype.intel_signed_pack.intel_signed_pack import FLAG
 from flowlane.intel.signoff.diff import diff_snapshots
 from flowlane.intel.signoff import stages
-from flowlane.intel.signoff.snapshot import OVERALL, SINCE_SCHEMA, UNTIL_SCHEMA, build_snapshot, content_hash, lane_hashes
+from flowlane.intel.signoff.snapshot import OVERALL, SINCE_SCHEMA, UNTIL_SCHEMA, build_snapshot, content_hash, lane_hashes, shape_row
 from flowlane.intel.signoff.svg import sanitize_svg
 
 PACK = "Intel Signed Pack"
@@ -106,9 +106,11 @@ def app_versions() -> dict:
 
 
 def _previous_signed(cycle: str, company: str, stage: str = "A"):
+	"""The version a new pack follows: the group's Signed pack; for B also a B a newer A superseded (I1), so B
+	versions keep counting."""
 	name = frappe.db.get_value(
 		PACK,
-		{"cycle": cycle, "company": company, "status": "Signed", "stage": ["in", stage_group(stage)]},
+		{"cycle": cycle, "company": company, "status": ["in", ["Signed", "Superseded"] if stage == "B" else ["Signed"]], "stage": ["in", stage_group(stage)]},
 		"name",
 		order_by="effective_from desc, creation desc",
 	)
@@ -120,8 +122,8 @@ def _project(snap: dict, prev_snap: dict) -> dict:
 	did not have are dropped, step codes stripped, and the gaps stage A no longer carries taken from the old pack."""
 	schema = prev_snap.get("schema", 1)
 	out = {k: v for k, v in snap.items() if SINCE_SCHEMA.get(k, 1) <= schema}
-	if schema < 3 and "steps" in out:
-		out["steps"] = [{k: v for k, v in s.items() if k != "step_code"} for s in out["steps"]]
+	if "steps" in out:
+		out["steps"] = [shape_row("steps", s, schema) for s in out["steps"]]
 	if "gaps" in prev_snap and "gaps" not in out and UNTIL_SCHEMA.get("gaps", 99) >= schema:
 		out["gaps"] = prev_snap["gaps"]
 	return out
@@ -190,6 +192,10 @@ def act(pack: str, scope: str, decision: str, comment: str = "") -> dict:
 	doc = frappe.get_doc(PACK, pack)
 	if doc.status != "In Review":
 		frappe.throw(frappe._("Only a pack In Review can be signed"))
+	if doc.stage == "B" and doc.base_pack != stages.current_a_pack(doc.process_map):
+		frappe.throw(
+			frappe._("Stage A changed or was signed again since this stage-B pack was submitted: withdraw it and submit B on the current A")
+		)
 	row = next((r for r in doc.signatories if r.scope == scope and r.user == frappe.session.user), None)
 	if not row:
 		frappe.throw(frappe._("You are not the signatory for {0}").format(scope), frappe.PermissionError)
@@ -222,6 +228,20 @@ def _sign(doc) -> None:
 	)
 	for name in older:
 		frappe.db.set_value(PACK, name, "status", "Superseded")
+	if doc.stage != "B":
+		_retire_stale_b(doc)
+
+
+def _retire_stale_b(doc) -> None:
+	"""A new A (or Full) takes the stage-B packs signed or in review on an older A with it (I1, R73): an open B is
+	withdrawn, a signed B superseded, so no B on a flow that is no longer in force reads as current."""
+	stale = frappe.get_all(
+		PACK,
+		filters={"cycle": doc.cycle, "company": doc.company, "stage": "B", "status": ["in", ["In Review", "Signed"]], "base_pack": ["!=", doc.name]},
+		fields=["name", "status"],
+	)
+	for b in stale:
+		frappe.db.set_value(PACK, b.name, "status", "Withdrawn" if b.status == "In Review" else "Superseded")
 
 
 def withdraw(pack: str) -> None:

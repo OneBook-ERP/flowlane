@@ -18,6 +18,7 @@ def _codes(rows: list[dict]) -> dict:
 
 class TestClientCodes(IntelDesignTestCase):
 	def test_client_code_format_and_reserved(self):
+		self.addCleanup(frappe.db.rollback)  # also when an assertion fails
 		for good in ("TIC", "ACME", "A1", "ABCDEFGH"):
 			self.assertEqual(ids.check_code(good), good)
 		for bad in ("", "a", "acme", "1AB", "ABCDEFGHI", "AC-ME", "A"):
@@ -35,7 +36,6 @@ class TestClientCodes(IntelDesignTestCase):
 		settings.save()
 		with self.assertRaisesRegex(frappe.ValidationError, "Set a client code"):
 			ids.client_code(TEST_COMPANY)
-		frappe.db.rollback()
 
 
 	def test_client_code_locked_once_used(self):
@@ -98,6 +98,7 @@ class TestStepCodes(IntelDesignTestCase):
 		self.assertEqual(len({r["step_code"] for r in third}), len(third))
 
 	def test_step_codes_independent_of_site_data(self):
+		self.addCleanup(frappe.db.rollback)  # also when an assertion fails
 		self.assertEqual(stepcodes.step_code("DEAL", "CRM Deal·Won"), "DEAL.02.06")
 		self.assertEqual(stepcodes.step_code("P2P", "Purchase Order"), "P2P.04.01")
 		frappe.get_doc({"doctype": "CRM Deal Status", "deal_status": "_Test Intel Stage", "type": "Ongoing", "position": 3}).insert(ignore_permissions=True)
@@ -108,7 +109,6 @@ class TestStepCodes(IntelDesignTestCase):
 		self.assertEqual(stepcodes.ensure_step_code("DEAL", "CRM Deal·_Test Intel Stage"), code)  # stable
 		self.assertEqual(stepcodes.step_code("DEAL", "CRM Deal·Won"), "DEAL.02.06")  # the seed did not move
 		self.assertEqual(stepcodes.ensure_step_code("DEAL", "Intel Custom Doc"), "DEAL.91.91")  # unknown DocType
-		frappe.db.rollback()
 
 	def test_design_steps_get_codes(self):
 		set_client_codes()

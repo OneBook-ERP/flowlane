@@ -165,13 +165,18 @@ def render_document_html(map: str, pack: str | None = None) -> str:
 	"""The client view (standard §3) as HTML: pinned to a stage-A pack, or the live draft (marked as such)."""
 	from flowlane.intel.register.document import document_model
 
-	model = document_model(map, "client", pack)
+	return _document_html(document_model(map, "client", pack))
+
+
+def _document_html(model: dict) -> str:
 	return Environment(autoescape=True).from_string(DOCUMENT_TEMPLATE.read_text()).render(model)
 
 
 def render_document_pdf(map: str, pack: str | None = None) -> bytes:
-	cycle = frappe.db.get_value("Flowlane Process Map", map, "intel_cycle")
-	label = f"{cycle} · client view" + ("" if pack else " · DRAFT")
+	from flowlane.intel.register.document import document_model
+
+	model = document_model(map, "client", pack)
+	label = f"{model['meta']['cycle']} · client view" + (" · DRAFT — not signed" if model["meta"]["draft"] else "")
 	options = {
 		"footer-center": f"{label} · page [page] of [topage]",
 		"footer-font-size": "8",
@@ -181,4 +186,4 @@ def render_document_pdf(map: str, pack: str | None = None) -> bytes:
 		"margin-right": "14mm",
 		"page-size": "A4",
 	}
-	return get_pdf(render_document_html(map, pack), options)
+	return get_pdf(_document_html(model), options)

@@ -7,6 +7,7 @@ from frappe.utils.synchronization import filelock
 
 from flowlane.intel.design.generate import _create_map, _existing_map
 from flowlane.intel.design.guard import intel_write
+from flowlane.intel.register import ids
 from flowlane.intel.register.stepcodes import assign_design_codes
 
 APPROVAL_RESET = {"approval_status": "Proposed", "approved_by": None, "approved_on": None, "approval_comment": None}
@@ -21,6 +22,8 @@ def clone_design(map: str, company: str) -> str:
 	with filelock(f"intel_tobe_{frappe.scrub(cycle)}_{frappe.scrub(company)}", timeout=30):
 		if _existing_map(cycle, company):
 			frappe.throw(f"A design for {cycle} / {company} already exists")
+		if frappe.db.exists("Intel Requirement", {"process_map": map}):
+			ids.client_code(company)  # requirements are re-IDed under the target's code: say so before copying anything
 		with intel_write():
 			new_map = _create_map(cycle, company, json.loads(source.intel_variants or "[]"))
 			step_map = _clone_steps(map, new_map)
@@ -28,6 +31,8 @@ def clone_design(map: str, company: str) -> str:
 			_clone_plain(map, new_map, step_map, "Intel Rule")
 			_clone_plain(map, new_map, step_map, "Intel Role Matrix Row")
 			_clone_plain(map, new_map, step_map, "Intel Scope Item")
+			_clone_plain(map, new_map, step_map, "Intel Context Item")  # §1 is stage-A content
+			_clone_plain(map, new_map, step_map, "Intel Decision")
 			assign_design_codes(new_map)  # codes are copied with the steps; this only fills steps that had none
 		return new_map
 

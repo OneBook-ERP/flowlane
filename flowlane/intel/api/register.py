@@ -5,18 +5,18 @@ import json
 import frappe
 
 from flowlane.intel.api import design as design_api
-from flowlane.intel.api.design import READ_ROLES, WRITE_ROLES, _intel_map
+from flowlane.intel.api import scope
+from flowlane.intel.api.design import READ_ROLES, WRITE_ROLES
 from flowlane.intel.design.guard import intel_write
 from flowlane.intel.register import fixtypes
 from flowlane.intel.register import requirement as req_module
 from flowlane.intel.register.requirement import GAP, REQUIREMENT
 
 REQ_READ_ONLY = ("req_id", "seq", "client_code", "cycle", "company", "lane", "last_gap_no", "step_code")
-GAP_READ_ONLY = (
-	"gap_id", "legacy", "proposed_fix_type", "proposal_basis", "approval_status", "approved_by", "approved_on",
-	"approval_comment", "map_step", "gap_type", "process_map",
-)
+# server-set fields (C1, I7); `requirement` is accepted on insert only (it cannot change afterwards)
+GAP_READ_ONLY = tuple(f for f in req_module.GAP_SERVER_FIELDS if f != "requirement") + ("map_step", "gap_type", "process_map")
 LIVE = ("Open", "Built", "Verified")
+SOURCES = ("Consultant", "Client", "Proposed from site")  # "Migrated" is set by the migration only
 
 
 def _can_read() -> None:
@@ -25,6 +25,13 @@ def _can_read() -> None:
 
 def _can_write() -> None:
 	frappe.only_for(WRITE_ROLES)
+
+
+def _intel_map(map: str) -> frappe._dict:
+	"""The design, refused when a Company User Permission keeps the user off its company (I2: same as packs)."""
+	m = design_api._intel_map(map)
+	scope.check_company(m.intel_company)
+	return m
 
 
 def _values(doc) -> dict:
@@ -93,6 +100,8 @@ def fix_type_meta() -> list[dict]:
 def save_requirement(doc) -> dict:
 	_can_write()
 	values = {k: v for k, v in _values(doc).items() if k not in REQ_READ_ONLY}
+	if values.get("source") not in (None, *SOURCES):
+		frappe.throw(frappe._("Source must be one of {0}").format(", ".join(SOURCES)))
 	if values.get("name"):
 		row = frappe.get_doc(REQUIREMENT, values.pop("name"))
 		_intel_map(row.process_map)
@@ -129,6 +138,7 @@ def save_gap_element(doc) -> dict:
 	values = _values(doc)
 	evidence_keys = values.pop("evidence_keys", None)
 	values = {k: v for k, v in values.items() if k not in GAP_READ_ONLY}
+	stored = json.loads(frappe.db.get_value(GAP, values["name"], "needs") or "[]") if values.get("name") else []
 	if values.get("name"):
 		row = frappe.get_doc(GAP, values.pop("name"))
 		_intel_map(row.process_map)
@@ -140,8 +150,9 @@ def save_gap_element(doc) -> dict:
 		req = frappe.get_doc(REQUIREMENT, values.get("requirement"))
 		_intel_map(req.process_map)
 		row = frappe.get_doc({**values, "doctype": GAP, "process_map": req.process_map, "status": "Open"})
-	if values.get("needs") is not None or evidence_keys is not None:
-		needs = values.get("needs") if values.get("needs") is not None else json.loads(row.needs or "[]")
+	needs_changed = values.get("needs") is not None and sorted(values["needs"]) != sorted(stored)
+	if needs_changed or evidence_keys:  # an edit that does not touch them keeps the stored proposal and its basis
+		needs = values.get("needs") if values.get("needs") is not None else stored
 		proposal = fixtypes.propose_fix_type(needs, _evidence(row.requirement, evidence_keys or []))
 		row.needs = json.dumps(needs)
 		row.proposed_fix_type = proposal["code"] if proposal else None
@@ -207,6 +218,9 @@ def _customisations(doctype: str) -> list[dict]:
 @frappe.whitelist(methods=["POST"])
 def approve_gap(gap_id: str, decision: str, comment: str = "") -> dict:
 	_can_read()
+	map = frappe.db.get_value(GAP, {"gap_id": gap_id}, "process_map")
+	if map:
+		_intel_map(map)
 	return req_module.approve_gap(gap_id, decision, comment)
 
 
@@ -269,9 +283,19 @@ def get_document(map: str, view: str = "client", pack: str | None = None) -> dic
 	_intel_map(map)
 	if view == "builder":
 		_can_write()
+	if pack:
+		_readable_pack_of(map, pack)
 	from flowlane.intel.register import document
 
 	return document.document_model(map, view, pack or None)
+
+
+def _readable_pack_of(map: str, pack: str) -> None:
+	"""A pinned view reads a pack: the same read check as the pack page (I2)."""
+	from flowlane.intel.api.pack import _readable_pack
+
+	if _readable_pack(pack).process_map != map:
+		frappe.throw(frappe._("Pack {0} is not a pack of this design").format(pack))
 
 
 @frappe.whitelist(methods=["POST"])
@@ -279,6 +303,8 @@ def download_document_pdf(map: str, pack: str | None = None) -> None:
 	"""The client view as a PDF, streamed as a download (POST: rendering is expensive)."""
 	_can_read()
 	_intel_map(map)
+	if pack:
+		_readable_pack_of(map, pack)
 	from flowlane.intel.signoff.pdf import render_document_pdf
 
 	cycle, company = frappe.db.get_value("Flowlane Process Map", map, ["intel_cycle", "intel_company"])
@@ -289,22 +315,31 @@ def download_document_pdf(map: str, pack: str | None = None) -> None:
 
 @frappe.whitelist(methods=["POST"])
 def save_context(doc) -> dict:
-	return design_api._save("context", doc)
+	return _scoped_save("context", doc)
 
 
 @frappe.whitelist(methods=["POST"])
 def delete_context(name: str) -> None:
+	_intel_map(frappe.db.get_value("Intel Context Item", name, "process_map"))
 	design_api._delete("context", name)
 
 
 @frappe.whitelist(methods=["POST"])
 def save_decision(doc) -> dict:
-	return design_api._save("decision", doc)
+	return _scoped_save("decision", doc)
 
 
 @frappe.whitelist(methods=["POST"])
 def delete_decision(name: str) -> None:
+	_intel_map(frappe.db.get_value("Intel Decision", name, "process_map"))
 	design_api._delete("decision", name)
+
+
+def _scoped_save(kind: str, doc) -> dict:
+	values = _values(doc)
+	map = frappe.db.get_value(design_api.ENTITIES[kind], values["name"], "process_map") if values.get("name") else values.get("process_map")
+	_intel_map(map)
+	return design_api._save(kind, values)
 
 
 def register_summary(map: str) -> dict:

@@ -50,8 +50,16 @@ const KIND_TITLES = { Why: 'Why', Outcome: 'Outcomes', 'Pain point': 'Pain point
     <div v-else-if="section.key === 'step_cards'" class="mt-3 space-y-2 text-sm">
       <p v-if="c.note" class="text-gray-500">{{ c.note }}</p>
       <details v-for="s in c.steps" :key="s.step_code + s.name" class="rounded border border-gray-100 px-3 py-1.5">
-        <summary class="cursor-pointer"><span class="font-mono text-xs">{{ s.step_code }}</span> {{ s.name }} <span class="text-xs text-gray-500">· {{ s.items.length }} items</span></summary>
-        <ul class="mt-1 list-disc pl-5 text-xs"><li v-for="i in s.items" :key="i">{{ i }}</li><li v-if="s.more" class="text-gray-500">… {{ s.more }} more</li></ul>
+        <summary class="cursor-pointer"><span class="font-mono text-xs">{{ s.step_code }}</span> {{ s.name }}
+          <span class="text-xs text-gray-500">· {{ s.groups ? s.groups.reduce((n, g) => n + g.items.length, 0) : s.items.length }} items</span></summary>
+        <template v-if="s.groups">
+          <div v-for="g in s.groups" :key="g.title" class="mt-1.5">
+            <div class="text-xs font-semibold text-gray-600">{{ g.title }}</div>
+            <ul class="list-disc pl-5 text-xs"><li v-for="i in g.items" :key="i.text">{{ i.text }} <span class="rounded border border-gray-200 px-1 text-[10px] text-gray-500">{{ i.tag }}</span></li></ul>
+          </div>
+          <p v-if="s.other" class="mt-1 text-xs text-gray-500">{{ s.other }} other customisation(s): see the builder view.</p>
+        </template>
+        <ul v-else class="mt-1 list-disc pl-5 text-xs"><li v-for="i in s.items" :key="i">{{ i }}</li><li v-if="s.more" class="text-gray-500">… {{ s.more }} more</li></ul>
       </details>
     </div>
 
@@ -66,7 +74,10 @@ const KIND_TITLES = { Why: 'Why', Outcome: 'Outcomes', 'Pain point': 'Pain point
 
     <div v-else-if="section.key === 'register'" class="mt-3 text-sm">
       <p v-if="c.note" class="text-gray-500">{{ c.note }}</p>
-      <template v-else>
+      <table v-if="c.gaps" class="mt-2 w-full text-xs" data-testid="signed-gaps">
+        <tr v-for="(g, i) in c.gaps" :key="i" class="border-b border-gray-100 align-top"><td class="py-1 pr-2">{{ g.step }}</td><td class="pr-2">{{ g.gap_type }}</td><td class="pr-2">{{ g.title }}</td><td class="text-gray-500">{{ g.acceptance_test }}</td></tr>
+      </table>
+      <template v-if="!c.note">
         <p class="text-xs text-gray-600"><span v-for="(n, k) in c.counts" :key="k" class="mr-3">{{ k }} {{ n }}</span>Must {{ c.effort_share.must_pct }} % of effort</p>
         <table class="mt-2 w-full">
           <tr v-for="r in c.rows" :key="r.req_id" class="border-b border-gray-100 align-top">

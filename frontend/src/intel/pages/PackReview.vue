@@ -147,7 +147,8 @@ const fmt = (v) => (v ? new Date(v.replace(' ', 'T')).toLocaleDateString() : '')
             </select>
           </div>
           <p class="mt-0.5 font-mono text-xs text-gray-500">hash {{ info.content_hash.slice(0, 12) }}<span v-if="info.effective_from"> · effective {{ fmt(info.effective_from) }}</span>
-            <span v-if="data.base"> · on <router-link :to="{ name: 'IntelPack', params: { pack: data.base.name } }" class="text-sky-700 hover:underline">A v{{ data.base.version }}</router-link></span></p>
+            <span v-if="data.base"> · on <router-link :to="{ name: 'IntelPack', params: { pack: data.base.name } }" class="text-sky-700 hover:underline">A v{{ data.base.version }}</router-link>
+              <span v-if="data.base.status !== 'Signed'" class="ml-1 rounded bg-amber-100 px-1.5 font-sans font-semibold text-amber-900" data-testid="stale-base">A is {{ data.base.status }}</span></span></p>
         </div>
         <div class="flex items-center gap-3">
           <label class="flex cursor-pointer items-center gap-2 text-sm"><input v-model="differencesOnly" type="checkbox" /> Differences only</label>

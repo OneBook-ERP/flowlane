@@ -144,7 +144,7 @@ async function adopt(p) {
             </span>
           </div>
           <div v-if="open.has(r.name)" class="space-y-2 border-t border-gray-100 px-4 py-3">
-            <RequirementForm v-if="editingReq === r" :requirement="r" :steps="data.steps" :busy="busy" @save="saveReq" @cancel="editingReq = null" />
+            <RequirementForm v-if="editingReq === r" :key="r.name" :requirement="r" :steps="data.steps" :busy="busy" @save="saveReq" @cancel="editingReq = null" />
             <div v-else-if="data.can_write" class="flex gap-3 text-xs">
               <button class="text-sky-700 hover:underline" @click="editingReq = r">Edit requirement</button>
               <button v-if="r.disposition !== 'Rejected'" class="text-sky-700 hover:underline" @click="editingEl = { requirement: r, element: null }">Add gap element</button>
@@ -164,7 +164,7 @@ async function adopt(p) {
                 </template>
               </li>
             </ul>
-            <GapElementForm v-if="editingEl && editingEl.requirement.name === r.name" :element="editingEl.element" :requirement="r" :fix-types="data.fix_types" :needs="data.needs" :busy="busy" @save="saveEl" @cancel="editingEl = null" />
+            <GapElementForm v-if="editingEl && editingEl.requirement.name === r.name" :key="editingEl.element?.name || `new-${r.name}`" :element="editingEl.element" :requirement="r" :fix-types="data.fix_types" :needs="data.needs" :busy="busy" @save="saveEl" @cancel="editingEl = null" />
           </div>
         </li>
       </ul>

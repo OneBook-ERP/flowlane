@@ -39,7 +39,8 @@
    "fieldname": "seq",
    "fieldtype": "Int",
    "label": "Sequence",
-   "read_only": 1
+   "read_only": 1,
+   "set_only_once": 1
   },
   {
    "fieldname": "process_map",
@@ -53,20 +54,23 @@
    "fieldname": "cycle",
    "fieldtype": "Data",
    "label": "Cycle",
-   "read_only": 1
+   "read_only": 1,
+   "set_only_once": 1
   },
   {
    "fieldname": "company",
    "fieldtype": "Data",
    "label": "Company",
    "read_only": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "set_only_once": 1
   },
   {
    "fieldname": "client_code",
    "fieldtype": "Data",
    "label": "Client Code",
-   "read_only": 1
+   "read_only": 1,
+   "set_only_once": 1
   },
   {
    "fieldname": "sec_step",
@@ -100,7 +104,7 @@
    "fieldtype": "Small Text",
    "label": "Story",
    "reqd": 1,
-   "description": "As a \u2026 I want \u2026 so that \u2026"
+   "description": "As a … I want … so that …"
   },
   {
    "fieldname": "moscow",
@@ -164,7 +168,7 @@
  "index_web_pages_for_search": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-12-07 00:00:00.000000",
+ "modified": "2026-12-07 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "name": "Intel Requirement",

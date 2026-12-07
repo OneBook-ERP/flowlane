@@ -112,14 +112,16 @@
    "label": "Gap ID",
    "unique": 1,
    "read_only": 1,
-   "in_list_view": 1
+   "in_list_view": 1,
+   "set_only_once": 1
   },
   {
    "fieldname": "requirement",
    "fieldtype": "Link",
    "label": "Requirement",
    "options": "Intel Requirement",
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "set_only_once": 1
   },
   {
    "fieldname": "fix_type",
@@ -189,7 +191,8 @@
    "label": "Approval Status",
    "options": "Proposed\nApproved\nReturned",
    "default": "Proposed",
-   "in_list_view": 1
+   "in_list_view": 1,
+   "read_only": 1
   },
   {
    "fieldname": "approved_by",
@@ -222,7 +225,7 @@
  "index_web_pages_for_search": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-12-07 00:00:00.000000",
+ "modified": "2026-12-07 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "name": "Intel Gap",

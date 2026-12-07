@@ -243,7 +243,8 @@ def teardown(commit: bool = True) -> dict:
 					removed["elements"] += 1
 				frappe.delete_doc(REQUIREMENT, name, ignore_permissions=True, force=True)
 				removed["requirements"] += 1
-			if not signed:
+			a_signed = frappe.db.exists(pack_module.PACK, {"process_map": ["in", maps], "stage": "A", "status": "Signed"})
+			if not signed and not a_signed:  # §1 is in every signed A: removing it would make that A stale
 				for doctype, key, texts in (("Intel Context Item", "context", [c[1] for c in CONTEXT]), ("Intel Decision", "decisions", [d[1] for d in DECISIONS])):
 					for name in frappe.get_all(doctype, filters={"process_map": ["in", maps], "text": ["in", texts]}, pluck="name"):
 						frappe.delete_doc(doctype, name, ignore_permissions=True, force=True)

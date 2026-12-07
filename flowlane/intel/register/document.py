@@ -7,6 +7,7 @@ signs (§8 solution design, proposal basis, needs, approval, touch points, eleme
 """
 
 import json
+import re
 from dataclasses import dataclass
 
 import frappe
@@ -20,6 +21,7 @@ from flowlane.intel.signoff.diff import _card_items
 
 PACK = "Intel Signed Pack"
 VIEWS = tuple(VIEW_SECTIONS)
+PINNABLE = ("Signed", "Superseded")  # what a pinned view may present as signed (I5)
 PACK_FIELDS = ["name", "process_map", "stage", "version", "status", "content_hash", "effective_from", "app_versions", "snapshot", "base_pack"]
 
 
@@ -33,6 +35,7 @@ class DocContext:
 	pack_a: dict | None
 	pack_b: dict | None
 	notes: list | None = None
+	draft: bool | None = None  # a pinned pack that is not Signed / Superseded reads as a draft (I5)
 
 
 def document_model(map: str, view: str, pack: str | None = None) -> dict:
@@ -65,7 +68,8 @@ def document_model(map: str, view: str, pack: str | None = None) -> dict:
 			"cycle": m.intel_cycle,
 			"company": m.intel_company,
 			"title": f"{m.intel_cycle} · {m.intel_company}",
-			"draft": ctx.live,
+			"draft": ctx.live or bool(ctx.draft),
+			"superseded": any((p or {}).get("status") == "Superseded" for p in (ctx.pack_a, ctx.pack_b)),
 			"pack_a": _pack_meta(ctx.pack_a),
 			"pack_b": _pack_meta(ctx.pack_b),
 			"notes": ctx.notes or [],
@@ -104,8 +108,15 @@ def _pinned(map: str, view: str, pack: str) -> DocContext:
 			limit=1,
 		)
 		pack_b = _pack_row(later[0]) if later else None
+	notes = []
+	for p in (pack_a, pack_b):
+		if p and p["status"] == "Superseded":
+			notes.append(frappe._("{0} v{1} is superseded by a later version").format(stages.STAGE_LABELS.get(p["stage"] or "Full"), p["version"]))
+		elif p and p["status"] != "Signed":
+			notes.append(frappe._("{0} v{1} is {2}, not signed: this is a draft").format(stages.STAGE_LABELS.get(p["stage"] or "Full"), p["version"], p["status"]))
+	draft = any(p and p["status"] not in PINNABLE for p in (pack_a, pack_b))
 	return DocContext(
-		map, view, json.loads(pack_a["snapshot"]) if pack_a else None, json.loads(pack_b["snapshot"]) if pack_b else None, False, pack_a, pack_b
+		map, view, json.loads(pack_a["snapshot"]) if pack_a else None, json.loads(pack_b["snapshot"]) if pack_b else None, False, pack_a, pack_b, notes, draft
 	)
 
 
@@ -123,7 +134,11 @@ def _live(map: str, view: str) -> DocContext:
 	b_snap = build_snapshot(map, stage="B", base_hash=latest_a.content_hash if latest_a else None)
 	in_force = _pack_row(latest_a.name) if latest_a else None
 	latest_b = frappe.get_all(
-		PACK, filters={"process_map": map, "stage": "B", "status": "Signed"}, pluck="name", order_by="effective_from desc, creation desc", limit=1
+		PACK,
+		filters={"process_map": map, "stage": "B", "status": "Signed", "base_pack": latest_a.name if latest_a else ""},
+		pluck="name",
+		order_by="effective_from desc, creation desc",
+		limit=1,
 	)
 	return DocContext(map, view, a_snap, b_snap, True, in_force, _pack_row(latest_b[0]) if latest_b else None, notes)
 
@@ -218,10 +233,59 @@ def _step_cards(ctx: DocContext) -> dict:
 	out = []
 	for s in _steps(snap):
 		card = cards.get(s["step_id"])
-		if card:
+		if not card:
+			continue
+		row = {"step_code": s.get("step_code"), "name": s["name"], "lane": s["lane"]}
+		if ctx.view == "builder":  # technical one-liners (hooks, naming, raw items): builder only
 			items = sorted(_card_items(card).values())
-			out.append({"step_code": s.get("step_code"), "name": s["name"], "lane": s["lane"], "items": items[:40], "more": max(len(items) - 40, 0)})
+			row.update(items=items[:40], more=max(len(items) - 40, 0))
+		else:
+			row.update(client_card(card))
+		out.append(row)
 	return {"steps": out}
+
+
+# What the client signs of a step card (I3, standard §2.5): business wording only — labels, messages and names with
+# their Standard / Configured / Custom tag; code paths, field names, conditions and raw records stay in the builder view.
+OTHER_SECTIONS = ("hooks", "handlers", "dynamic", "created", "webhooks")
+
+
+def client_card(card: dict) -> dict:
+	groups = [
+		("Fields to fill", [_field_line(f) for f in card.get("fields") or [] if _client_field(f)]),
+		("Rules that block", [_rule_line(r) for r in card.get("rules") or []]),
+		("Buttons", [{"text": f"{b['label']} button", "tag": b.get("origin")} for b in card.get("buttons") or [] if b.get("label")]),
+		("Approval", [{"text": f"Approval workflow: {card['workflow']}", "tag": "Configured"}] if card.get("workflow") else []),
+		("Notifications and assignments", [_notification_line(n) for n in card.get("notifications") or [] if n.get("name")]
+		 + [{"text": f"Assignment rule: {a['name']}", "tag": a.get("origin")} for a in card.get("assignments") or [] if a.get("name")]),
+		("Prints", [{"text": p["name"] + (" (default)" if p.get("default") else ""), "tag": p.get("origin")} for p in card.get("print_formats") or [] if p.get("name")]),
+		("Access", [{"text": f"Accounting dimension: {d['name']}", "tag": d.get("origin")} for d in card.get("dimensions") or [] if d.get("name")]
+		 + [{"text": f"Limited by user permission on {u.get('label') or u.get('target')}", "tag": u.get("origin")} for u in card.get("user_permissions") or [] if u.get("label") or u.get("target")]),
+	]
+	other = sum(len(card.get(k) or []) for k in OTHER_SECTIONS)
+	return {"groups": [{"title": t, "items": sorted(i, key=lambda x: x["text"])} for t, i in groups if i], "other": other}
+
+
+def _client_field(f: dict) -> bool:
+	return bool(f.get("label")) and not f.get("read_only") and (f.get("mandatory") or f.get("mandatory_depends_on") or f.get("origin") != "Standard")
+
+
+def _field_line(f: dict) -> dict:
+	need = " (required)" if f.get("mandatory") and not f.get("mandatory_depends_on") else " (required in some cases)" if f.get("mandatory_depends_on") else ""
+	where = f" in {f['table']}" if f.get("table") else ""
+	tags = [c.get("origin") for c in f.get("changes") or [] if c.get("origin") != "Standard"]
+	return {"text": f"{f['label']}{where}{need}", "tag": f.get("origin") if f.get("origin") != "Standard" or not tags else tags[0]}
+
+
+def _rule_line(r: dict) -> dict:
+	text = re.sub(r"\{[^}]*\}", "…", (r.get("message") or "A check stops the document").strip())  # format placeholders
+	events = r.get("events") or []
+	when = f" (on {', '.join(e.lower() for e in events)})" if events else ""
+	return {"text": text + when + (" — not active" if r.get("disabled") else ""), "tag": r.get("origin")}
+
+
+def _notification_line(n: dict) -> dict:
+	return {"text": f"Notification: {n['name']}" + (f" (on {str(n['event']).lower()})" if n.get("event") else ""), "tag": n.get("origin")}
 
 
 @builder("settings")
@@ -253,6 +317,14 @@ def element_line(e: dict) -> str:
 @builder("register")
 def _register(ctx: DocContext) -> dict:
 	snap = ctx.b_snap
+	if not snap and ctx.a_snap and "gaps" in ctx.a_snap:  # a Full pack (before the register) signed its gap list (I5)
+		names = {s["step_id"]: s["name"] for s in ctx.a_snap.get("steps", [])}
+		gaps = sorted(ctx.a_snap["gaps"], key=lambda g: (names.get(g["step_id"]) or "", g["title"]))
+		return {
+			"rows": [],
+			"note": "Signed before the requirement register: the gaps this version signed.",
+			"gaps": [{"step": names.get(g["step_id"]) or "Whole process", "gap_type": g["gap_type"], "title": g["title"], "acceptance_test": g.get("acceptance_test")} for g in gaps],
+		}
 	if not snap:
 		return {"rows": [], "note": "Stage B (the requirement register) is not signed yet for this version."}
 	by_req: dict = {}

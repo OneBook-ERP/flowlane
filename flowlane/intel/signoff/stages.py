@@ -85,6 +85,11 @@ def _register_checks(map: str) -> list[str]:
 		out.append(frappe._("Gap elements not approved by a senior consultant: {0}").format(", ".join(unapproved)))
 	by_name = {r.name: r for r in reqs}
 	out += [p for e in elements for p in t3_problems(e, by_name.get(e.requirement) or {})]
+	unfiled = frappe.get_all(
+		"Intel Gap", filters={"process_map": map, "requirement": ["is", "not set"], "status": ["!=", "Withdrawn"]}, pluck="title", order_by="creation asc"
+	)
+	if unfiled:  # a classic gap is in no stage-A or stage-B snapshot: outside signed scope until filed (R83)
+		out.append(frappe._("Gaps not filed under a requirement: {0}").format(", ".join(unfiled)))
 	return out
 
 

@@ -144,7 +144,7 @@ class TestStages(StageTestCase):
 		self.assertEqual(frappe.db.get_value(pk.PACK, a2, "version"), "1.1")
 		self.approve_all(a2)
 		self.assertEqual(frappe.db.get_value(pk.PACK, a1, "status"), "Superseded")
-		self.assertEqual(frappe.db.get_value(pk.PACK, b1, "status"), "Signed")  # signing A never supersedes B
+		self.assertEqual(frappe.db.get_value(pk.PACK, b1, "status"), "Superseded")  # a B on the old A is stale (I1)
 		b2 = self.signed("B")
 		self.assertEqual((frappe.db.get_value(pk.PACK, b2, "version"), frappe.db.get_value(pk.PACK, b2, "previous_pack")), ("1.1", b1))
 		self.assertEqual(frappe.db.get_value(pk.PACK, b1, "status"), "Superseded")

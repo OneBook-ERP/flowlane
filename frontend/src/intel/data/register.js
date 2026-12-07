@@ -37,6 +37,13 @@ export function allowedSizes(fixTypes, code) {
 }
 export const isT3 = (element) => element?.tier === 'T3'
 
+// The element form's starting values: the element's own, or blanks for a new one.
+export function elementFormState(element) {
+  const keys = ['title', 'fix_type', 'tier', 'size', 'business_reason', 'solution_note', 'design_notes']
+  const needs = Array.isArray(element?.needs) ? element.needs : element?.needs ? JSON.parse(element.needs) : []
+  return { form: Object.fromEntries(keys.map((k) => [k, element?.[k] || ''])), needs: [...needs] }
+}
+
 // Builder-only sections never appear in the client view, whatever the server sends.
 export const BUILDER_ONLY = [8, 14, 15]
 export const visibleSections = (view, sections) => (sections || []).filter((s) => view === 'builder' || !BUILDER_ONLY.includes(s.no))

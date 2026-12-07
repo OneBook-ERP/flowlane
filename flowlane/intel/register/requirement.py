@@ -13,6 +13,15 @@ REQUIREMENT, GAP = "Intel Requirement", "Intel Gap"
 SENIOR_ROLE = "Intel Senior Consultant"
 PURGE_FLAG = "intel_register_purge"
 APPROVAL_FIELDS = ("fix_type", "tier", "size", "business_reason")
+# set only by approve_gap (C1): never accepted from a form, REST or a classic save
+APPROVAL_ONLY = ("approval_status", "approved_by", "approved_on", "approval_comment")
+# never change once set (I7): IDs are never reused and a G-ID belongs to one requirement
+GAP_IMMUTABLE = ("gap_id", "requirement")
+REQ_IMMUTABLE = ("company", "cycle", "client_code", "seq")
+MIGRATING_FLAG = "intel_register_migrating"
+# what no save endpoint accepts for a gap (the classic gap API and the register API alike)
+GAP_SERVER_FIELDS = APPROVAL_ONLY + GAP_IMMUTABLE + ("legacy", "proposed_fix_type", "proposal_basis")
+LIVE_STATUSES = ("Open", "Built", "Verified")
 OPEN_DISPOSITIONS = ("Config", "Gap")
 MUST_SHARE_LIMIT = 60
 VAGUE = (
@@ -56,8 +65,24 @@ def validate_requirement(doc) -> None:
 	before = doc.get_doc_before_save()
 	if before and (before.process_map, before.req_id) != (doc.process_map, doc.req_id):
 		frappe.throw(frappe._("A requirement keeps its design and ID"))
+	if before and not _bypass():
+		changed = [f for f in REQ_IMMUTABLE if (before.get(f) or None) != (doc.get(f) or None)]
+		if changed:
+			frappe.throw(frappe._("{0} of a requirement cannot change once set").format(", ".join(changed)))
 	if before and doc.map_step != before.map_step:
 		_sync_elements(doc)
+	if doc.disposition == "Rejected" and (not before or before.disposition != "Rejected"):
+		_withdraw_elements(doc)
+
+
+def _bypass() -> bool:
+	return bool(frappe.flags.get(PURGE_FLAG) or frappe.flags.get(MIGRATING_FLAG))
+
+
+def _withdraw_elements(doc) -> None:
+	"""A rejected requirement keeps no live element: they would still need approval and be signed in stage B."""
+	for name in frappe.get_all(GAP, filters={"requirement": doc.name, "status": ["in", LIVE_STATUSES]}, pluck="name"):
+		frappe.db.set_value(GAP, name, "status", "Withdrawn")
 
 
 def _sync_elements(doc) -> None:
@@ -66,6 +91,29 @@ def _sync_elements(doc) -> None:
 
 
 # ---------------------------------------------------------------- Intel Gap (gap element) controller
+
+
+def guard_element(doc) -> None:
+	"""Every Intel Gap save (form, REST, classic API, register API): approval fields move only through approve_gap
+	(C1), IDs, the requirement and the legacy flag never change once set (I7), a withdrawn element stays withdrawn."""
+	before = doc.get_doc_before_save()
+	bypass = _bypass()
+	if not doc.flags.get("via_approval") and not bypass:
+		if before is None:
+			if (doc.approval_status or "Proposed") != "Proposed" or doc.approved_by or doc.approved_on:
+				frappe.throw(frappe._("A new gap element starts as Proposed: only a senior consultant's approval changes it"), frappe.PermissionError)
+		elif any((before.get(f) or None) != (doc.get(f) or None) for f in APPROVAL_ONLY):
+			frappe.throw(frappe._("Approval is set only through Approve / Return by a senior consultant"), frappe.PermissionError)
+	if not before or bypass:
+		return
+	changed = [f for f in GAP_IMMUTABLE if before.get(f) and before.get(f) != doc.get(f)]
+	if changed:
+		frappe.throw(frappe._("{0} of a gap element cannot change once set").format(", ".join(changed)))
+	# a row from before the register becomes legacy on its first save; nothing else moves the flag
+	if (before.legacy or 0) != (doc.legacy or 0) and not (doc.legacy and not doc.requirement and not before.requirement):
+		frappe.throw(frappe._("The legacy flag of a gap cannot change"))
+	if before.status == "Withdrawn" and doc.status != "Withdrawn":
+		frappe.throw(frappe._("A withdrawn gap element stays withdrawn: add a new element instead"))
 
 
 def validate_element(doc) -> None:
@@ -94,7 +142,7 @@ def validate_element(doc) -> None:
 	if doc.needs and not isinstance(doc.needs, str):
 		doc.needs = json.dumps(doc.needs)
 	before = doc.get_doc_before_save()
-	if before and before.approval_status == "Approved" and not frappe.flags.get("intel_gap_approving"):
+	if before and before.approval_status == "Approved" and not doc.flags.get("via_approval"):
 		if any((before.get(f) or None) != (doc.get(f) or None) for f in APPROVAL_FIELDS):
 			doc.approval_status, doc.approved_by, doc.approved_on = "Proposed", None, None
 			doc.approval_comment = None
@@ -123,7 +171,7 @@ def t3_problems(element, req) -> list[str]:
 def approve_gap(gap_id: str, decision: str, comment: str = "") -> dict:
 	if decision not in ("Approve", "Return"):
 		frappe.throw(frappe._("Decision must be Approve or Return"))
-	if SENIOR_ROLE not in frappe.get_roles():
+	if not {SENIOR_ROLE, "System Manager"} & set(frappe.get_roles()):
 		frappe.throw(frappe._("Only an Intel Senior Consultant can approve a fix type"), frappe.PermissionError)
 	name = frappe.db.get_value(GAP, {"gap_id": gap_id}) or (gap_id if frappe.db.exists(GAP, gap_id) else None)
 	if not name:
@@ -146,13 +194,9 @@ def approve_gap(gap_id: str, decision: str, comment: str = "") -> dict:
 	doc.approval_comment = comment or None
 	from flowlane.intel.design.guard import intel_write
 
-	previous = frappe.flags.get("intel_gap_approving")
-	frappe.flags["intel_gap_approving"] = True
-	try:
-		with intel_write():
-			doc.save(ignore_permissions=True)
-	finally:
-		frappe.flags["intel_gap_approving"] = previous
+	doc.flags.via_approval = True  # the only path that may change the approval fields (C1)
+	with intel_write():
+		doc.save(ignore_permissions=True)
 	return {"gap_id": doc.gap_id, "approval_status": doc.approval_status}
 
 

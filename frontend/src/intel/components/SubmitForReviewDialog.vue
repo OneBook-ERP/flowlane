@@ -22,17 +22,20 @@ const error = ref('')
 const jsUnread = ref('')
 const jsReason = ref('')
 
+let seq = 0 // a slower answer for the other stage never overwrites the current one
 function load() {
+  const mine = ++seq
   prep.value = null
   error.value = ''
   packApi('prepare_submit', { map: props.map, stage: stage.value })
     .then((data) => {
+      if (mine !== seq) return
       prep.value = data
       rows.value = Object.fromEntries(
         data.scopes.map((scope) => [scope, { user: data.defaults[scope]?.user || '', designation: data.defaults[scope]?.designation || '' }])
       )
     })
-    .catch((e) => (error.value = errorText(e)))
+    .catch((e) => mine === seq && (error.value = errorText(e)))
 }
 load()
 watch(stage, load)

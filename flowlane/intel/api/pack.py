@@ -45,7 +45,7 @@ def get_pack(pack: str) -> dict:
 		"pack": {f: doc.get(f) for f in LIST_FIELDS + ["previous_pack", "pdf", "base_pack"]},
 		"stage_label": stages.STAGE_LABELS.get(doc.stage or "Full"),
 		"app_versions": json.loads(doc.app_versions) if doc.app_versions else None,
-		"base": {"name": doc.base_pack, "version": frappe.db.get_value(PACK, doc.base_pack, "version")} if doc.base_pack else None,
+		"base": frappe.db.get_value(PACK, doc.base_pack, ["name", "version", "status"], as_dict=True) if doc.base_pack else None,
 		"snapshot": snap,
 		"graph": snapshot_graph(base or snap),
 		"step_names": {s["step_id"]: s["name"] for s in (base or snap).get("steps", [])},

@@ -3,7 +3,7 @@
 // fix type (with its basis and a split hint), the consultant picks it; tier and size stay inside the fix type's range.
 import { ref, computed, watch } from 'vue'
 import { Button, toast } from 'frappe-ui'
-import { allowedSizes, allowedTiers, registerApi } from '@/intel/data/register.js'
+import { allowedSizes, allowedTiers, elementFormState, registerApi } from '@/intel/data/register.js'
 import { errorText } from '@/intel/data/design.js'
 import FixTypeChip from '@/intel/components/FixTypeChip.vue'
 
@@ -16,18 +16,20 @@ const props = defineProps({
 })
 const emit = defineEmits(['save', 'cancel'])
 
-const e = props.element
-const form = ref({
-  title: e?.title || '',
-  fix_type: e?.fix_type || '',
-  tier: e?.tier || '',
-  size: e?.size || '',
-  business_reason: e?.business_reason || '',
-  solution_note: e?.solution_note || '',
-  design_notes: e?.design_notes || '',
-})
-const picked = ref(new Set(e?.needs || []))
+// The parent keys this form by element, and it also re-initialises when the element prop changes (I4): an edit never
+// carries another element's values or name.
+const e = computed(() => props.element)
+const form = ref({})
+const picked = ref(new Set())
 const evidenceKeys = ref(new Set())
+function init() {
+  const state = elementFormState(props.element)
+  form.value = state.form
+  picked.value = new Set(state.needs)
+  evidenceKeys.value = new Set()
+}
+init()
+watch(() => props.element?.name || 'new', init)
 const evidence = ref([])
 const proposal = ref(null)
 
@@ -65,7 +67,7 @@ const t3 = computed(() => form.value.tier === 'T3')
 const valid = computed(() => form.value.title.trim() && form.value.fix_type)
 
 function submit() {
-  const doc = { ...form.value, needs: [...picked.value], ...(e ? { name: e.name } : { requirement: props.requirement.name }) }
+  const doc = { ...form.value, needs: [...picked.value], ...(e.value ? { name: e.value.name } : { requirement: props.requirement.name }) }
   if (evidenceKeys.value.size) doc.evidence_keys = [...evidenceKeys.value]
   emit('save', doc)
 }

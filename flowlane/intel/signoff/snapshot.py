@@ -22,8 +22,32 @@ UNTIL_SCHEMA = {"gaps": 2}  # key -> last schema that emits it
 AUTO = object()
 
 
+# Row shapes are versioned too (I6): section -> {row key -> first schema that emits it}. A key not listed here is in
+# every schema that emits its section. A later plan adding a row key lists it here with the new schema number, so a
+# stored pack keeps rebuilding to its hash; test_row_shapes pins the schema-3 shapes.
+ROW_SINCE = {
+	"steps": {"step_code": 3},
+	"requirements": dict.fromkeys(
+		("req_id", "step_code", "lane", "story", "moscow", "disposition", "req_class", "business_reason", "solution_note", "reject_reason"), 3
+	),
+	"gap_elements": dict.fromkeys(("gap_id", "req_id", "behaviour", "fix_type", "tier", "size", "business_reason", "solution_note"), 3),
+	"context": dict.fromkeys(("kind", "text", "measure", "sequence"), 3),
+}
+
+
 def emits(key: str, schema: int) -> bool:
 	return SINCE_SCHEMA.get(key, 1) <= schema <= UNTIL_SCHEMA.get(key, schema)
+
+
+def row_keys(section: str, schema: int) -> tuple[str, ...]:
+	"""The versioned keys a `section` row carries at `schema`."""
+	return tuple(k for k, since in ROW_SINCE[section].items() if since <= schema)
+
+
+def shape_row(section: str, row: dict, schema: int) -> dict:
+	"""`row` without the versioned keys `schema` does not emit (keys outside ROW_SINCE[section] are kept)."""
+	versioned = ROW_SINCE[section]
+	return {k: v for k, v in row.items() if k not in versioned or versioned[k] <= schema}
 
 
 def build_snapshot(
@@ -66,7 +90,7 @@ def build_snapshot(
 	if emits("stage", schema):
 		snap["stage"] = "A"
 	if emits("context", schema):
-		snap["context"] = _context(map)
+		snap["context"] = _context(map, schema)
 	return _sorted(snap)
 
 
@@ -80,8 +104,16 @@ def _stage_b(map: str, schema: int, base_hash) -> dict:
 	reqs = frappe.get_all(
 		"Intel Requirement",
 		filters={"process_map": map},
-		fields=["name", "req_id", "step_code", "lane", "story", "moscow", "disposition", "req_class", "business_reason", "solution_note", "reject_reason"],
+		fields=["name", "map_step", "req_id", "step_code", "lane", "story", "moscow", "disposition", "req_class", "business_reason", "solution_note", "reject_reason"],
 	)
+	# lane and step code come from the step as it is now, not as cached on the requirement row (lane owners sign)
+	steps = {
+		s.name: s
+		for s in frappe.get_all("Flowlane Map Step", filters={"process_map": map}, fields=["name", "lane_role", "intel_step_code"])
+	}
+	for r in reqs:
+		step = steps.get(r.map_step)
+		r.lane, r.step_code = (step.lane_role, step.intel_step_code) if step else (None, None)
 	elements = frappe.get_all(
 		"Intel Gap",
 		filters={"process_map": map, "requirement": ["in", [r.name for r in reqs] or [""]], "status": ["!=", "Withdrawn"]},
@@ -95,31 +127,20 @@ def _stage_b(map: str, schema: int, base_hash) -> dict:
 	if emits("base_hash", schema):
 		snap["base_hash"] = base_hash
 	if emits("requirements", schema):
-		snap["requirements"] = [{k: r.get(k) for k in REQUIREMENT_KEYS} for r in reqs]
+		snap["requirements"] = [{k: r.get(k) for k in row_keys("requirements", schema)} for r in reqs]
 	if emits("gap_elements", schema):
-		snap["gap_elements"] = [
-			{
-				"gap_id": e.gap_id,
-				"req_id": e.requirement,
-				"behaviour": e.title,
-				"fix_type": e.fix_type,
-				"tier": e.tier,
-				"size": e.size,
-				"business_reason": e.business_reason,
-				"solution_note": e.solution_note,
-			}
-			for e in elements
-		]
+		values = lambda e: {**e, "req_id": e.requirement, "behaviour": e.title}  # noqa: E731
+		snap["gap_elements"] = [{k: values(e).get(k) for k in row_keys("gap_elements", schema)} for e in elements]
 	return snap
 
 
-REQUIREMENT_KEYS = ("req_id", "step_code", "lane", "story", "moscow", "disposition", "req_class", "business_reason", "solution_note", "reject_reason")
+REQUIREMENT_KEYS = tuple(ROW_SINCE["requirements"])
 
 
-def _context(map: str) -> list[dict]:
+def _context(map: str, schema: int = SNAPSHOT_SCHEMA) -> list[dict]:
 	if not frappe.db.table_exists("Intel Context Item"):
 		return []
-	fields = ["kind", "text", "measure", "sequence"]
+	fields = list(row_keys("context", schema))
 	return [dict(r) for r in frappe.get_all("Intel Context Item", filters={"process_map": map}, fields=fields)]
 
 
@@ -183,9 +204,8 @@ def _step(s, schema: int = SNAPSHOT_SCHEMA) -> dict:
 	}
 	if s.intel_subtype:
 		out["subtype"] = s.intel_subtype
-	if schema >= 3:
-		out["step_code"] = s.get("intel_step_code")
-	return out
+	out["step_code"] = s.get("intel_step_code")
+	return shape_row("steps", out, schema)
 
 
 def _connections(step_ids: dict) -> list[dict]:

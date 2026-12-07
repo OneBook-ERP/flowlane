@@ -15,12 +15,15 @@
  .signed { font-size: 8pt; color: #6b7280; font-weight: normal; }
  .el { font-family: Menlo, monospace; font-size: 8.5pt; }
  ul { margin: 2px 0 2px 16px; padding: 0; }
+ .tag { font-size: 7.5pt; color: #6b7280; border: 1px solid #d1d5db; border-radius: 3px; padding: 0 3px; }
+ .watermark { position: fixed; top: 40%; left: 0; width: 100%; text-align: center; font-size: 80pt; color: rgba(185, 28, 28, 0.12); transform: rotate(-30deg); z-index: -1; }
 </style></head><body>
 <h1>{{ meta.title }}</h1>
 <p class="muted" style="margin-top:0">Client view · OneBook Requirement &amp; Solution Standard
  {% if meta.pack_a %} · A v{{ meta.pack_a.version }} ({{ meta.pack_a.status }}){% endif %}
  {% if meta.pack_b %} · B v{{ meta.pack_b.version }} ({{ meta.pack_b.status }}){% endif %}</p>
-{% if meta.draft %}<p class="draft">Draft — not signed. Generated {{ meta.generated_on[:16] }} from the live design.</p>{% endif %}
+{% if meta.draft %}<div class="watermark">DRAFT</div><p class="draft">Draft — not signed. Generated {{ meta.generated_on[:16] }}{% if not meta.pack_a or meta.pack_a.status == "Signed" %} from the live design{% endif %}.</p>{% endif %}
+{% for n in meta.notes %}<p class="draft">{{ n }}</p>{% endfor %}
 
 <h2 style="font-size:11pt">Contents</h2>
 <table>{% for s in sections %}<tr><td style="width:30px">{{ s.no }}</td><td>{{ s.title }}</td><td class="muted small">{{ s.signed_in }}{% if not s.built %} · not in scope of this version{% endif %}</td></tr>{% endfor %}</table>
@@ -54,7 +57,12 @@
 {% elif s.key == "step_cards" %}
  {% if c.note %}<p class="muted">{{ c.note }}</p>{% endif %}
  {% for st in c.steps %}<h3><span class="el">{{ st.step_code or "" }}</span> {{ st.name }} <span class="muted small">{{ st.lane }}</span></h3>
- <ul class="small">{% for i in st["items"] %}<li>{{ i }}</li>{% endfor %}{% if st.more %}<li class="muted">… {{ st.more }} more</li>{% endif %}</ul>{% endfor %}
+ {% if st.groups is defined %}
+  {% for g in st.groups %}<p class="small" style="margin:4px 0 0"><b>{{ g.title }}</b></p><ul class="small">{% for i in g["items"] %}<li>{{ i.text }} <span class="tag">{{ i.tag }}</span></li>{% endfor %}</ul>{% endfor %}
+  {% if st.other %}<p class="small muted">{{ st.other }} other customisation(s): see the builder view.</p>{% endif %}
+ {% else %}
+ <ul class="small">{% for i in st["items"] %}<li>{{ i }}</li>{% endfor %}{% if st.more %}<li class="muted">… {{ st.more }} more</li>{% endif %}</ul>
+ {% endif %}{% endfor %}
 {% elif s.key == "settings" %}
  <table><tr><th>Step</th><th>Rule</th><th>Type</th></tr>{% for r in c.rules %}<tr><td>{{ r.step }}</td><td>{{ r.text }}</td><td>{{ r.type }}</td></tr>{% endfor %}</table>
  {% if c.gates %}<h3>Settings that switch the flow</h3><ul>{% for g in c.gates %}<li>{{ g.gate }}: {{ g["from"] }} → {{ g["to"] }} ({{ "open" if g.open else "closed" }})</li>{% endfor %}</ul>{% endif %}
@@ -62,7 +70,10 @@
 {% elif s.key == "roles" %}
  {% for lane, rows in c.lanes.items() %}<h3>{{ lane }}</h3><ul class="small">{% for r in rows %}<li>{{ r.action }} {{ r.doctype }}{% if r.roles %} <span class="muted">({{ r.roles }})</span>{% endif %}</li>{% endfor %}</ul>{% endfor %}
 {% elif s.key == "register" %}
- {% if c.note %}<p class="muted">{{ c.note }}</p>{% else %}
+ {% if c.gaps %}<p class="muted">{{ c.note }}</p>
+ <table><tr><th>Step</th><th>Type</th><th>Gap</th><th>Acceptance test</th></tr>
+ {% for g in c.gaps %}<tr><td>{{ g.step }}</td><td>{{ g.gap_type }}</td><td>{{ g.title }}</td><td>{{ g.acceptance_test or "" }}</td></tr>{% endfor %}</table>
+ {% elif c.note %}<p class="muted">{{ c.note }}</p>{% else %}
  <p class="small">{% for k, n in c.counts.items() %}{{ k }} {{ n }}{% if not loop.last %} · {% endif %}{% endfor %} · Must {{ c.effort_share.must_pct }} % of effort</p>
  <table><tr><th style="width:110px">ID</th><th style="width:60px">Step</th><th>Requirement</th><th>MoSCoW</th><th>Disposition</th></tr>
  {% for r in c.rows %}<tr><td class="el">{{ r.req_id }}</td><td class="el">{{ r.step_code or "" }}</td>

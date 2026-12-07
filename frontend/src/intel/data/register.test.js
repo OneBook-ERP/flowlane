@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('frappe-ui', () => ({ createResource: vi.fn(), call: vi.fn() }))
-const { allowedSizes, allowedTiers, elementLine, filterRegister, mustEffortShare, sectionPlaceholder, visibleSections, warningsOf } = await import('./register.js')
+const { allowedSizes, allowedTiers, elementFormState, elementLine, filterRegister, mustEffortShare, sectionPlaceholder, visibleSections, warningsOf } = await import('./register.js')
 
 const FIX_TYPES = [
   { code: 'C3', tiers: ['T1'], sizes: ['XS', 'S'] },
@@ -57,5 +57,15 @@ describe('register helpers', () => {
     expect(filterRegister(ROWS, {})).toHaveLength(4)
     expect(warningsOf(ROWS[1])).toEqual(['No so that'])
     expect(elementLine({ gap_id: 'A-P2P-R001-G1', title: 'Budget code', fix_type: 'C3', tier: 'T1', size: 'XS' })).toBe('G1 · Budget code — C3 · T1 · XS')
+  })
+
+  it('element form state follows the element it edits', () => {
+    const g1 = { name: 'g1', title: 'Budget check', fix_type: 'X2', tier: 'T2', size: 'S', needs: '["validation"]' }
+    const g2 = { name: 'g2', title: 'Notify owner', fix_type: 'C5', needs: ['alert'] }
+    expect(elementFormState(g1).form).toMatchObject({ title: 'Budget check', fix_type: 'X2', tier: 'T2', size: 'S' })
+    expect(elementFormState(g1).needs).toEqual(['validation'])
+    expect(elementFormState(g2).form).toMatchObject({ title: 'Notify owner', fix_type: 'C5', tier: '', size: '' })
+    expect(elementFormState(g2).needs).toEqual(['alert'])
+    expect(elementFormState(null)).toEqual({ form: { title: '', fix_type: '', tier: '', size: '', business_reason: '', solution_note: '', design_notes: '' }, needs: [] })
   })
 })

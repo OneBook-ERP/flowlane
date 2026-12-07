@@ -9,7 +9,7 @@ import DocSection from '@/intel/components/DocSection.vue'
 
 const props = defineProps({ map: { type: String, required: true }, view: { type: String, required: true }, pack: { type: String, default: '' } })
 const resource = documentResource(() => ({ map: props.map, view: props.view, ...(props.pack && props.view === 'client' ? { pack: props.pack } : {}) }))
-watch(() => [props.view, props.pack], () => resource.reload())
+watch(() => [props.map, props.view, props.pack], () => resource.reload())
 const data = computed(() => resource.data)
 const meta = computed(() => data.value?.meta)
 const sections = computed(() => visibleSections(props.view, data.value?.sections))
@@ -36,7 +36,9 @@ async function pdf() {
           <router-link :to="{ name: 'IntelRegister', params: { map } }" class="text-gray-500 hover:text-gray-800">Register</router-link>
         </div>
         <h1 class="text-lg font-semibold">{{ view === 'builder' ? 'Builder view' : 'Client view' }}<span v-if="meta" class="font-normal text-gray-500"> · {{ meta.title }}</span></h1>
-        <p v-if="meta && !meta.draft" class="text-xs text-gray-500">Pinned to A v{{ meta.pack_a?.version }}<span v-if="meta.pack_b"> and B v{{ meta.pack_b.version }} ({{ meta.pack_b.status }})</span></p>
+        <p v-if="meta && meta.pack_a && view === 'client' && pack" class="text-xs text-gray-500">
+          Pinned to {{ meta.pack_a.stage === 'Full' ? 'Full' : 'A' }} v{{ meta.pack_a.version }} ({{ meta.pack_a.status }})<span v-if="meta.pack_b"> and B v{{ meta.pack_b.version }} ({{ meta.pack_b.status }})</span>
+        </p>
       </div>
       <div class="flex items-center gap-3 text-sm">
         <router-link v-if="view === 'client'" :to="{ name: 'IntelDocument', params: { map, view: 'builder' } }" class="text-sky-700 hover:underline">Builder view</router-link>
@@ -45,7 +47,7 @@ async function pdf() {
       </div>
     </header>
     <div v-if="meta?.draft" class="border-b border-amber-200 bg-amber-50 px-6 py-2 text-sm font-medium text-amber-900" role="status" data-testid="draft-banner">
-      Draft — not signed. Built from the live design{{ view === 'builder' ? '; the builder view is never signed.' : '.' }}
+      Draft — not signed.{{ pack ? '' : ` Built from the live design${view === 'builder' ? '; the builder view is never signed.' : '.'}` }}
     </div>
     <div v-for="n in meta?.notes || []" :key="n" class="border-b border-amber-200 bg-amber-50 px-6 py-2 text-sm text-amber-900">{{ n }}</div>
 

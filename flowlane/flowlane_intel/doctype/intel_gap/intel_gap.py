@@ -11,10 +11,11 @@ class IntelGap(Document):
 	is `legacy` and its map_step / gap_type / title / acceptance_test are what schema-1/2 snapshots froze."""
 
 	def validate(self):
-		from flowlane.intel.register.requirement import validate_element
+		from flowlane.intel.register.requirement import guard_element, validate_element
 
 		if not self.requirement:
 			self.legacy = 1
+		guard_element(self)
 		if self.legacy and not (self.acceptance_test or "").strip():
 			frappe.throw(frappe._("Acceptance test is required"))
 		validate_element(self)

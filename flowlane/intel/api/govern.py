@@ -88,6 +88,8 @@ def _hide_user(row: dict) -> None:
 def get_governance(pack: str, period_from: str | None = None, period_to: str | None = None) -> dict:
 	_can_read()
 	doc = _readable_pack(pack)
+	if (doc.stage or "Full") not in GOVERNED_STAGES:
+		frappe.throw(frappe._("A stage-B pack is not governed: open its stage-A pack"))
 	edge_stats, node_stats = report.stat_rows(pack, doc.company, period_from, period_to, doc.cycle)
 	graph, deviations = report.governance_graph(report.snapshot_of(doc), edge_stats, node_stats, report.path_deviations(pack, period_from, period_to))
 	return {

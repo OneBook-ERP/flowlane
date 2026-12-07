@@ -380,6 +380,10 @@ def _save(kind: str, doc) -> dict:
 	_can_write()
 	values = frappe.parse_json(doc) if isinstance(doc, str) else dict(doc)
 	doctype = ENTITIES[kind]
+	if kind == "gap":  # approval, IDs and the legacy flag are server-set (C1, I7)
+		from flowlane.intel.register.requirement import GAP_SERVER_FIELDS
+
+		values = {k: v for k, v in values.items() if k not in GAP_SERVER_FIELDS}
 	if values.get("name"):
 		row = frappe.get_doc(doctype, values["name"])
 		_intel_map(row.process_map)
