@@ -851,6 +851,37 @@ Skipped: 6 (counter race: uniqueness already refuses the duplicate), 10 (re-adop
 (cross-design coverage: a later plan), 15 (performance; no user impact on demo sizes), 16 (`But` → `And` kept: the
 canonical form is what is hashed).
 
+#### 4.10.6 Second review (2026-12-07)
+
+Re-review: the six Important findings fixed; two new Important (N1, N2) and eight Minor (R1–R8). Rulings continue
+from R125.
+
+- R125 tightening of R117–R122:
+  - (N1) Administrator is never the business owner of a UAT run (no exemption, also not for set-up or tests): it holds
+    every role, so a signature by Administrator is never a client approver's.
+  - (R1) a new defect reference drops the owner's accepted exception, like a new result or severity.
+  - (R2) the results hash is versioned in `hash_version`: v1 (empty; the R120 formula) and v2, which adds each row's
+    evidence text and the manual criteria (kind, text, met, checked_by). New signatures are v2; a v1 signature keeps
+    verifying under v1 (DTC-P2P-UAT1). The attachment and the mined evidence stay outside the hash (advisory).
+  - (R3) reopen appends when, who, why and the full cleared hash (with its version and signing time) to `reopen_log`,
+    a server-only field; the run tracks changes. The owner is not notified (the log and the comment show it).
+  - (R5) `demo.verify.verify()` includes `signed_uat_runs` (`verify_signed_runs`); its `ok` needs it.
+  - (R8) *Evidence* shows only to builder roles, matching `find_evidence`.
+- R126 the acceptance demo never signs someone else's edits (N2). Before setup changes anything it checks each demo
+  design's latest Signed A and B: the pack must be the demo's (named in the manifest's `packs`, or, signed before the
+  manifest kept packs, signed by Administrator as "Demo approver" only) and the design must still rebuild to it. If
+  not, it stops with "design changed since demo signed it: <design, stage, version, pack>: <changed sections>
+  (design last saved by <user> at <time>); re-run with force_resign=True". `force_resign=True` signs as before. Packs
+  are never deleted or re-signed by a fix: A v3.0 and B v1.2 of Trading P2P (signed by the demo on the 17:01 UI edits)
+  stay, and whoever made those edits should review them.
+- R127 (R4) teardown deletes a manifest name only while the record is still the demo's: on a demo design, made by
+  Administrator, and for runs and tests a demo title (standard tests by kind). Anything else is kept and dropped from
+  the manifest. A deleted demo run frees its ID (R116, R122): the next setup signs a new run under it.
+- Documented, not changed: (R6) the `tests` rows were ordered by `test_id` inside schema 4 without raising the
+  schema, so the superseded schema-4 B packs from before R123 (Trading P2P 5bbsh14b0k, the O2C v1.1) still re-hash but
+  no longer rebuild; only Signed packs must rebuild. (R7) testers may hold consultant roles (R119 names them
+  explicitly); a UI warning is a later improvement.
+
 ## 5. Later steps (outline)
 
 - **Step 2 — HRMS:** install `hrms` on intel.localhost; cycles Hire-to-Pay and Expense;

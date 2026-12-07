@@ -297,8 +297,11 @@ Standard §5–§6 and document sections 12, 13 and 15 (`acceptance/`, roadmap �
   needs an exception the business owner accepts (P1 / P2 never). *Evidence* (builder roles) lists mined cases of the
   test's expected chain created by the tester in the window (advisory). A run starts and signs only on the current
   signed B. The business owner (a client approver, never a consultant or a tester) signs once the exit criteria hold;
-  the hash binds the run, its A and B and every row, and is re-checked on every read ("results changed after
-  sign-off"); *Reopen* clears a signature with a reason.
+  the hash binds the run, its A and B, every row (with its evidence text) and the manual criteria, and is re-checked
+  on every read ("results changed after sign-off") and by `demo.verify.verify()`; `hash_version` names the formula
+  (empty = v1, signed before the evidence was hashed). Administrator is never the business owner. *Reopen* clears a
+  signature with a reason; the full cleared hash, who and why are appended to the server-only `reopen_log`. Testers
+  may hold consultant roles (named explicitly, R119).
 - **Sign-off.** Snapshot schema 4: stage B carries the Ready tests (no expected chain). B is blocked while a Must
   requirement or a live gap element has no Ready test. Older packs rebuild at their own schema.
 - **Audit.** `get_completeness` / `get_trace` / `download_trace_csv`: Must without a test, element without a test,
@@ -307,8 +310,13 @@ Standard §5–§6 and document sections 12, 13 and 15 (`acceptance/`, roadmap �
 - **Demo:** `demo/acceptance_demo.py` (`setup` / `teardown`), after `register_demo`: Trading P2P and O2C tests (library
   + Gherkin, negatives for the capex check), tags and links, B re-signed at schema 4, DTC-P2P-UAT1 signed (DEF-101 P2
   failed then passed, a P3 accepted with an exception note, mined evidence), DTC-O2C-UAT1 in progress (2 not run).
-  Undocumented on purpose: Assignment Rule "Capex PO review" and the PO override hook. Teardown deletes exactly what
-  setup recorded in its manifest; the G-ID tags in the records and Priya's Intel Approver role stay.
+  Undocumented on purpose: Assignment Rule "Capex PO review" and the PO override hook. Setup refuses, before it
+  changes anything, when a demo design changed since the demo last signed it or its latest signed pack is not the
+  demo's ("design changed since demo signed it: ...; re-run with force_resign=True"): review and sign the edits in the
+  UI, or run `setup(force_resign=True)` to let the demo sign them. Teardown deletes exactly what setup recorded in its
+  manifest, and only while each record still looks like the demo's; the G-ID tags, Priya's Intel Approver role and
+  every pack stay. A deleted demo run frees its run ID: the next setup signs a new run under the same ID with another
+  hash (R116, R122).
 
 ## Custom apps
 
