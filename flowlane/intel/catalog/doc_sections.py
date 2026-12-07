@@ -31,7 +31,7 @@ def _settings(ctx) -> dict:
 			{"step": names.get(r["step_id"]) or "Whole process", "type": r.get("rule_type"), "text": r.get("plain_text")}
 			for r in sorted(snap.get("rules", []), key=lambda r: (names.get(r["step_id"]) or "", r.get("plain_text") or ""))
 		],
-		"gates": [{"gate": g["gate"], "from": g["from"], "to": g["to"], "open": g["open"], "effect": g.get("effect")} for g in snap.get("gates", [])],
+		"gates": [{"gate": g["gate"], "from": NEW_DOC.get(g["from"], g["from"]), "to": g["to"], "open": g["open"], "effect": g.get("effect")} for g in snap.get("gates", [])],
 		"settings": [],
 	}
 	info = _curated(ctx)
@@ -55,18 +55,30 @@ def _settings(ctx) -> dict:
 			"setting": s["setting"],
 			"label": meta.get("label") or s["setting"],
 			"flow_effect": meta.get("flow_effect"),
-			"chosen_value": s.get("chosen_value"),
-			"recommended_value": s.get("recommended_value"),
+			"chosen_value": _shown(fieldtype, s.get("chosen_value")),
+			"recommended_value": _shown(fieldtype, s.get("recommended_value")),
 			"reason": s.get("reason"),
 			"deviates": settings.normalise(fieldtype, s.get("chosen_value")) != settings.normalise(fieldtype, s.get("recommended_value")),
 		}
 		if ctx.view == "builder" and s["setting"] in live:  # AUTO, never signed: the value the site has now
 			now = live[s["setting"]]
-			row.update(current_value=now["current_value"], origin=now["origin"], value_origin=now["value_origin"], client_confirmed=now["client_confirmed"])
+			row.update(current_value=_shown(fieldtype, now["current_value"]), origin=now["origin"], value_origin=now["value_origin"], client_confirmed=now["client_confirmed"])
 		rows.append(row)
 	out["settings"] = rows
 	out["undecided"] = sum(1 for r in live.values() if not r["choice"]) if ctx.live else 0
 	return out
+
+
+NEW_DOC = {"__new__": "Created directly"}  # a gate whose path starts without a source document
+
+
+def _shown(fieldtype: str | None, value):
+	"""Business wording for a value (R95): a tick box reads Yes / No, never 1 / 0."""
+	from flowlane.intel.catalog import settings
+
+	if fieldtype in settings.CHECK_TYPES and value not in (None, ""):
+		return "Yes" if settings.normalise(fieldtype, value) == "1" else "No"
+	return value
 
 
 def _labels(keys: list[str]) -> dict:

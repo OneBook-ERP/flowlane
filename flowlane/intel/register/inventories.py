@@ -27,7 +27,7 @@ ENTITY = "Intel Migration Entity"
 TEMPLATE = "Intel Migration Entity Template"
 OUTPUT_TYPES = ("Report", "Print Format", "Notification", "Dashboard", "Email Template")
 NEEDS_REQUIREMENT = ("New", "Change")
-INTEGRATION_FIX_TYPES = ("I1", "I2")
+INTEGRATION_FIX_TYPES = ("I1", "I2", "M1")  # M1: an installed app that does the exchange (e.g. e-invoice via india_compliance)
 LINK_TYPES = ("Link", "Dynamic Link")
 
 
@@ -175,13 +175,13 @@ def trash_integration(doc) -> None:
 
 
 def integration_warnings(doc) -> list[str]:
-	"""A row linked to a requirement should have a live gap element of fix type I1 or I2 (warning, never a block)."""
+	"""A row linked to a requirement should have a live gap element of fix type I1, I2 or M1 (warning, never a block)."""
 	if not doc.get("requirement"):
 		return []
 	types = frappe.get_all("Intel Gap", filters={"requirement": doc.get("requirement"), "status": ["!=", "Withdrawn"]}, pluck="fix_type")
 	if any(t in INTEGRATION_FIX_TYPES for t in types):
 		return []
-	return [frappe._("{0} has no I1 / I2 gap element: an integration usually needs one").format(doc.get("requirement"))]
+	return [frappe._("{0} has no I1 / I2 / M1 gap element: an integration usually needs one").format(doc.get("requirement"))]
 
 
 def webhook_integrations(map: str) -> list[dict]:
