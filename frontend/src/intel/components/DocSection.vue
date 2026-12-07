@@ -1,0 +1,99 @@
+<script setup>
+// One numbered section of a generated document (client or builder view). Unbuilt sections show their placeholder.
+import { computed } from 'vue'
+import { sectionPlaceholder } from '@/intel/data/register.js'
+import FixTypeChip from '@/intel/components/FixTypeChip.vue'
+
+const props = defineProps({ section: { type: Object, required: true }, view: { type: String, default: 'client' } })
+const c = computed(() => props.section.content || {})
+const placeholder = computed(() => sectionPlaceholder(props.section))
+const KIND_TITLES = { Why: 'Why', Outcome: 'Outcomes', 'Pain point': 'Pain points' }
+</script>
+
+<template>
+  <section :id="`s${section.no}`" class="scroll-mt-20 rounded-xl border border-gray-200 bg-white p-5" :data-section="section.no">
+    <h2 class="flex items-baseline gap-2 text-base font-semibold">
+      <span class="text-gray-400">{{ section.no }}.</span> {{ section.title }}
+      <span class="ml-auto text-xs font-normal text-gray-500">signed in: {{ section.signed_in }}</span>
+    </h2>
+    <p v-if="placeholder" class="mt-2 text-sm italic text-gray-500" data-testid="placeholder">{{ placeholder }}</p>
+
+    <div v-else-if="section.key === 'control'" class="mt-3 space-y-3 text-sm">
+      <p v-if="!c.packs.length" class="text-gray-500">No signed version yet.</p>
+      <div v-for="p in c.packs" :key="p.name">
+        <div class="font-medium">{{ p.label }} · v{{ p.version }} · {{ p.status }} <span class="font-mono text-xs text-gray-500">{{ (p.content_hash || '').slice(0, 12) }}</span></div>
+        <table class="mt-1 w-full text-xs"><tr v-for="s in p.signatories" :key="s.scope" class="border-b border-gray-100"><td class="py-1 pr-3">{{ s.scope }}</td><td class="pr-3">{{ s.name }}</td><td class="pr-3 text-gray-500">{{ s.designation }}</td><td class="pr-3">{{ s.status }}</td><td>{{ s.date }}</td></tr></table>
+      </div>
+      <div class="text-xs text-gray-600"><b>App versions:</b> <span v-for="(v, app) in c.app_versions" :key="app" class="mr-2">{{ app }} {{ v }}</span></div>
+      <div v-if="c.change_log.length" class="flex flex-wrap gap-x-4 text-xs"><b>Change log</b>
+        <span v-for="v in c.change_log" :key="v.stage + v.version">{{ `${v.stage} v${v.version} · ${v.status}${v.effective ? ' · ' + v.effective : ''}` }}</span></div>
+    </div>
+
+    <div v-else-if="section.key === 'context'" class="mt-3 space-y-2 text-sm">
+      <p v-if="c.note" class="text-gray-500">{{ c.note }}</p>
+      <template v-for="(items, kind) in c.items" :key="kind">
+        <div v-if="items.length"><div class="text-xs font-semibold uppercase text-gray-500">{{ KIND_TITLES[kind] || kind }}</div>
+          <ul class="list-disc pl-5"><li v-for="i in items" :key="i.text">{{ i.text }}<b v-if="i.measure"> — {{ i.measure }}</b></li></ul></div>
+      </template>
+    </div>
+
+    <div v-else-if="section.key === 'scope'" class="mt-3 space-y-2 text-sm">
+      <p>Company <b>{{ c.company }}</b> · paths: {{ (c.variants || []).join(', ') || 'Standard' }}</p>
+      <div v-for="(items, kind) in c.items" :key="kind"><div class="text-xs font-semibold uppercase text-gray-500">{{ kind }}</div><ul class="list-disc pl-5"><li v-for="t in items" :key="t">{{ t }}</li></ul></div>
+    </div>
+
+    <div v-else-if="section.key === 'flow'" class="mt-3 text-sm">
+      <table class="w-full"><tr v-for="s in c.steps" :key="s.step_code + s.name" class="border-b border-gray-100"><td class="w-24 py-1 font-mono text-xs">{{ s.step_code }}</td><td>{{ s.name }}</td><td class="text-gray-500">{{ s.lane }}</td><td class="text-xs">{{ s.state }}</td></tr></table>
+      <div v-if="c.deviations.length" class="mt-2 text-xs"><b>Deviations:</b> <span v-for="d in c.deviations" :key="d.from + d.to" class="mr-3">{{ d.from }} → {{ d.to }}<span v-if="d.label"> ({{ d.label }})</span></span></div>
+    </div>
+
+    <div v-else-if="section.key === 'step_cards'" class="mt-3 space-y-2 text-sm">
+      <p v-if="c.note" class="text-gray-500">{{ c.note }}</p>
+      <details v-for="s in c.steps" :key="s.step_code + s.name" class="rounded border border-gray-100 px-3 py-1.5">
+        <summary class="cursor-pointer"><span class="font-mono text-xs">{{ s.step_code }}</span> {{ s.name }} <span class="text-xs text-gray-500">· {{ s.items.length }} items</span></summary>
+        <ul class="mt-1 list-disc pl-5 text-xs"><li v-for="i in s.items" :key="i">{{ i }}</li><li v-if="s.more" class="text-gray-500">… {{ s.more }} more</li></ul>
+      </details>
+    </div>
+
+    <div v-else-if="section.key === 'settings'" class="mt-3 space-y-2 text-sm">
+      <ul class="space-y-1"><li v-for="(r, i) in c.rules" :key="i"><span class="text-xs text-gray-500">{{ r.step }} · {{ r.type }}</span><br />{{ r.text }}</li></ul>
+      <p class="text-xs italic text-gray-500">{{ c.note }}</p>
+    </div>
+
+    <div v-else-if="section.key === 'roles'" class="mt-3 grid gap-3 text-sm md:grid-cols-2">
+      <div v-for="(rows, lane) in c.lanes" :key="lane"><div class="font-medium">{{ lane }}</div><ul class="text-xs"><li v-for="r in rows" :key="r.doctype + r.action">{{ r.action }} {{ r.doctype }}</li></ul></div>
+    </div>
+
+    <div v-else-if="section.key === 'register'" class="mt-3 text-sm">
+      <p v-if="c.note" class="text-gray-500">{{ c.note }}</p>
+      <template v-else>
+        <p class="text-xs text-gray-600"><span v-for="(n, k) in c.counts" :key="k" class="mr-3">{{ k }} {{ n }}</span>Must {{ c.effort_share.must_pct }} % of effort</p>
+        <table class="mt-2 w-full">
+          <tr v-for="r in c.rows" :key="r.req_id" class="border-b border-gray-100 align-top">
+            <td class="w-36 py-1.5 font-mono text-xs">{{ r.req_id }}<br /><span class="text-gray-500">{{ r.step_code }}</span></td>
+            <td class="py-1.5">{{ r.story }}
+              <div v-for="e in r.elements" :key="e.gap_id" class="font-mono text-xs text-gray-700">{{ e.line }}<span v-if="e.solution_note" class="font-sans text-gray-500"> — {{ e.solution_note }}</span></div>
+              <div v-if="r.reject_reason" class="text-xs text-red-700">Rejected: {{ r.reject_reason }}</div></td>
+            <td class="w-16 text-xs">{{ r.moscow }}</td><td class="w-20 text-xs">{{ r.disposition }}</td>
+          </tr>
+        </table>
+      </template>
+    </div>
+
+    <div v-else-if="section.key === 'solution'" class="mt-3 space-y-3 text-sm">
+      <p v-if="!c.elements.length" class="text-gray-500">No gap elements.</p>
+      <div v-for="e in c.elements" :key="e.gap_id" class="rounded border border-gray-100 p-3">
+        <div class="flex flex-wrap items-center gap-2"><span class="font-mono text-xs font-semibold">{{ e.gap_id }}</span> {{ e.behaviour }} <FixTypeChip :code="e.fix_type" :tier="e.tier" :size="e.size" /> <span class="text-xs text-gray-500">{{ e.status }} · {{ e.approval.status }}<span v-if="e.approval.by"> by {{ e.approval.by }} {{ e.approval.on }}</span></span></div>
+        <p v-if="e.design_notes" class="mt-1 whitespace-pre-line">{{ e.design_notes }}</p>
+        <div class="mt-1 text-xs text-gray-600"><b>Touch points:</b> {{ e.touch_points.doctype || '—' }}<span v-if="e.touch_points.child_tables.length"> · tables {{ e.touch_points.child_tables.join(', ') }}</span></div>
+        <ul v-if="e.touch_points.customisations.length" class="list-disc pl-5 text-xs text-gray-600"><li v-for="t in e.touch_points.customisations" :key="t">{{ t }}</li></ul>
+        <div v-if="e.needs.length || e.proposal_basis.length" class="mt-1 text-xs text-gray-600"><b>Needs:</b> {{ e.needs.join(', ') || '—' }} · <b>proposed</b> {{ e.proposed_fix_type || '—' }}<span v-if="e.proposal_basis.length"> ({{ e.proposal_basis.join('; ') }})</span></div>
+      </div>
+    </div>
+
+    <div v-else-if="section.key === 'raid'" class="mt-3 text-sm">
+      <p v-if="!c.items.length" class="text-gray-500">No decisions, risks or open questions recorded.</p>
+      <ul class="space-y-1"><li v-for="d in c.items" :key="d.name"><span class="rounded bg-gray-100 px-1.5 text-xs">{{ d.kind }}</span> {{ d.text }} <span class="text-xs text-gray-500">{{ d.decided_on }} · {{ d.status }}</span></li></ul>
+    </div>
+  </section>
+</template>

@@ -1,6 +1,8 @@
 <script setup>
-// Freeze the design as a pack: one signatory per lane plus Overall, pre-filled from the previous version.
-import { ref, computed } from 'vue'
+// Freeze the design as a pack: one signatory per lane plus Overall, pre-filled from the previous version of the stage.
+// Stage A = scope and standard flow (§0–6), before the pilot; stage B = the requirement register (§7, 9–12), after it,
+// on top of the current signed A. B's blockers are listed and keep Submit disabled.
+import { ref, computed, watch } from 'vue'
 import { Button, toast } from 'frappe-ui'
 import { packApi } from '@/intel/data/pack.js'
 import { errorText } from '@/intel/data/design.js'
@@ -13,27 +15,41 @@ const emit = defineEmits(['close', 'submitted'])
 
 const prep = ref(null)
 const rows = ref({})
+const stage = ref('A')
 const busy = ref(false)
 const error = ref('')
 // A step's JavaScript could not be read on this bench: the consultant may submit with a reason, frozen into the pack.
 const jsUnread = ref('')
 const jsReason = ref('')
 
-packApi('prepare_submit', { map: props.map })
-  .then((data) => {
-    prep.value = data
-    rows.value = Object.fromEntries(
-      data.scopes.map((scope) => [scope, { user: data.defaults[scope]?.user || '', designation: data.defaults[scope]?.designation || '' }])
-    )
-  })
-  .catch((e) => (error.value = errorText(e)))
+function load() {
+  prep.value = null
+  error.value = ''
+  packApi('prepare_submit', { map: props.map, stage: stage.value })
+    .then((data) => {
+      prep.value = data
+      rows.value = Object.fromEntries(
+        data.scopes.map((scope) => [scope, { user: data.defaults[scope]?.user || '', designation: data.defaults[scope]?.designation || '' }])
+      )
+    })
+    .catch((e) => (error.value = errorText(e)))
+}
+load()
+watch(stage, load)
+const blockers = computed(() => prep.value?.blockers || [])
 
 const ready = computed(
-  () => prep.value && !prep.value.in_review && !prep.value.empty && Object.values(rows.value).every((r) => r.user) && (!jsUnread.value || jsReason.value.trim())
+  () =>
+    prep.value &&
+    !prep.value.in_review &&
+    !prep.value.empty &&
+    !blockers.value.length &&
+    Object.values(rows.value).every((r) => r.user) &&
+    (!jsUnread.value || jsReason.value.trim())
 )
 const blocker = computed(() => {
   if (prep.value?.in_review) return 'A pack for this design is already In Review. Withdraw it before submitting a new version.'
-  if (prep.value?.empty) return 'The design has no steps yet.'
+  if (prep.value?.empty) return stage.value === 'B' ? 'The register has no requirements yet.' : 'The design has no steps yet.'
   if (prep.value && !prep.value.approvers.length) return 'No user has the Intel Approver role yet.'
   return ''
 })
@@ -42,7 +58,7 @@ async function submit() {
   busy.value = true
   try {
     const signatories = Object.entries(rows.value).map(([scope, r]) => ({ scope, user: r.user, designation: r.designation }))
-    const params = { map: props.map, signatories: JSON.stringify(signatories), diagram_svg: props.getSvg() }
+    const params = { map: props.map, signatories: JSON.stringify(signatories), diagram_svg: props.getSvg(), stage: stage.value }
     if (jsUnread.value) params.js_unread_reason = jsReason.value.trim()
     const pack = await packApi('submit_for_review', params)
     toast.success('Submitted for review')
@@ -66,6 +82,19 @@ function isJsUnread(text) {
     <div class="w-full max-w-2xl rounded-xl bg-white p-6 shadow-xl">
       <h2 class="text-lg font-semibold">Submit for review</h2>
       <p class="mt-1 text-sm text-gray-600">The design is frozen as a pack. Each lane owner and an overall approver must sign it. Lanes unchanged since the last signed version keep their approval.</p>
+      <div class="mt-3 grid grid-cols-2 gap-2 text-sm" role="radiogroup" aria-label="Stage">
+        <label class="cursor-pointer rounded-lg border px-3 py-2" :class="stage === 'A' ? 'border-gray-900 bg-gray-50' : 'border-gray-200'">
+          <input v-model="stage" type="radio" value="A" class="mr-1" /> <b>Stage A</b> · scope &amp; standard flow
+          <div class="text-xs text-gray-500">Sections 0–6, before the conference-room pilot</div>
+        </label>
+        <label class="cursor-pointer rounded-lg border px-3 py-2" :class="stage === 'B' ? 'border-gray-900 bg-gray-50' : 'border-gray-200'">
+          <input v-model="stage" type="radio" value="B" class="mr-1" /> <b>Stage B</b> · requirements &amp; tests
+          <div class="text-xs text-gray-500">Sections 7, 9–12, on top of the signed A</div>
+        </label>
+      </div>
+      <ul v-if="blockers.length" class="mt-3 list-disc space-y-0.5 rounded bg-red-50 py-2 pl-7 pr-3 text-sm text-red-800" data-testid="stage-b-blockers">
+        <li v-for="b in blockers" :key="b">{{ b }}</li>
+      </ul>
       <p v-if="error" class="mt-3 text-sm text-red-700">{{ error }}</p>
       <p v-else-if="blocker" class="mt-3 rounded bg-amber-50 px-3 py-2 text-sm text-amber-800">{{ blocker }}</p>
       <div v-if="prep" class="mt-4 max-h-80 overflow-y-auto">

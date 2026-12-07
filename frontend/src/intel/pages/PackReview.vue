@@ -12,6 +12,8 @@ import { changedSteps } from '@/intel/diagram/packDescribe.js'
 import CycleDiagram from '@/intel/diagram/CycleDiagram.vue'
 import PackDiff from '@/intel/components/PackDiff.vue'
 import StepCard from '@/intel/components/StepCard.vue'
+import FixTypeChip from '@/intel/components/FixTypeChip.vue'
+import { gapNo } from '@/intel/data/register.js'
 
 const props = defineProps({ pack: { type: String, required: true } })
 const router = useRouter()
@@ -26,6 +28,17 @@ const busy = ref(false)
 const rejecting = ref(null)
 const comment = ref('')
 const filters = { ...DEFAULT_FILTERS, other: true }
+const stage = computed(() => info.value?.stage || 'Full')
+const isB = computed(() => stage.value === 'B')
+const STAGE_TONES = { A: 'bg-sky-100 text-sky-800', B: 'bg-violet-100 text-violet-800', Full: 'bg-gray-100 text-gray-700' }
+// stage B: requirements with their elements, as signed
+const requirements = computed(() => {
+  const els = {}
+  for (const e of snap.value?.gap_elements || []) (els[e.req_id] ||= []).push(e)
+  return [...(snap.value?.requirements || [])].sort((a, b) => a.req_id.localeCompare(b.req_id)).map((r) => ({ ...r, elements: (els[r.req_id] || []).sort((a, b) => a.gap_id.localeCompare(b.gap_id, undefined, { numeric: true })) }))
+})
+const clientPack = computed(() => (isB.value ? info.value?.base_pack : info.value?.name))
+const contextItems = computed(() => snap.value?.context || [])
 
 const TONES = {
   'In Review': 'bg-amber-100 text-amber-800',
@@ -40,7 +53,7 @@ const hasDiff = computed(() => {
   return !!info.value?.previous_pack && !!d && ['added', 'removed', 'changed'].some((k) => Object.values(d[k] || {}).some((v) => v.length))
 })
 const touched = computed(() => (hasDiff.value ? changedSteps(data.value.diff) : null))
-const stepName = computed(() => Object.fromEntries((snap.value?.steps || []).map((s) => [s.step_id, s.name])))
+const stepName = computed(() => data.value?.step_names || Object.fromEntries((snap.value?.steps || []).map((s) => [s.step_id, s.name])))
 // Frozen step cards (snapshot schema 2); packs signed before step cards have none.
 const stepCards = computed(() =>
   (snap.value?.steps || [])
@@ -127,17 +140,20 @@ const fmt = (v) => (v ? new Date(v.replace(' ', 'T')).toLocaleDateString() : '')
           <router-link :to="{ name: 'IntelDesign', params: { map: info.process_map } }" class="text-sm text-gray-500 hover:text-gray-800">← Design</router-link>
           <div class="mt-0.5 flex flex-wrap items-center gap-3">
             <h1 class="truncate text-lg font-semibold">{{ info.cycle }} · {{ info.company }}</h1>
+            <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold" :class="STAGE_TONES[stage]" data-testid="stage-badge">{{ data.stage_label }}</span>
             <span class="rounded-full px-2.5 py-0.5 text-xs font-semibold" :class="TONES[info.status]">{{ info.status }}</span>
             <select :value="pack" class="rounded-lg border border-gray-300 px-2 py-1 text-sm" aria-label="Version" @change="goVersion">
-              <option v-for="v in data.versions" :key="v.name" :value="v.name">v{{ v.version }} · {{ v.status }}</option>
+              <option v-for="v in data.versions" :key="v.name" :value="v.name">{{ v.stage === 'Full' ? '' : v.stage + ' ' }}v{{ v.version }} · {{ v.status }}</option>
             </select>
           </div>
-          <p class="mt-0.5 font-mono text-xs text-gray-500">hash {{ info.content_hash.slice(0, 12) }}<span v-if="info.effective_from"> · effective {{ fmt(info.effective_from) }}</span></p>
+          <p class="mt-0.5 font-mono text-xs text-gray-500">hash {{ info.content_hash.slice(0, 12) }}<span v-if="info.effective_from"> · effective {{ fmt(info.effective_from) }}</span>
+            <span v-if="data.base"> · on <router-link :to="{ name: 'IntelPack', params: { pack: data.base.name } }" class="text-sky-700 hover:underline">A v{{ data.base.version }}</router-link></span></p>
         </div>
         <div class="flex items-center gap-3">
           <label class="flex cursor-pointer items-center gap-2 text-sm"><input v-model="differencesOnly" type="checkbox" /> Differences only</label>
           <Button v-if="data.can_withdraw" variant="subtle" :loading="busy" @click="withdraw">Withdraw</Button>
-          <Button variant="solid" :loading="busy" @click="downloadPdf">Download PDF</Button>
+          <router-link v-if="clientPack" :to="{ name: 'IntelDocument', params: { map: info.process_map, view: 'client' }, query: { pack: clientPack } }" class="text-sm text-sky-700 hover:underline">Client view</router-link>
+          <Button variant="solid" :loading="busy" @click="downloadPdf">PDF</Button>
         </div>
       </header>
 
@@ -178,8 +194,27 @@ const fmt = (v) => (v ? new Date(v.replace(' ', 'T')).toLocaleDateString() : '')
               <CycleDiagram :graph="graph" :filters="filters" :selected-id="null" :edge-style-fn="edgeStyleFn" :node-style-fn="nodeStyleFn" />
             </div>
           </section>
-          <div class="grid gap-5 xl:grid-cols-2">
-            <section class="rounded-xl border border-gray-200 bg-white p-4">
+          <section v-if="isB" class="rounded-xl border border-gray-200 bg-white p-4" aria-label="Requirement register" data-testid="pack-requirements">
+            <h2 class="font-semibold">Requirement &amp; gap register <span class="text-xs font-normal text-gray-500">{{ requirements.length }}</span></h2>
+            <table class="mt-2 w-full text-sm">
+              <tr class="text-left text-xs uppercase text-gray-500"><th class="py-1">ID</th><th>Step</th><th>Requirement</th><th>MoSCoW</th><th>Disposition</th></tr>
+              <tr v-for="r in requirements" :key="r.req_id" class="border-t border-gray-100 align-top">
+                <td class="py-1.5 pr-2 font-mono text-xs">{{ r.req_id }}</td>
+                <td class="pr-2 font-mono text-xs">{{ r.step_code || '—' }}</td>
+                <td class="pr-2">{{ r.story }}
+                  <div v-for="e in r.elements" :key="e.gap_id" class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs"><span class="font-mono">{{ gapNo(e.gap_id) }}</span> {{ e.behaviour }} <FixTypeChip :code="e.fix_type" :tier="e.tier" :size="e.size" /><span v-if="e.solution_note" class="text-gray-500">— {{ e.solution_note }}</span></div>
+                  <div v-if="r.reject_reason" class="text-xs text-red-700">Rejected: {{ r.reject_reason }}</div>
+                </td>
+                <td class="pr-2 text-xs">{{ r.moscow }}</td><td class="text-xs">{{ r.disposition }}</td>
+              </tr>
+            </table>
+          </section>
+          <section v-if="contextItems.length" class="rounded-xl border border-gray-200 bg-white p-4" aria-label="Business context">
+            <h2 class="font-semibold">Business context</h2>
+            <ul class="mt-2 space-y-1 text-sm"><li v-for="c in contextItems" :key="c.kind + c.text"><span class="mr-1 rounded bg-gray-100 px-1.5 text-xs">{{ c.kind }}</span>{{ c.text }}<b v-if="c.measure"> — {{ c.measure }}</b></li></ul>
+          </section>
+          <div v-if="!isB" class="grid gap-5 xl:grid-cols-2">
+            <section v-if="snap.gaps" class="rounded-xl border border-gray-200 bg-white p-4">
               <h2 class="font-semibold">Gaps <span class="text-xs font-normal text-gray-500">{{ snap.gaps.length }}</span></h2>
               <p v-if="!snap.gaps.length" class="mt-2 text-sm text-gray-500">No gaps recorded.</p>
               <ul class="mt-2 space-y-2 text-sm">
@@ -216,14 +251,14 @@ const fmt = (v) => (v ? new Date(v.replace(' ', 'T')).toLocaleDateString() : '')
               </div>
             </section>
           </div>
-          <section class="rounded-xl border border-gray-200 bg-white p-4" aria-label="Step cards" data-testid="pack-step-cards">
+          <section v-if="!isB" class="rounded-xl border border-gray-200 bg-white p-4" aria-label="Step cards" data-testid="pack-step-cards">
             <h2 class="font-semibold">Step cards <span class="text-xs font-normal text-gray-500">{{ stepCards.length }}</span></h2>
             <p v-if="!snap.step_cards" class="mt-2 text-sm text-gray-500">This pack was signed before step cards were frozen into packs.</p>
             <p v-for="sc in stepCards.filter((x) => x.card.js_unread_ack)" :key="'js' + sc.step.step_id" class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="js-unread-ack">
               {{ sc.step.name }}: JavaScript was not read when this pack was frozen, so its buttons and script rules are missing. Consultant's reason: {{ sc.card.js_unread_ack }}
             </p>
             <p v-if="data.diff?.schema_upgrade" class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="schema-upgrade">
-              First pack with step cards: every lane is asked to sign again because its steps' cards are now part of what is signed, even where the design did not change.
+              {{ stage === 'A' ? 'First staged pack: every lane is asked to sign again because step codes and the business context are now part of what is signed, even where the design did not change.' : "First pack with step cards: every lane is asked to sign again because its steps' cards are now part of what is signed, even where the design did not change." }}
             </p>
             <details v-for="sc in stepCards" :key="sc.step.step_id" class="mt-2 rounded-lg border border-gray-200 px-3 py-2">
               <summary class="cursor-pointer text-sm">

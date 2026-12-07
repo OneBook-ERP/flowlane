@@ -1,15 +1,19 @@
 <script setup>
 // Process Intel Designer: one company's To-Be map for a cycle. By default only
 // differences from the standard flow are emphasised; the right-hand tabs hold
-// the variants, gaps, rules, role matrix, scope and regenerate proposals.
+// the variants, requirement register summary, business context, rules, role matrix, scope, decisions and
+// regenerate proposals.
 import { ref, computed } from 'vue'
 import { Button, toast } from 'frappe-ui'
 import { api, designResource, errorText } from '@/intel/data/design.js'
+import { registerApi } from '@/intel/data/register.js'
 import { designStyle, strongestState } from '@/intel/diagram/designStyle.js'
 import { DEFAULT_FILTERS } from '@/intel/diagram/edgeStyle.js'
 import CycleDiagram from '@/intel/diagram/CycleDiagram.vue'
 import VariantPicker from '@/intel/components/VariantPicker.vue'
-import GapPanel from '@/intel/components/GapPanel.vue'
+import RegisterSummary from '@/intel/components/RegisterSummary.vue'
+import ContextPanel from '@/intel/components/ContextPanel.vue'
+import DecisionLog from '@/intel/components/DecisionLog.vue'
 import RulesPanel from '@/intel/components/RulesPanel.vue'
 import RoleMatrix from '@/intel/components/RoleMatrix.vue'
 import ScopePanel from '@/intel/components/ScopePanel.vue'
@@ -55,12 +59,21 @@ const doctypes = computed(() => [...new Set((graph.value?.nodes || []).map((n) =
 
 const TABS = computed(() => [
   { key: 'variants', label: 'Variants' },
-  { key: 'gaps', label: 'Gaps', count: design.value?.gaps.length },
+  { key: 'register', label: 'Register', count: design.value?.register?.requirements },
+  { key: 'context', label: 'Context', count: design.value?.context?.length },
   { key: 'rules', label: 'Rules', count: design.value?.rules.length },
   { key: 'roles', label: 'Roles', count: design.value?.roles.length },
   { key: 'scope', label: 'Scope', count: design.value?.scope.length },
+  { key: 'decisions', label: 'Decisions', count: design.value?.decisions?.length },
   { key: 'proposals', label: 'Proposals', count: design.value?.proposals.length, alert: true },
 ])
+// the register rows on the selected step (by its catalog step code)
+const focusCode = computed(() => graph.value?.nodes.find((n) => n.id === selectedId.value)?.step_code || '')
+const registerSummary = computed(() => {
+  const reg = design.value?.register
+  if (!reg) return null
+  return { ...reg, step_rows: focusCode.value ? reg.rows.filter((r) => r.step_code === focusCode.value) : [] }
+})
 
 // Standard nodes stay emphasised when they touch a changed connection.
 const changedNodeIds = computed(() => {
@@ -85,13 +98,13 @@ function nodeStyleFn(node) {
 
 function selectNode(id) {
   selectedId.value = id
-  if (id && !['gaps', 'rules'].includes(tab.value)) tab.value = 'gaps'
+  if (id && !['register', 'rules'].includes(tab.value)) tab.value = 'register'
 }
 
-async function run(method, params, done) {
+async function run(method, params, done, caller = api) {
   busy.value = true
   try {
-    const result = await api(method, params)
+    const result = await caller(method, params)
     await resource.reload()
     done?.(result)
     return true
@@ -104,7 +117,10 @@ async function run(method, params, done) {
 }
 
 const withMap = (doc) => ({ doc: { ...doc, process_map: props.map } })
-const saveGap = (doc) => run('save_gap', withMap(doc))
+// business context (§1) and the decision log (§14) are register endpoints
+const saveContext = (doc) => run('save_context', withMap(doc), null, registerApi)
+const saveDecision = (doc) => run('save_decision', withMap(doc), null, registerApi)
+const removeVia = (method) => (name) => run(method, { name }, null, registerApi)
 const saveRule = (doc) => run('save_rule', withMap(doc))
 const saveRole = (doc) => run('save_role_row', withMap(doc))
 const saveScope = (doc) => run('save_scope', withMap(doc))
@@ -125,7 +141,7 @@ const LEGEND = [
   { line: '#94a3b8', text: 'standard' },
   { line: '#c2410c', w: 3, text: 'deviation from standard' },
   { line: '#6b6b6b', dash: '6 4', text: 'manual step or path' },
-  { gap: true, text: 'open gap' },
+  { gap: true, text: 'open gap element' },
 ]
 </script>
 
@@ -144,6 +160,9 @@ const LEGEND = [
           <input v-model="differencesOnly" type="checkbox" />
           Differences only
         </label>
+        <router-link :to="{ name: 'IntelRegister', params: { map } }" class="text-sm text-sky-700 hover:underline">Register</router-link>
+        <router-link :to="{ name: 'IntelDocument', params: { map, view: 'client' } }" class="text-sm text-sky-700 hover:underline">Client view</router-link>
+        <router-link :to="{ name: 'IntelDocument', params: { map, view: 'builder' } }" class="text-sm text-sky-700 hover:underline">Builder view</router-link>
         <Button v-if="canWrite" variant="subtle" :disabled="!graph?.nodes.length" @click="submitting = true">Submit for review</Button>
       </div>
     </header>
@@ -185,13 +204,15 @@ const LEGEND = [
         <div v-if="selectedNode" class="flex items-center justify-between gap-2 border-b border-gray-200 bg-gray-50 px-4 py-2 text-sm">
           <span class="truncate font-medium">{{ selectedNode.label }}</span>
           <span class="flex gap-2">
-            <Button size="sm" variant="subtle" @click="tab = 'gaps'">Gaps</Button>
+            <Button size="sm" variant="subtle" @click="router.push({ name: 'IntelRegister', params: { map }, query: focusCode ? { step: focusCode } : {} })">Register</Button>
             <button class="text-gray-400 hover:text-gray-700" aria-label="Clear selection" @click="selectedId = null">✕</button>
           </span>
         </div>
         <div class="min-h-0 flex-1 overflow-y-auto p-4">
           <VariantPicker v-if="tab === 'variants'" :variants="graph.variants" :selected="design.variants_selected" :busy="busy" :can-write="canWrite" @change="changeVariants" />
-          <GapPanel v-else-if="tab === 'gaps'" :gaps="design.gaps" :nodes="graph.nodes" :focus-step="focusStep" :busy="busy" :can-write="canWrite" :saver="saveGap" @delete="remove('delete_gap')($event)" @clear-focus="selectedId = null" />
+          <RegisterSummary v-else-if="tab === 'register'" :map="map" :summary="registerSummary" :focus-code="focusCode" />
+          <ContextPanel v-else-if="tab === 'context'" :items="design.context || []" :busy="busy" :can-write="canWrite" :saver="saveContext" @delete="removeVia('delete_context')($event)" />
+          <DecisionLog v-else-if="tab === 'decisions'" :items="design.decisions || []" :busy="busy" :can-write="canWrite" :saver="saveDecision" @delete="removeVia('delete_decision')($event)" />
           <RulesPanel v-else-if="tab === 'rules'" :rules="design.rules" :nodes="graph.nodes" :focus-step="focusStep" :busy="busy" :can-write="canWrite" :saver="saveRule" @delete="remove('delete_rule')($event)" @clear-focus="selectedId = null" />
           <RoleMatrix v-else-if="tab === 'roles'" :rows="design.roles" :lanes="lanes" :doctypes="doctypes" :busy="busy" :can-write="canWrite" :saver="saveRole" @delete="remove('delete_role_row')($event)" />
           <ScopePanel v-else-if="tab === 'scope'" :items="design.scope" :busy="busy" :can-write="canWrite" :saver="saveScope" @delete="remove('delete_scope')($event)" />

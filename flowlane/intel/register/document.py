@@ -122,7 +122,10 @@ def _live(map: str, view: str) -> DocContext:
 	latest_a = stages.latest_signed_a(map)
 	b_snap = build_snapshot(map, stage="B", base_hash=latest_a.content_hash if latest_a else None)
 	in_force = _pack_row(latest_a.name) if latest_a else None
-	return DocContext(map, view, a_snap, b_snap, True, in_force, None, notes)
+	latest_b = frappe.get_all(
+		PACK, filters={"process_map": map, "stage": "B", "status": "Signed"}, pluck="name", order_by="effective_from desc, creation desc", limit=1
+	)
+	return DocContext(map, view, a_snap, b_snap, True, in_force, _pack_row(latest_b[0]) if latest_b else None, notes)
 
 
 # ---------------------------------------------------------------- section builders

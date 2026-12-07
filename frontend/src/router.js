@@ -47,6 +47,18 @@ const routes = [
     props: true,
   },
   {
+    path: '/intel/design/:map/register',
+    name: 'IntelRegister',
+    component: () => import('@/intel/pages/RequirementRegister.vue'),
+    props: true,
+  },
+  {
+    path: '/intel/design/:map/:view(client|builder)',
+    name: 'IntelDocument',
+    component: () => import('@/intel/pages/CycleDocument.vue'),
+    props: (route) => ({ map: route.params.map, view: route.params.view, pack: route.query.pack || '' }),
+  },
+  {
     path: '/intel/pack/:pack',
     name: 'IntelPack',
     component: () => import('@/intel/pages/PackReview.vue'),
