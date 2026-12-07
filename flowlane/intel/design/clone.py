@@ -7,6 +7,7 @@ from frappe.utils.synchronization import filelock
 
 from flowlane.intel.design.generate import _create_map, _existing_map
 from flowlane.intel.design.guard import intel_write
+from flowlane.intel.register.stepcodes import assign_design_codes
 
 GAP_RESET = {"status": "Open", "owner_user": None, "verified_by": None, "verified_on": None, "evidence": None}
 
@@ -26,6 +27,7 @@ def clone_design(map: str, company: str) -> str:
 			_clone_plain(map, new_map, step_map, "Intel Rule")
 			_clone_plain(map, new_map, step_map, "Intel Role Matrix Row")
 			_clone_plain(map, new_map, step_map, "Intel Scope Item")
+			assign_design_codes(new_map)  # codes are copied with the steps; this only fills steps that had none
 		return new_map
 
 

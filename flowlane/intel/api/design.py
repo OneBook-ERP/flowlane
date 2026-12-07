@@ -10,6 +10,7 @@ from flowlane.intel.design import clone as clone_module
 from flowlane.intel.design import generate, regen
 from flowlane.intel.design.guard import intel_write
 from flowlane.intel.graph import site_config
+from flowlane.intel.register.stepcodes import assign_design_codes
 
 WRITE_ROLES = ("Intel Consultant", "System Manager")
 READ_ROLES = WRITE_ROLES + ("Intel Approver", "Process Analyst")
@@ -461,6 +462,7 @@ def add_manual_step(map: str, label: str, lane: str, after_doctype: str | None =
 		).insert(ignore_permissions=True)
 		if source:
 			_append_manual_connection(source, step.name)
+		assign_design_codes(map)
 	return step.name
 
 

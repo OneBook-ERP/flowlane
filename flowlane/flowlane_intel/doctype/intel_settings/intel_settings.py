@@ -5,4 +5,7 @@ from frappe.model.document import Document
 
 
 class IntelSettings(Document):
-	pass
+	def validate(self):
+		from flowlane.intel.register.ids import validate_settings
+
+		validate_settings(self)

@@ -143,9 +143,17 @@ def _ensure_step(map: str, node: str, hints: dict) -> tuple[str, int]:
 			"sequence": frappe.db.count("Flowlane Map Step", {"process_map": map}) + 1,
 			"intel_managed": 1,
 			"intel_state": "Standard" if is_start or not _is_configured(doctype) else "Configured",
+			"intel_step_code": _step_code(map, step_id),
 		}
 	).insert(ignore_permissions=True)
 	return doc.name, 1
+
+
+def _step_code(map: str, step_id: str) -> str:
+	from flowlane.intel.register import stepcodes
+
+	cycle = frappe.db.get_value("Flowlane Process Map", map, "intel_cycle")
+	return f"{cycle}.{stepcodes.START_CODE}" if step_id == START_ID else stepcodes.ensure_step_code(cycle, step_id)
 
 
 def _ensure_lane(lane: str) -> str:

@@ -1,0 +1,662 @@
+[
+ {
+  "cycle": "P2P",
+  "step_code": "P2P.01.01",
+  "subprocess_code": "P2P.01",
+  "subprocess_title": "Material Request",
+  "node": "Material Request",
+  "title": "Material Request",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "P2P",
+  "step_code": "P2P.02.01",
+  "subprocess_code": "P2P.02",
+  "subprocess_title": "Request for Quotation",
+  "node": "Request for Quotation",
+  "title": "Request for Quotation",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "P2P",
+  "step_code": "P2P.03.01",
+  "subprocess_code": "P2P.03",
+  "subprocess_title": "Supplier Quotation",
+  "node": "Supplier Quotation",
+  "title": "Supplier Quotation",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "P2P",
+  "step_code": "P2P.04.01",
+  "subprocess_code": "P2P.04",
+  "subprocess_title": "Purchase Order",
+  "node": "Purchase Order",
+  "title": "Purchase Order",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "P2P",
+  "step_code": "P2P.05.01",
+  "subprocess_code": "P2P.05",
+  "subprocess_title": "Purchase Receipt",
+  "node": "Purchase Receipt",
+  "title": "Purchase Receipt",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "P2P",
+  "step_code": "P2P.06.01",
+  "subprocess_code": "P2P.06",
+  "subprocess_title": "Purchase Invoice",
+  "node": "Purchase Invoice",
+  "title": "Purchase Invoice",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "P2P",
+  "step_code": "P2P.07.01",
+  "subprocess_code": "P2P.07",
+  "subprocess_title": "Payment Entry",
+  "node": "Payment Entry",
+  "title": "Payment Entry",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "P2P",
+  "step_code": "P2P.08.01",
+  "subprocess_code": "P2P.08",
+  "subprocess_title": "Sales Order",
+  "node": "Sales Order",
+  "title": "Sales Order",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "O2C",
+  "step_code": "O2C.01.01",
+  "subprocess_code": "O2C.01",
+  "subprocess_title": "Lead",
+  "node": "Lead",
+  "title": "Lead",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "O2C",
+  "step_code": "O2C.02.01",
+  "subprocess_code": "O2C.02",
+  "subprocess_title": "Opportunity",
+  "node": "Opportunity",
+  "title": "Opportunity",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "O2C",
+  "step_code": "O2C.03.01",
+  "subprocess_code": "O2C.03",
+  "subprocess_title": "Quotation",
+  "node": "Quotation",
+  "title": "Quotation",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "O2C",
+  "step_code": "O2C.04.01",
+  "subprocess_code": "O2C.04",
+  "subprocess_title": "Sales Order",
+  "node": "Sales Order",
+  "title": "Sales Order",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "O2C",
+  "step_code": "O2C.05.01",
+  "subprocess_code": "O2C.05",
+  "subprocess_title": "Delivery Note",
+  "node": "Delivery Note",
+  "title": "Delivery Note",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "O2C",
+  "step_code": "O2C.06.01",
+  "subprocess_code": "O2C.06",
+  "subprocess_title": "Sales Invoice",
+  "node": "Sales Invoice",
+  "title": "Sales Invoice",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "O2C",
+  "step_code": "O2C.07.01",
+  "subprocess_code": "O2C.07",
+  "subprocess_title": "Payment Entry",
+  "node": "Payment Entry",
+  "title": "Payment Entry",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "MFG",
+  "step_code": "MFG.01.01",
+  "subprocess_code": "MFG.01",
+  "subprocess_title": "Sales Order",
+  "node": "Sales Order",
+  "title": "Sales Order",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "MFG",
+  "step_code": "MFG.02.01",
+  "subprocess_code": "MFG.02",
+  "subprocess_title": "Production Plan",
+  "node": "Production Plan",
+  "title": "Production Plan",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "MFG",
+  "step_code": "MFG.03.01",
+  "subprocess_code": "MFG.03",
+  "subprocess_title": "Material Request",
+  "node": "Material Request·Manufacture",
+  "title": "Material Request · Manufacture",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "MFG",
+  "step_code": "MFG.03.02",
+  "subprocess_code": "MFG.03",
+  "subprocess_title": "Material Request",
+  "node": "Material Request·Purchase",
+  "title": "Material Request · Purchase",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "MFG",
+  "step_code": "MFG.04.01",
+  "subprocess_code": "MFG.04",
+  "subprocess_title": "Work Order",
+  "node": "Work Order",
+  "title": "Work Order",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "MFG",
+  "step_code": "MFG.05.01",
+  "subprocess_code": "MFG.05",
+  "subprocess_title": "Job Card",
+  "node": "Job Card",
+  "title": "Job Card",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "MFG",
+  "step_code": "MFG.06.01",
+  "subprocess_code": "MFG.06",
+  "subprocess_title": "Stock Entry",
+  "node": "Stock Entry·Material Transfer for Manufacture",
+  "title": "Stock Entry · Material Transfer for Manufacture",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "MFG",
+  "step_code": "MFG.06.02",
+  "subprocess_code": "MFG.06",
+  "subprocess_title": "Stock Entry",
+  "node": "Stock Entry·Manufacture",
+  "title": "Stock Entry · Manufacture",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "MFG",
+  "step_code": "MFG.06.03",
+  "subprocess_code": "MFG.06",
+  "subprocess_title": "Stock Entry",
+  "node": "Stock Entry·Material Consumption for Manufacture",
+  "title": "Stock Entry · Material Consumption for Manufacture",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "MFG",
+  "step_code": "MFG.06.04",
+  "subprocess_code": "MFG.06",
+  "subprocess_title": "Stock Entry",
+  "node": "Stock Entry·Disassemble",
+  "title": "Stock Entry · Disassemble",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "MFG",
+  "step_code": "MFG.07.01",
+  "subprocess_code": "MFG.07",
+  "subprocess_title": "Quality Inspection",
+  "node": "Quality Inspection",
+  "title": "Quality Inspection",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "INV",
+  "step_code": "INV.01.01",
+  "subprocess_code": "INV.01",
+  "subprocess_title": "Sales Order",
+  "node": "Sales Order",
+  "title": "Sales Order",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "INV",
+  "step_code": "INV.02.01",
+  "subprocess_code": "INV.02",
+  "subprocess_title": "Material Request",
+  "node": "Material Request·Material Transfer",
+  "title": "Material Request · Material Transfer",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "INV",
+  "step_code": "INV.02.02",
+  "subprocess_code": "INV.02",
+  "subprocess_title": "Material Request",
+  "node": "Material Request·Material Issue",
+  "title": "Material Request · Material Issue",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "INV",
+  "step_code": "INV.03.01",
+  "subprocess_code": "INV.03",
+  "subprocess_title": "Stock Entry",
+  "node": "Stock Entry·Material Transfer",
+  "title": "Stock Entry · Material Transfer",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "INV",
+  "step_code": "INV.03.02",
+  "subprocess_code": "INV.03",
+  "subprocess_title": "Stock Entry",
+  "node": "Stock Entry·Material Issue",
+  "title": "Stock Entry · Material Issue",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "INV",
+  "step_code": "INV.03.03",
+  "subprocess_code": "INV.03",
+  "subprocess_title": "Stock Entry",
+  "node": "Stock Entry·Material Receipt",
+  "title": "Stock Entry · Material Receipt",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "INV",
+  "step_code": "INV.03.04",
+  "subprocess_code": "INV.03",
+  "subprocess_title": "Stock Entry",
+  "node": "Stock Entry·Repack",
+  "title": "Stock Entry · Repack",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "INV",
+  "step_code": "INV.04.01",
+  "subprocess_code": "INV.04",
+  "subprocess_title": "Pick List",
+  "node": "Pick List",
+  "title": "Pick List",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "INV",
+  "step_code": "INV.05.01",
+  "subprocess_code": "INV.05",
+  "subprocess_title": "Delivery Note",
+  "node": "Delivery Note",
+  "title": "Delivery Note",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "INV",
+  "step_code": "INV.06.01",
+  "subprocess_code": "INV.06",
+  "subprocess_title": "Stock Reconciliation",
+  "node": "Stock Reconciliation",
+  "title": "Stock Reconciliation",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "HTP",
+  "step_code": "HTP.01.01",
+  "subprocess_code": "HTP.01",
+  "subprocess_title": "Salary Structure Assignment",
+  "node": "Salary Structure Assignment",
+  "title": "Salary Structure Assignment",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "HTP",
+  "step_code": "HTP.02.01",
+  "subprocess_code": "HTP.02",
+  "subprocess_title": "Additional Salary",
+  "node": "Additional Salary",
+  "title": "Additional Salary",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "HTP",
+  "step_code": "HTP.03.01",
+  "subprocess_code": "HTP.03",
+  "subprocess_title": "Payroll Entry",
+  "node": "Payroll Entry",
+  "title": "Payroll Entry",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "HTP",
+  "step_code": "HTP.04.01",
+  "subprocess_code": "HTP.04",
+  "subprocess_title": "Salary Slip",
+  "node": "Salary Slip",
+  "title": "Salary Slip",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "HTP",
+  "step_code": "HTP.05.01",
+  "subprocess_code": "HTP.05",
+  "subprocess_title": "Journal Entry",
+  "node": "Journal Entry·Journal Entry",
+  "title": "Journal Entry · Journal Entry",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "HTP",
+  "step_code": "HTP.05.02",
+  "subprocess_code": "HTP.05",
+  "subprocess_title": "Journal Entry",
+  "node": "Journal Entry·Bank Entry",
+  "title": "Journal Entry · Bank Entry",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "HTP",
+  "step_code": "HTP.05.03",
+  "subprocess_code": "HTP.05",
+  "subprocess_title": "Journal Entry",
+  "node": "Journal Entry·Cash Entry",
+  "title": "Journal Entry · Cash Entry",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "EXP",
+  "step_code": "EXP.01.01",
+  "subprocess_code": "EXP.01",
+  "subprocess_title": "Employee Advance",
+  "node": "Employee Advance",
+  "title": "Employee Advance",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "EXP",
+  "step_code": "EXP.02.01",
+  "subprocess_code": "EXP.02",
+  "subprocess_title": "Expense Claim",
+  "node": "Expense Claim",
+  "title": "Expense Claim",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "EXP",
+  "step_code": "EXP.03.01",
+  "subprocess_code": "EXP.03",
+  "subprocess_title": "Payment Entry",
+  "node": "Payment Entry",
+  "title": "Payment Entry",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "EXP",
+  "step_code": "EXP.04.01",
+  "subprocess_code": "EXP.04",
+  "subprocess_title": "Journal Entry",
+  "node": "Journal Entry·Bank Entry",
+  "title": "Journal Entry · Bank Entry",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "EXP",
+  "step_code": "EXP.04.02",
+  "subprocess_code": "EXP.04",
+  "subprocess_title": "Journal Entry",
+  "node": "Journal Entry·Cash Entry",
+  "title": "Journal Entry · Cash Entry",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "EXP",
+  "step_code": "EXP.04.03",
+  "subprocess_code": "EXP.04",
+  "subprocess_title": "Journal Entry",
+  "node": "Journal Entry·Journal Entry",
+  "title": "Journal Entry · Journal Entry",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "LEAD",
+  "step_code": "LEAD.01.01",
+  "subprocess_code": "LEAD.01",
+  "subprocess_title": "CRM Lead",
+  "node": "CRM Lead·New",
+  "title": "CRM Lead · New",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "LEAD",
+  "step_code": "LEAD.01.02",
+  "subprocess_code": "LEAD.01",
+  "subprocess_title": "CRM Lead",
+  "node": "CRM Lead·Contacted",
+  "title": "CRM Lead · Contacted",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "LEAD",
+  "step_code": "LEAD.01.03",
+  "subprocess_code": "LEAD.01",
+  "subprocess_title": "CRM Lead",
+  "node": "CRM Lead·Nurture",
+  "title": "CRM Lead · Nurture",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "LEAD",
+  "step_code": "LEAD.01.04",
+  "subprocess_code": "LEAD.01",
+  "subprocess_title": "CRM Lead",
+  "node": "CRM Lead·Qualified",
+  "title": "CRM Lead · Qualified",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "LEAD",
+  "step_code": "LEAD.01.05",
+  "subprocess_code": "LEAD.01",
+  "subprocess_title": "CRM Lead",
+  "node": "CRM Lead·Converted",
+  "title": "CRM Lead · Converted",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "LEAD",
+  "step_code": "LEAD.01.06",
+  "subprocess_code": "LEAD.01",
+  "subprocess_title": "CRM Lead",
+  "node": "CRM Lead·Unqualified",
+  "title": "CRM Lead · Unqualified",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "LEAD",
+  "step_code": "LEAD.01.07",
+  "subprocess_code": "LEAD.01",
+  "subprocess_title": "CRM Lead",
+  "node": "CRM Lead·Junk",
+  "title": "CRM Lead · Junk",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "LEAD",
+  "step_code": "LEAD.02.01",
+  "subprocess_code": "LEAD.02",
+  "subprocess_title": "CRM Deal",
+  "node": "CRM Deal",
+  "title": "CRM Deal",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "DEAL",
+  "step_code": "DEAL.01.01",
+  "subprocess_code": "DEAL.01",
+  "subprocess_title": "CRM Lead",
+  "node": "CRM Lead",
+  "title": "CRM Lead",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "DEAL",
+  "step_code": "DEAL.02.01",
+  "subprocess_code": "DEAL.02",
+  "subprocess_title": "CRM Deal",
+  "node": "CRM Deal·Qualification",
+  "title": "CRM Deal · Qualification",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "DEAL",
+  "step_code": "DEAL.02.02",
+  "subprocess_code": "DEAL.02",
+  "subprocess_title": "CRM Deal",
+  "node": "CRM Deal·Demo/Making",
+  "title": "CRM Deal · Demo/Making",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "DEAL",
+  "step_code": "DEAL.02.03",
+  "subprocess_code": "DEAL.02",
+  "subprocess_title": "CRM Deal",
+  "node": "CRM Deal·Proposal/Quotation",
+  "title": "CRM Deal · Proposal/Quotation",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "DEAL",
+  "step_code": "DEAL.02.04",
+  "subprocess_code": "DEAL.02",
+  "subprocess_title": "CRM Deal",
+  "node": "CRM Deal·Negotiation",
+  "title": "CRM Deal · Negotiation",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "DEAL",
+  "step_code": "DEAL.02.05",
+  "subprocess_code": "DEAL.02",
+  "subprocess_title": "CRM Deal",
+  "node": "CRM Deal·Ready to Close",
+  "title": "CRM Deal · Ready to Close",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "DEAL",
+  "step_code": "DEAL.02.06",
+  "subprocess_code": "DEAL.02",
+  "subprocess_title": "CRM Deal",
+  "node": "CRM Deal·Won",
+  "title": "CRM Deal · Won",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "DEAL",
+  "step_code": "DEAL.02.07",
+  "subprocess_code": "DEAL.02",
+  "subprocess_title": "CRM Deal",
+  "node": "CRM Deal·Lost",
+  "title": "CRM Deal · Lost",
+  "client_specific": 0,
+  "retired": 0
+ },
+ {
+  "cycle": "DEAL",
+  "step_code": "DEAL.03.01",
+  "subprocess_code": "DEAL.03",
+  "subprocess_title": "Quotation",
+  "node": "Quotation",
+  "title": "Quotation",
+  "client_specific": 0,
+  "retired": 0
+ }
+]

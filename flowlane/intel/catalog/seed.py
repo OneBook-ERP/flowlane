@@ -8,6 +8,7 @@ from pathlib import Path
 import frappe
 
 from flowlane.intel.catalog.variants import find_transition
+from flowlane.intel.register.stepcodes import load_seed
 
 SEED_DIR = Path(__file__).parent / "seed"
 
@@ -31,6 +32,7 @@ def ensure_catalog() -> dict:
 		counts[doctype] = sum(_upsert(doctype, key_fields, row) for row in rows)
 	counts["Intel Variant"] = _load_variants()
 	_retire_variants()
+	counts["Intel Catalog Step"] = load_seed()
 	return counts
 
 

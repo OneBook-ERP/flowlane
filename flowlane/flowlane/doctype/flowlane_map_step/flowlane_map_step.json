@@ -29,7 +29,8 @@
   "pain_points",
   "intel_state",
   "intel_subtype",
-  "intel_managed"
+  "intel_managed",
+  "intel_step_code"
  ],
  "fields": [
   {
@@ -175,12 +176,19 @@
    "label": "Intel Managed",
    "default": "0",
    "read_only": 1
+  },
+  {
+   "fieldname": "intel_step_code",
+   "fieldtype": "Data",
+   "label": "Intel Step Code",
+   "read_only": 1,
+   "description": "Catalog step code (cycle.subprocess.step), e.g. P2P.04.01"
   }
  ],
  "index_web_pages_for_search": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-11-28 20:00:00",
+ "modified": "2026-12-07 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane",
  "name": "Flowlane Map Step",

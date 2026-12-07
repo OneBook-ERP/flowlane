@@ -9,6 +9,7 @@ from flowlane.intel import nodes
 from flowlane.intel.catalog.variants import resolve_variant_steps
 from flowlane.intel.design.generate import START_ID, _ensure_connection, _ensure_step, _lane_hints
 from flowlane.intel.design.guard import intel_write
+from flowlane.intel.register.stepcodes import assign_design_codes
 
 UNAVAILABLE_SUFFIX = " (not available on this version)"
 MANAGED_STATES = ("Standard", "Deviation")
@@ -40,6 +41,7 @@ def apply_proposals(map: str, ids: list[str]) -> dict:
 				"remove_variant_connection": lambda p: _apply_remove(map, p),
 			}[proposal["action"]]
 			counts[handler(proposal)] += 1
+		assign_design_codes(map)
 	return counts
 
 
