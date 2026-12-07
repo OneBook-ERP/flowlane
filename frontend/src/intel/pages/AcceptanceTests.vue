@@ -129,7 +129,7 @@ const elementsOf = (req) => (data.value?.elements || []).filter((e) => e.require
           <div class="flex flex-wrap items-center gap-2 text-sm">
             <span class="font-mono text-xs font-semibold">{{ t.test_id }}</span>
             <span class="rounded bg-gray-100 px-1.5 text-xs">{{ t.kind }}</span>
-            <span v-if="t.negative" class="rounded bg-rose-50 px-1.5 text-xs text-rose-800">negative</span>
+            <span v-if="t.negative && t.kind !== 'Negative'" class="rounded bg-rose-50 px-1.5 text-xs text-rose-800">negative</span>
             <span class="font-medium">{{ t.title }}</span>
             <span class="text-xs text-gray-500">{{ t.gap_id || '' }} {{ t.step_code || '' }}</span>
             <span class="ml-auto rounded-full px-2 py-0.5 text-xs font-semibold" :class="STATUS_TONES[t.status]">{{ t.status }}</span>
