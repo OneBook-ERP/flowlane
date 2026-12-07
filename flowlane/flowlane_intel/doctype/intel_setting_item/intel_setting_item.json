@@ -1,0 +1,156 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-07 23:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "setting_key",
+  "cycle",
+  "settings_doctype",
+  "fieldname",
+  "label",
+  "fieldtype",
+  "options",
+  "flow_effect",
+  "step_codes",
+  "gate",
+  "recommended_value",
+  "recommendation_reason",
+  "catalog_version",
+  "retired",
+  "sequence"
+ ],
+ "fields": [
+  {
+   "fieldname": "setting_key",
+   "fieldtype": "Data",
+   "label": "Setting Key",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "description": "<cycle>:<Settings DocType>.<field>"
+  },
+  {
+   "fieldname": "cycle",
+   "fieldtype": "Link",
+   "label": "Cycle",
+   "options": "Intel Cycle",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "settings_doctype",
+   "fieldtype": "Link",
+   "label": "Settings DocType",
+   "options": "DocType",
+   "reqd": 1
+  },
+  {
+   "fieldname": "fieldname",
+   "fieldtype": "Data",
+   "label": "Field",
+   "reqd": 1
+  },
+  {
+   "fieldname": "label",
+   "fieldtype": "Data",
+   "label": "Label",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "fieldtype",
+   "fieldtype": "Data",
+   "label": "Field Type",
+   "read_only": 1
+  },
+  {
+   "fieldname": "options",
+   "fieldtype": "Small Text",
+   "label": "Options",
+   "read_only": 1
+  },
+  {
+   "fieldname": "flow_effect",
+   "fieldtype": "Small Text",
+   "label": "Flow Effect"
+  },
+  {
+   "fieldname": "step_codes",
+   "fieldtype": "Small Text",
+   "label": "Step Codes",
+   "description": "JSON list of catalog step codes"
+  },
+  {
+   "fieldname": "gate",
+   "fieldtype": "Link",
+   "label": "Gate",
+   "options": "Intel Setting Gate"
+  },
+  {
+   "fieldname": "recommended_value",
+   "fieldtype": "Data",
+   "label": "Recommended Value",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "recommendation_reason",
+   "fieldtype": "Small Text",
+   "label": "Recommendation Reason"
+  },
+  {
+   "fieldname": "catalog_version",
+   "fieldtype": "Data",
+   "label": "Catalog Version",
+   "read_only": 1
+  },
+  {
+   "fieldname": "retired",
+   "fieldtype": "Check",
+   "label": "Retired"
+  },
+  {
+   "fieldname": "sequence",
+   "fieldtype": "Int",
+   "label": "Sequence"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-07 23:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Flowlane Intel",
+ "name": "Intel Setting Item",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Intel Consultant"
+  },
+  {
+   "read": 1,
+   "role": "Intel Approver"
+  },
+  {
+   "read": 1,
+   "role": "Process Analyst"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "field:setting_key",
+ "naming_rule": "By fieldname",
+ "title_field": "label"
+}

@@ -100,23 +100,22 @@ def ensure_onebook_catalog() -> dict:
 	out["skipped"] += curated["skipped"]
 	_curate_steps(seed["cycles"], seed["version"])
 	_backfill_designs(seed["version"])
-	for key, loader in LOADERS:
-		result = loader(seed)
+	for key, load in _loaders():
+		result = load(seed)
 		out[key] = result.get("count", 0)
 		out["skipped"] += result.get("skipped", [])
 	return out
 
 
-# Later content (settings inventory, standard tests, migration templates): (result key, loader(seed) -> {count, skipped})
-LOADERS: list = []
+def _loaders() -> list:
+	"""Catalog content after the variants: (result key, load(seed) -> {count, skipped})."""
+	from flowlane.intel.catalog import settings
+
+	return [("settings", settings.load_seed)]
 
 
-def loader(key: str):
-	def register(fn):
-		LOADERS.append((key, fn))
-		return fn
-
-	return register
+def rows_of(filename: str) -> list[dict]:
+	return _rows(filename)
 
 
 def _rows(filename: str) -> list[dict]:

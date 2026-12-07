@@ -36,7 +36,7 @@ class TestDocument(StageTestCase):
 		self.assertEqual(row["req_id"], req["req_id"])
 		self.assertEqual(row["elements"][0]["line"], "G1 · Budget code on the PO — C3 · T1 · XS")
 		self.assertEqual(row["elements"][0]["solution_note"], "Custom field")
-		self.assertIn("Settings inventory: not in scope of this version", by_no[5]["content"]["note"])
+		self.assertIn("settings", by_no[5]["content"])  # Plan 13: the settings inventory replaced the placeholder note
 		self.assertTrue(all(s["content"] for s in model["sections"]))
 
 	def test_builder_view_has_all_sections_and_touch_points(self):

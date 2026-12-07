@@ -20,7 +20,7 @@ OVERALL_SECTIONS = ("steps", "connections", "rules", "roles", "gaps", "scope", "
 # of this schema are listed in SINCE_SCHEMA with 5. Schema 1–4 snapshots build exactly as before.
 SNAPSHOT_SCHEMA = 4
 # key -> first schema that emits it; Plans 12 and 13 add keys here and raise SNAPSHOT_SCHEMA
-SINCE_SCHEMA = {"schema": 2, "step_cards": 2, "stage": 3, "context": 3, "base_hash": 3, "requirements": 3, "gap_elements": 3, "tests": 4, "catalog": 5}
+SINCE_SCHEMA = {"schema": 2, "step_cards": 2, "stage": 3, "context": 3, "base_hash": 3, "requirements": 3, "gap_elements": 3, "tests": 4, "catalog": 5, "settings": 5}
 STAGES = ("A", "B")
 UNTIL_SCHEMA = {"gaps": 2}  # key -> last schema that emits it
 AUTO = object()
@@ -37,6 +37,7 @@ ROW_SINCE = {
 	"gap_elements": dict.fromkeys(("gap_id", "req_id", "behaviour", "fix_type", "tier", "size", "business_reason", "solution_note"), 3),
 	"context": dict.fromkeys(("kind", "text", "measure", "sequence"), 3),
 	"tests": dict.fromkeys(("test_id", "kind", "req_id", "gap_id", "std_id", "step_code", "title", "scenario", "test_data", "negative"), 4),
+	"settings": dict.fromkeys(("setting", "chosen_value", "recommended_value", "reason"), 5),
 }
 
 
@@ -101,6 +102,10 @@ def build_snapshot(
 		from flowlane.intel.catalog.onebook import design_catalog
 
 		snap["catalog"] = design_catalog(map)
+	if emits("settings", schema):
+		from flowlane.intel.catalog.settings import snapshot_rows
+
+		snap["settings"] = [{k: r.get(k) for k in row_keys("settings", schema)} for r in snapshot_rows(map)]
 	return _sorted(snap)
 
 
@@ -370,7 +375,7 @@ def lane_slices(snap: dict) -> dict[str, dict]:
 
 
 # Stage-A keys of schema 5 that sit on the Overall lane (Plan 13)
-A_OVERALL_KEYS = ("catalog",)
+A_OVERALL_KEYS = ("catalog", "settings")
 
 
 def _b_slices(snap: dict) -> dict[str, dict]:

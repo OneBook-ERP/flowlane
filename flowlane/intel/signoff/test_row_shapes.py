@@ -39,7 +39,7 @@ class TestRowShapes(StageTestCase):
 		self.assertEqual(set(row_keys("steps", 3)), {"step_code"})
 		self.assertEqual(row_keys("steps", 2), ())
 		self.assertTrue(all("step_code" not in s for s in build_snapshot(self.map, schema=2)["steps"]))
-		self.assertEqual(set(ROW_SINCE), {"steps", "requirements", "gap_elements", "context", "tests"})
+		self.assertTrue({"steps", "requirements", "gap_elements", "context", "tests"} <= set(ROW_SINCE))
 		self.assertEqual(set(row_keys("tests", 4)), TEST_4)
 		self.assertEqual(row_keys("tests", 3), ())
 

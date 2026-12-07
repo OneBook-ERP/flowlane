@@ -729,3 +729,54 @@ def download_trace_csv(map: str) -> None:
 	frappe.local.response.filename = frappe.scrub(f"{m.intel_cycle}-{m.intel_company}-traceability") + ".csv"
 	frappe.local.response.filecontent = trace.to_csv(trace.trace_rows(map))
 	frappe.local.response.type = "download"
+
+
+# ---------------------------------------------------------------- settings inventory (Plan 13, §5)
+
+CHOICE = "Intel Setting Choice"
+CHOICE_WRITABLE = ("chosen_value", "reason", "client_confirmed", "decided_by")
+
+
+@frappe.whitelist()
+def get_settings(map: str) -> dict:
+	"""The settings inventory of the design: AUTO current value, catalog recommendation, the client's choice."""
+	from flowlane.intel.catalog import onebook, settings
+
+	_can_read()
+	m = _intel_map(map)
+	info = onebook.design_info(map)
+	return {
+		"map": map,
+		"cycle": m.intel_cycle,
+		"company": m.intel_company,
+		"can_write": design_api._has_write(),
+		"catalog": info,
+		"rows": settings.inventory(map) if info["curated"] else [],
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def save_setting_choice(doc) -> dict:
+	_can_write()
+	values = _values(doc)
+	if values.get("name"):
+		row = frappe.get_doc(CHOICE, values["name"])
+		_intel_map(row.process_map)
+		row.update({k: values[k] for k in CHOICE_WRITABLE if k in values})
+	else:
+		_intel_map(values.get("process_map"))
+		row = frappe.get_doc({"doctype": CHOICE, "process_map": values.get("process_map"), "setting_item": values.get("setting_item"), **{k: values[k] for k in CHOICE_WRITABLE if k in values}})
+	if "chosen_value" in values and "decided_by" not in values:
+		row.decided_by = frappe.session.user  # whoever records the value decided it
+	with intel_write():
+		row.save(ignore_permissions=True)
+	return row.as_dict()
+
+
+@frappe.whitelist(methods=["POST"])
+def draft_setting_choices(map: str) -> dict:
+	from flowlane.intel.catalog import settings
+
+	_can_write()
+	_intel_map(map)
+	return {"created": settings.draft_choices(map)}

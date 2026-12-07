@@ -314,20 +314,6 @@ def _notification_line(n: dict) -> dict:
 	return {"text": f"Notification: {n['name']}" + (f" ({when})" if when else ""), "tag": n.get("origin")}
 
 
-@builder("settings")
-def _settings(ctx: DocContext) -> dict:
-	snap = ctx.a_snap or {}
-	names = {s["step_id"]: s["name"] for s in snap.get("steps", [])}
-	return {
-		"rules": [
-			{"step": names.get(r["step_id"]) or "Whole process", "type": r.get("rule_type"), "text": r.get("plain_text")}
-			for r in sorted(snap.get("rules", []), key=lambda r: (names.get(r["step_id"]) or "", r.get("plain_text") or ""))
-		],
-		"gates": [{"gate": g["gate"], "from": g["from"], "to": g["to"], "open": g["open"], "effect": g.get("effect")} for g in snap.get("gates", [])],
-		"note": "Settings inventory: not in scope of this version",
-	}
-
-
 @builder("roles")
 def _roles(ctx: DocContext) -> dict:
 	by_lane: dict = {}
@@ -442,3 +428,4 @@ def _raid(ctx: DocContext) -> dict | None:
 
 
 from flowlane.intel.acceptance import doc_sections  # noqa: E402,F401  (registers §12, §13 and §15)
+from flowlane.intel.catalog import doc_sections as catalog_sections  # noqa: E402,F401  (registers §5, §9, §10 and §11)

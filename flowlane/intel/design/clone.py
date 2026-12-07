@@ -35,6 +35,7 @@ def clone_design(map: str, company: str) -> str:
 			_clone_plain(map, new_map, step_map, "Intel Scope Item")
 			_clone_plain(map, new_map, step_map, "Intel Context Item")  # §1 is stage-A content
 			_clone_plain(map, new_map, step_map, "Intel Decision")
+			_clone_choices(map, new_map)
 			assign_design_codes(new_map)  # codes are copied with the steps; this only fills steps that had none
 		return new_map
 
@@ -82,6 +83,23 @@ def _clone_gaps(map: str, new_map: str, step_map: dict) -> None:
 			copy.requirement = req_map[copy.requirement]
 			copy.update({"gap_id": None, **APPROVAL_RESET})
 		copy.insert(ignore_permissions=True)
+
+
+def _clone_choices(map: str, new_map: str) -> None:
+	"""§5 setting choices carry over as proposals: the target client has not confirmed them (retired settings are left)."""
+	live = set(frappe.get_all("Intel Setting Item", filters={"retired": 0}, pluck="name"))
+	for name in frappe.get_all("Intel Setting Choice", filters={"process_map": map}, pluck="name"):
+		source = frappe.get_doc("Intel Setting Choice", name)
+		if source.setting_item not in live:
+			continue
+		doc = frappe.get_doc(
+			{"doctype": "Intel Setting Choice", "process_map": new_map, "setting_item": source.setting_item, "chosen_value": source.chosen_value, "reason": source.reason}
+		)
+		doc.flags.draft = True  # nobody at the target decided it yet
+		try:
+			doc.insert(ignore_permissions=True)
+		except frappe.ValidationError:  # the catalog moved since: the target decides afresh
+			frappe.clear_last_message()
 
 
 def _clone_plain(map: str, new_map: str, step_map: dict, doctype: str, overrides: dict | None = None) -> None:
