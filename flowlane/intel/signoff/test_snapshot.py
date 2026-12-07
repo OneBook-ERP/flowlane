@@ -78,7 +78,9 @@ class TestSnapshotWithoutSubtypes(IntelDesignTestCase):
 		self.assertTrue(all(s["step_id"] == s["doctype"] for s in snap["steps"] if s["doctype"]))
 		legacy_keys = {"step_id", "name", "doctype", "lane", "intel_state"}
 		packs = frappe.get_all(
-			"Intel Signed Pack", filters={"status": "Signed", "cycle": ["in", ["P2P", "O2C"]]}, fields=["name", "process_map", "snapshot", "content_hash"]
+			"Intel Signed Pack",
+			filters={"status": "Signed", "cycle": ["in", ["P2P", "O2C"]], "stage": ["in", ["Full", "A"]]},  # B packs carry no steps
+			fields=["name", "process_map", "snapshot", "content_hash"],
 		)
 		if not packs:
 			self.skipTest("no signed P2P/O2C packs on this site")
@@ -86,7 +88,8 @@ class TestSnapshotWithoutSubtypes(IntelDesignTestCase):
 		for pack in packs:
 			stored = json.loads(pack.snapshot)
 			rebuilt = build_snapshot(pack.process_map, **rebuild_args(stored))  # schema and JS acknowledgement as signed
-			self.assertEqual({k for s in rebuilt["steps"] for k in s}, legacy_keys, pack.name)
+			keys = legacy_keys | ({"step_code"} if stored.get("schema", 1) >= 3 else set())  # staged A carries step codes (R71)
+			self.assertEqual({k for s in rebuilt["steps"] for k in s}, keys, pack.name)
 			if rebuilt["steps"] == stored["steps"] and rebuilt["connections"] == stored["connections"]:
 				matched += content_hash(rebuilt) == pack.content_hash
 		self.assertGreater(matched, 0, "no signed P2P/O2C pack rebuilds to its stored hash")
