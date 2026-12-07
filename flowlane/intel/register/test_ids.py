@@ -38,6 +38,17 @@ class TestClientCodes(IntelDesignTestCase):
 		frappe.db.rollback()
 
 
+	def test_client_code_locked_once_used(self):
+		set_client_codes()
+		map = self.make_design()
+		frappe.get_doc({"doctype": "Intel Requirement", "process_map": map, "story": "As a buyer I want x so that y", "moscow": "Must", "disposition": "Fit"}).insert()
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be changed", set_client_codes, {TEST_COMPANY: "TICX"})
+		settings = frappe.get_single("Intel Settings")
+		settings.set("client_codes", [r for r in settings.client_codes if r.company != TEST_COMPANY])
+		self.assertRaisesRegex(frappe.ValidationError, "cannot be changed", settings.save)
+		set_client_codes({TEST_COMPANY_2: "TICB"})  # unused: free to change
+
+
 class TestStepCodes(IntelDesignTestCase):
 	def _draft(self, cycle, statuses=None, existing=None, members=None):
 		return stepcodes.draft_step_codes(cycle, members or stepcodes.cycle_members(CYCLES[cycle]), statuses or {}, existing)

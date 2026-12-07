@@ -10,7 +10,8 @@ CYCLE = "P2P"
 TEST_COMPANY = "_Test Intel Co"
 TEST_COMPANY_2 = "_Test Intel Co 2"
 TEST_COMPANIES = (TEST_COMPANY, TEST_COMPANY_2)
-MAP_CHILDREN = ("Intel Gap", "Intel Rule", "Intel Role Matrix Row", "Intel Scope Item", "Flowlane Map Step")
+PURGE_FLAG = "intel_register_purge"
+MAP_CHILDREN = ("Intel Gap", "Intel Requirement", "Intel Rule", "Intel Role Matrix Row", "Intel Scope Item", "Flowlane Map Step")
 
 
 def ensure_test_company(name: str = TEST_COMPANY, abbr: str = "TIC") -> str:
@@ -30,13 +31,21 @@ def ensure_test_company(name: str = TEST_COMPANY, abbr: str = "TIC") -> str:
 
 
 def delete_maps(maps: list[str]) -> None:
-	"""Delete the given maps with their gaps, rules, role rows, scope items and steps."""
-	with intel_write():
-		for doctype in MAP_CHILDREN:
-			for name in frappe.get_all(doctype, filters={"process_map": ["in", maps]}, pluck="name"):
-				frappe.delete_doc(doctype, name, force=True, ignore_missing=True)
-		for name in maps:
-			frappe.delete_doc("Flowlane Process Map", name, force=True, ignore_missing=True)
+	"""Delete the given maps with their register, gaps, rules, role rows, scope items and steps (purge flag: the only way
+	a requirement or an element with an ID is ever deleted)."""
+	previous = frappe.flags.get(PURGE_FLAG)
+	frappe.flags[PURGE_FLAG] = True
+	try:
+		with intel_write():
+			for doctype in MAP_CHILDREN:
+				if not frappe.db.table_exists(doctype):
+					continue
+				for name in frappe.get_all(doctype, filters={"process_map": ["in", maps]}, pluck="name"):
+					frappe.delete_doc(doctype, name, force=True, ignore_missing=True)
+			for name in maps:
+				frappe.delete_doc("Flowlane Process Map", name, force=True, ignore_missing=True)
+	finally:
+		frappe.flags[PURGE_FLAG] = previous
 
 
 def company_maps(cycle: str = CYCLE) -> list[str]:

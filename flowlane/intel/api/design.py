@@ -403,6 +403,8 @@ def save_gap(doc: dict) -> dict:
 
 @frappe.whitelist()
 def delete_gap(name: str) -> None:
+	if frappe.db.get_value("Intel Gap", name, "gap_id"):
+		frappe.throw(frappe._("This gap element has an ID: withdraw it instead"))
 	_delete("gap", name)
 
 

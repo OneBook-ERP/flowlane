@@ -14,7 +14,26 @@
   "owner_user",
   "verified_by",
   "verified_on",
-  "evidence"
+  "evidence",
+  "sec_register",
+  "gap_id",
+  "requirement",
+  "fix_type",
+  "tier",
+  "size",
+  "business_reason",
+  "solution_note",
+  "sec_builder",
+  "design_notes",
+  "needs",
+  "proposed_fix_type",
+  "proposal_basis",
+  "sec_approval",
+  "approval_status",
+  "approved_by",
+  "approved_on",
+  "approval_comment",
+  "legacy"
  ],
  "fields": [
   {
@@ -50,13 +69,13 @@
    "fieldname": "acceptance_test",
    "fieldtype": "Small Text",
    "label": "Acceptance Test",
-   "reqd": 1
+   "mandatory_depends_on": "eval:doc.legacy"
   },
   {
    "fieldname": "status",
    "fieldtype": "Select",
    "label": "Status",
-   "options": "Open\nBuilt\nVerified",
+   "options": "Open\nBuilt\nVerified\nWithdrawn",
    "default": "Open",
    "in_list_view": 1
   },
@@ -81,12 +100,129 @@
    "fieldname": "evidence",
    "fieldtype": "Data",
    "label": "Evidence"
+  },
+  {
+   "fieldname": "sec_register",
+   "fieldtype": "Section Break",
+   "label": "Gap element"
+  },
+  {
+   "fieldname": "gap_id",
+   "fieldtype": "Data",
+   "label": "Gap ID",
+   "unique": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "requirement",
+   "fieldtype": "Link",
+   "label": "Requirement",
+   "options": "Intel Requirement",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "fix_type",
+   "fieldtype": "Select",
+   "label": "Fix Type",
+   "options": "\nS0\nS1\nP1\nC1\nC2\nC3\nC4\nC5\nC6\nC7\nX1\nX2\nX3\nI1\nI2\nD1\nD2\nM1"
+  },
+  {
+   "fieldname": "tier",
+   "fieldtype": "Select",
+   "label": "Tier",
+   "options": "\nT0\nT1\nT2\nT3"
+  },
+  {
+   "fieldname": "size",
+   "fieldtype": "Select",
+   "label": "Size",
+   "options": "\n0\nXS\nS\nM\nL\nXL"
+  },
+  {
+   "fieldname": "business_reason",
+   "fieldtype": "Small Text",
+   "label": "Business Reason"
+  },
+  {
+   "fieldname": "solution_note",
+   "fieldtype": "Small Text",
+   "label": "Solution Note",
+   "description": "One line, client-visible"
+  },
+  {
+   "fieldname": "sec_builder",
+   "fieldtype": "Section Break",
+   "label": "Builder (never signed)"
+  },
+  {
+   "fieldname": "design_notes",
+   "fieldtype": "Long Text",
+   "label": "Design Notes"
+  },
+  {
+   "fieldname": "needs",
+   "fieldtype": "Small Text",
+   "label": "Needs",
+   "description": "JSON list of business needs"
+  },
+  {
+   "fieldname": "proposed_fix_type",
+   "fieldtype": "Data",
+   "label": "Proposed Fix Type",
+   "read_only": 1
+  },
+  {
+   "fieldname": "proposal_basis",
+   "fieldtype": "Small Text",
+   "label": "Proposal Basis",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sec_approval",
+   "fieldtype": "Section Break",
+   "label": "Approval"
+  },
+  {
+   "fieldname": "approval_status",
+   "fieldtype": "Select",
+   "label": "Approval Status",
+   "options": "Proposed\nApproved\nReturned",
+   "default": "Proposed",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "approved_by",
+   "fieldtype": "Link",
+   "label": "Approved By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_on",
+   "fieldtype": "Datetime",
+   "label": "Approved On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approval_comment",
+   "fieldtype": "Small Text",
+   "label": "Approval Comment",
+   "read_only": 1
+  },
+  {
+   "fieldname": "legacy",
+   "fieldtype": "Check",
+   "label": "Legacy",
+   "read_only": 1,
+   "default": "0",
+   "description": "Row from before the requirement register: the only rows schema-1/2 snapshots read"
   }
  ],
  "index_web_pages_for_search": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-11-27 00:00:00.000000",
+ "modified": "2026-12-07 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "name": "Intel Gap",

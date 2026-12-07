@@ -9,6 +9,7 @@ from flowlane.intel.design.generate import _create_map, _existing_map
 from flowlane.intel.design.guard import intel_write
 from flowlane.intel.register.stepcodes import assign_design_codes
 
+APPROVAL_RESET = {"approval_status": "Proposed", "approved_by": None, "approved_on": None, "approval_comment": None}
 GAP_RESET = {"status": "Open", "owner_user": None, "verified_by": None, "verified_on": None, "evidence": None}
 
 
@@ -57,7 +58,23 @@ def _connection_values(row: dict) -> dict:
 
 
 def _clone_gaps(map: str, new_map: str, step_map: dict) -> None:
-	_clone_plain(map, new_map, step_map, "Intel Gap", GAP_RESET)
+	"""Requirements get new IDs under the target company's client code; their elements new G-IDs and a fresh approval.
+	Rows from before the register (no requirement) are copied as before."""
+	req_map = {}
+	for name in frappe.get_all("Intel Requirement", filters={"process_map": map}, pluck="name", order_by="seq asc"):
+		copy = frappe.copy_doc(frappe.get_doc("Intel Requirement", name))
+		copy.update({"process_map": new_map, "map_step": step_map.get(copy.map_step), "last_gap_no": 0})
+		copy.update({f: None for f in ("req_id", "seq", "client_code", "cycle", "company", "lane")})
+		req_map[name] = copy.insert(ignore_permissions=True).name
+	for name in frappe.get_all("Intel Gap", filters={"process_map": map, "status": ["!=", "Withdrawn"]}, pluck="name", order_by="creation asc"):
+		copy = frappe.copy_doc(frappe.get_doc("Intel Gap", name))
+		copy.process_map = new_map
+		copy.map_step = step_map.get(copy.map_step)
+		copy.update(GAP_RESET)
+		if copy.requirement:
+			copy.requirement = req_map[copy.requirement]
+			copy.update({"gap_id": None, **APPROVAL_RESET})
+		copy.insert(ignore_permissions=True)
 
 
 def _clone_plain(map: str, new_map: str, step_map: dict, doctype: str, overrides: dict | None = None) -> None:

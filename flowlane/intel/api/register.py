@@ -1,0 +1,259 @@
+"""Whitelisted endpoints behind the requirement register (Plan 11): register rows, gap elements, proposals, approval."""
+
+import json
+
+import frappe
+
+from flowlane.intel.api import design as design_api
+from flowlane.intel.api.design import READ_ROLES, WRITE_ROLES, _intel_map
+from flowlane.intel.design.guard import intel_write
+from flowlane.intel.register import fixtypes
+from flowlane.intel.register import requirement as req_module
+from flowlane.intel.register.requirement import GAP, REQUIREMENT
+
+REQ_READ_ONLY = ("req_id", "seq", "client_code", "cycle", "company", "lane", "last_gap_no", "step_code")
+GAP_READ_ONLY = (
+	"gap_id", "legacy", "proposed_fix_type", "proposal_basis", "approval_status", "approved_by", "approved_on",
+	"approval_comment", "map_step", "gap_type", "process_map",
+)
+LIVE = ("Open", "Built", "Verified")
+
+
+def _can_read() -> None:
+	frappe.only_for(READ_ROLES)
+
+
+def _can_write() -> None:
+	frappe.only_for(WRITE_ROLES)
+
+
+def _values(doc) -> dict:
+	return frappe.parse_json(doc) if isinstance(doc, str) else dict(doc)
+
+
+# ---------------------------------------------------------------- reading
+
+
+@frappe.whitelist()
+def list_register(map: str) -> dict:
+	_can_read()
+	m = _intel_map(map)
+	reqs = frappe.get_all(REQUIREMENT, filters={"process_map": map}, fields=["*"], order_by="seq asc, creation asc")
+	elements = frappe.get_all(GAP, filters={"process_map": map, "requirement": ["is", "set"]}, fields=["*"], order_by="creation asc")
+	by_req: dict = {}
+	for e in elements:
+		e["needs"] = json.loads(e.needs) if e.needs else []
+		e["size_warning"] = fixtypes.size_warning(e.fix_type, e.size)
+		by_req.setdefault(e.requirement, []).append(e)
+	steps = {
+		s.name: s
+		for s in frappe.get_all(
+			"Flowlane Map Step", filters={"process_map": map}, fields=["name", "step_name", "intel_step_code", "lane_role", "erpnext_doctype", "step_id"]
+		)
+	}
+	rows, effort = [], []
+	for r in reqs:
+		live = [e for e in by_req.get(r.name, []) if e.status in LIVE]
+		r["elements"] = by_req.get(r.name, [])
+		r["step_name"] = steps[r.map_step].step_name if r.map_step in steps else None
+		r["quality_warnings"] = req_module.quality_warnings(r.story)
+		r["disposition_warnings"] = req_module.disposition_warnings(r.disposition, [(e.fix_type, e.tier) for e in live])
+		r["t3_problems"] = [p for e in live for p in req_module.t3_problems(e, r)]
+		rows.append(r)
+		if r.disposition not in ("Rejected", "Parked"):
+			effort += [{"moscow": r.moscow, "size": e.size} for e in live]
+	return {
+		"map": map,
+		"cycle": m.intel_cycle,
+		"company": m.intel_company,
+		"can_write": design_api._has_write(),
+		"can_approve": req_module.SENIOR_ROLE in frappe.get_roles(),
+		"rows": rows,
+		"steps": sorted(
+			[{"name": s.name, "step_name": s.step_name, "step_code": s.intel_step_code, "lane": s.lane_role, "doctype": s.erpnext_doctype} for s in steps.values()],
+			key=lambda s: s["step_code"] or "",
+		),
+		"effort_share": req_module.effort_share(effort),
+		"fix_types": fix_type_meta(),
+		"needs": [{"need": k, "code": v, "label": fixtypes.NEED_LABELS[k]} for k, v in fixtypes.NEEDS.items()],
+	}
+
+
+def fix_type_meta() -> list[dict]:
+	return [
+		{"code": f.code, "label": f.label, "tiers": list(f.tiers), "sizes": list(f.sizes), "note": fixtypes.ONGOING_NOTE.get(f.code)}
+		for f in fixtypes.FIX_TYPES.values()
+	]
+
+
+# ---------------------------------------------------------------- requirements
+
+
+@frappe.whitelist(methods=["POST"])
+def save_requirement(doc) -> dict:
+	_can_write()
+	values = {k: v for k, v in _values(doc).items() if k not in REQ_READ_ONLY}
+	if values.get("name"):
+		row = frappe.get_doc(REQUIREMENT, values.pop("name"))
+		_intel_map(row.process_map)
+		values.pop("process_map", None)
+		row.update({k: v for k, v in values.items() if k != "doctype"})
+	else:
+		_intel_map(values.get("process_map"))
+		values.setdefault("source", "Consultant")
+		row = frappe.get_doc({**values, "doctype": REQUIREMENT})
+	with intel_write():
+		row.save(ignore_permissions=True)
+	return row.as_dict()
+
+
+@frappe.whitelist(methods=["POST"])
+def reject_requirement(name: str, reason: str) -> dict:
+	"""A requirement is never deleted (its ID is never reused): it is Rejected with a reason."""
+	_can_write()
+	row = frappe.get_doc(REQUIREMENT, name)
+	_intel_map(row.process_map)
+	row.disposition, row.reject_reason = "Rejected", reason
+	with intel_write():
+		row.save(ignore_permissions=True)
+	return row.as_dict()
+
+
+# ---------------------------------------------------------------- gap elements
+
+
+@frappe.whitelist(methods=["POST"])
+def save_gap_element(doc) -> dict:
+	"""`needs` (list) and `evidence_keys` (step-card customisation keys) refresh the stored proposal and its basis."""
+	_can_write()
+	values = _values(doc)
+	evidence_keys = values.pop("evidence_keys", None)
+	values = {k: v for k, v in values.items() if k not in GAP_READ_ONLY}
+	if values.get("name"):
+		row = frappe.get_doc(GAP, values.pop("name"))
+		_intel_map(row.process_map)
+		if not row.requirement:
+			frappe.throw(frappe._("{0} is not a register element").format(row.name))
+		values.pop("requirement", None)
+		row.update({k: v for k, v in values.items() if k != "doctype"})
+	else:
+		req = frappe.get_doc(REQUIREMENT, values.get("requirement"))
+		_intel_map(req.process_map)
+		row = frappe.get_doc({**values, "doctype": GAP, "process_map": req.process_map, "status": "Open"})
+	if values.get("needs") is not None or evidence_keys is not None:
+		needs = values.get("needs") if values.get("needs") is not None else json.loads(row.needs or "[]")
+		proposal = fixtypes.propose_fix_type(needs, _evidence(row.requirement, evidence_keys or []))
+		row.needs = json.dumps(needs)
+		row.proposed_fix_type = proposal["code"] if proposal else None
+		row.proposal_basis = "\n".join(proposal["basis"]) if proposal else None
+	with intel_write():
+		row.save(ignore_permissions=True)
+	return row.as_dict()
+
+
+@frappe.whitelist(methods=["POST"])
+def withdraw_gap_element(name: str) -> dict:
+	_can_write()
+	row = frappe.get_doc(GAP, name)
+	_intel_map(row.process_map)
+	if not row.gap_id:
+		frappe.throw(frappe._("{0} is not a register element").format(name))
+	row.status = "Withdrawn"
+	with intel_write():
+		row.save(ignore_permissions=True)
+	return row.as_dict()
+
+
+@frappe.whitelist()
+def propose(requirement: str, needs=None, evidence_keys=None) -> dict | None:
+	_can_read()
+	req = frappe.get_doc(REQUIREMENT, requirement)
+	_intel_map(req.process_map)
+	needs = frappe.parse_json(needs) if isinstance(needs, str) else (needs or [])
+	keys = frappe.parse_json(evidence_keys) if isinstance(evidence_keys, str) else (evidence_keys or [])
+	return fixtypes.propose_fix_type(needs, _evidence(requirement, keys))
+
+
+@frappe.whitelist()
+def step_evidence(requirement: str) -> list[dict]:
+	"""The non-Standard step-card items of the requirement's step: what the element form offers as evidence."""
+	_can_read()
+	req = frappe.get_doc(REQUIREMENT, requirement)
+	_intel_map(req.process_map)
+	return [{**i, "need": fixtypes.need_from_item(i)} for i in _step_items(req.map_step)]
+
+
+def _evidence(requirement: str | None, keys: list) -> list[dict]:
+	if not keys or not requirement:
+		return []
+	items = _step_items(frappe.db.get_value(REQUIREMENT, requirement, "map_step"))
+	wanted = set(keys)
+	return [i for i in items if i.get("key") in wanted]
+
+
+def _step_items(map_step: str | None) -> list[dict]:
+	doctype = map_step and frappe.db.get_value("Flowlane Map Step", map_step, "erpnext_doctype")
+	if not doctype or not frappe.db.exists("DocType", doctype):
+		return []
+	return _customisations(doctype)
+
+
+def _customisations(doctype: str) -> list[dict]:
+	from flowlane.intel.stepcard import card
+
+	return card.customisations(card.get_card(doctype))
+
+
+@frappe.whitelist(methods=["POST"])
+def approve_gap(gap_id: str, decision: str, comment: str = "") -> dict:
+	_can_read()
+	return req_module.approve_gap(gap_id, decision, comment)
+
+
+# ---------------------------------------------------------------- proposals from the site
+
+
+@frappe.whitelist()
+def draft_from_site(map: str) -> list[dict]:
+	"""The non-Standard customisations of each design step as unsaved Config / Gap proposals: one per step and business
+	need, with the proposed fix type and the evidence keys. Never saved here; the consultant picks what to keep."""
+	_can_read()
+	_intel_map(map)
+	steps = frappe.get_all(
+		"Flowlane Map Step",
+		filters={"process_map": map, "erpnext_doctype": ["is", "set"]},
+		fields=["name", "step_name", "erpnext_doctype", "intel_step_code", "lane_role"],
+		order_by="sequence asc",
+	)
+	out, seen = [], set()
+	for s in steps:
+		if s.erpnext_doctype in seen or not frappe.db.exists("DocType", s.erpnext_doctype):
+			continue
+		seen.add(s.erpnext_doctype)  # sub-typed steps share their DocType's card: propose once, on the first step
+		by_need: dict = {}
+		for item in _customisations(s.erpnext_doctype):
+			need = fixtypes.need_from_item(item)
+			if need:
+				by_need.setdefault(need, []).append(item)
+		for need, items in sorted(by_need.items(), key=lambda kv: fixtypes.ORDER[fixtypes.NEEDS[kv[0]]]):
+			proposal = fixtypes.propose_fix_type([need], items)
+			tier = proposal["tier"]
+			out.append(
+				{
+					"map_step": s.name,
+					"step_code": s.intel_step_code,
+					"step_name": s.step_name,
+					"lane": s.lane_role,
+					"disposition": "Config" if tier in ("T0", "T1") else "Gap",
+					"story": f"As {s.lane_role} I want {fixtypes.NEED_LABELS[need].lower()} on {s.step_name} so that …",
+					"need": need,
+					"fix_type": proposal["code"],
+					"tier": tier,
+					"size": proposal["size"],
+					"basis": proposal["basis"],
+					"evidence_keys": [i.get("key") for i in items if i.get("key")],
+					"evidence": [f"{i['kind']}: {i['label']}" for i in items],
+					"source": "Proposed from site",
+				}
+			)
+	return out

@@ -4,7 +4,7 @@
 
 import frappe
 
-INTEL_ROLES = ("Intel Consultant", "Intel Approver", "Process Analyst", "Lane Manager")
+INTEL_ROLES = ("Intel Consultant", "Intel Approver", "Process Analyst", "Lane Manager", "Intel Senior Consultant")
 
 
 def ensure_intel_setup() -> None:
