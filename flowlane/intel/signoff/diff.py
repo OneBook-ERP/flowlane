@@ -2,7 +2,7 @@
 
 from flowlane.intel.signoff.snapshot import canonical
 
-SECTIONS = ("steps", "connections", "rules", "roles", "gaps", "scope", "context", "requirements", "gap_elements")
+SECTIONS = ("steps", "connections", "rules", "roles", "gaps", "scope", "context", "requirements", "gap_elements", "tests")
 # identity of a row within its section; remaining fields are the "content" that can change
 KEYS = {
 	"steps": ("step_id",),
@@ -14,6 +14,7 @@ KEYS = {
 	"context": ("kind", "text"),
 	"requirements": ("req_id",),
 	"gap_elements": ("gap_id",),
+	"tests": ("test_id",),
 }
 
 
@@ -112,6 +113,8 @@ def _row_lanes(section: str, row: dict, lane_of: dict, old_lane: dict, req_lane:
 		return {row.get("lane") or "Overall"}
 	if section == "gap_elements":
 		return {(req_lane or {}).get(row["req_id"], "Overall")}
+	if section == "tests":
+		return {(req_lane or {}).get(row.get("req_id"), "Overall")}
 	if section == "steps":
 		return {row["lane"], old_lane.get(row["step_id"])}
 	if section == "roles":

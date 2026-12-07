@@ -41,8 +41,8 @@ class DocContext:
 def document_model(map: str, view: str, pack: str | None = None) -> dict:
 	if view not in VIEWS:
 		frappe.throw(frappe._("Unknown view {0}").format(view))
-	if view == "builder" and pack:
-		frappe.throw(frappe._("The builder view is always live; it cannot be pinned to a signed pack"))
+	if view in ("builder", "audit") and pack:
+		frappe.throw(frappe._("The {0} view is always live; it cannot be pinned to a signed pack").format(view))
 	ctx = _pinned(map, view, pack) if pack else _live(map, view)
 	out = []
 	for no in VIEW_SECTIONS[view]:
@@ -439,3 +439,6 @@ def _raid(ctx: DocContext) -> dict | None:
 		"Intel Decision", filters={"process_map": ctx.map}, fields=["name", "kind", "text", "decided_on", "owner_user", "status"], order_by="decided_on desc, creation desc"
 	)
 	return {"items": [{**r, "decided_on": str(r.decided_on) if r.decided_on else None} for r in rows]}
+
+
+from flowlane.intel.acceptance import doc_sections  # noqa: E402,F401  (registers §12, §13 and §15)

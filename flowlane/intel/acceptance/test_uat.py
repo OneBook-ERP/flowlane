@@ -16,12 +16,10 @@ class UatTestCase(StageTestCase):
 	def ready_design(self, draft_extra=False, sign_b=True) -> dict:
 		"""Signed A, an approved, built element with an artefact, two Ready tests (one Draft optional), signed B."""
 		self.signed("A")
-		req, el = self.register()
-		t1 = api.save_test({"process_map": self.map, "kind": "Requirement", "requirement": req["name"], "title": "Budget code shown", "status": "Ready", "scenario": SCENARIO.format("Budget code shown", "opens it", "the budget code field is shown")})
-		t2 = api.save_test({"process_map": self.map, "kind": "Gap", "gap": el["name"], "title": "Budget code saved", "status": "Ready", "expected_chain": ["Purchase Order", "Purchase Receipt"], "scenario": SCENARIO.format("Budget code saved", "saves it", "the budget code is stored")})
+		req, el = self.register()  # + Ready gap test TIC-P2P-T001a
+		t1 = frappe.get_all("Intel Acceptance Test", filters={"process_map": self.map, "gap": el["name"]}, fields=["name", "test_id"])[0]
+		t2 = api.save_test({"process_map": self.map, "kind": "Requirement", "requirement": req["name"], "title": "Budget code saved", "status": "Ready", "expected_chain": ["Purchase Order", "Purchase Receipt"], "scenario": SCENARIO.format("Budget code saved", "saves it", "the budget code is stored")})
 		t3 = api.save_test({"process_map": self.map, "kind": "Requirement", "requirement": req["name"], "title": "Draft", "scenario": SCENARIO.format("Draft", "x", "y")}) if draft_extra else None
-		if t3:
-			api.retire_test(t3["name"])  # a schema-3 B covers every live test (R107)
 		api.save_gap_element({"name": el["name"], "status": "Built"})
 		artefacts.link(el["gap_id"], "Other", "Other", "Budget code spec")
 		b = self.signed("B") if sign_b else None

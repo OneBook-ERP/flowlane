@@ -24,9 +24,13 @@ class TestDocument(StageTestCase):
 		self.assertTrue(model["meta"]["draft"])
 		by_no = {s["no"]: s for s in model["sections"]}
 		self.assertEqual(sorted(by_no), [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13])
-		for no in (9, 10, 11, 12, 13):
+		for no in (9, 10, 11):
 			self.assertEqual(by_no[no]["content"], {"built": False, "note": "Not in scope of this version"})
 			self.assertFalse(by_no[no]["built"])
+		# Plan 12: §12 shows the Ready tests a B would sign, §13 the latest UAT run (none yet)
+		self.assertEqual([t["test_id"] for t in by_no[12]["content"]["tests"]], ["TIC-P2P-T001a"])
+		self.assertEqual(by_no[12]["content"]["tests"][0]["gap_id"], el["gap_id"])
+		self.assertIsNone(by_no[13]["content"]["run"])
 		self.assertNotIn("SECRET-DESIGN-NOTE", frappe.as_json(model))
 		row = by_no[7]["content"]["rows"][0]
 		self.assertEqual(row["req_id"], req["req_id"])
@@ -50,7 +54,9 @@ class TestDocument(StageTestCase):
 		self.assertIn("Purchase Order Item", tp["child_tables"])
 		self.assertIsInstance(tp["customisations"], list)
 		self.assertEqual(by_key["raid"]["content"]["items"][0]["text"], "Use naming series")
-		self.assertFalse(by_key["trace"]["built"])
+		trace = by_key["trace"]["content"]  # Plan 12: traceability and build completeness, builder view only
+		self.assertTrue(any(r["gap_id"] == el["gap_id"] and r["test_ids"] == ["TIC-P2P-T001a"] for r in trace["rows"]))
+		self.assertIn("GAP_WITHOUT_ARTEFACT", trace["counts"])
 
 	def test_pinned_view_reads_snapshots_only(self):
 		req, el = self.register()
@@ -71,7 +77,9 @@ class TestDocument(StageTestCase):
 	def test_builder_view_refuses_pack(self):
 		a = self.signed("A")
 		self.assertRaisesRegex(frappe.ValidationError, "always live", document.document_model, self.map, "builder", a)
-		self.assertRaises(frappe.ValidationError, document.document_model, self.map, "audit")
+		self.assertRaisesRegex(frappe.ValidationError, "always live", document.document_model, self.map, "audit", a)
+		self.assertEqual([s["no"] for s in document.document_model(self.map, "audit")["sections"]], [15])
+		self.assertRaises(frappe.ValidationError, document.document_model, self.map, "nonsense")
 		frappe.set_user("intel-reg-analyst-t@example.com")
 		self.assertRaises(frappe.PermissionError, api.get_document, self.map, "builder")
 		self.assertEqual(api.get_document(self.map, "client", a)["meta"]["pack_a"]["name"], a)

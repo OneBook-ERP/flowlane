@@ -93,8 +93,16 @@ def _register_checks(map: str) -> list[str]:
 	return out
 
 
-# Plan 12 appends its checks (acceptance tests) here: each takes the map and returns blocker lines
-BLOCKER_CHECKS: tuple[Callable[[str], list[str]], ...] = (_register_checks,)
+def _acceptance_checks(map: str) -> list[str]:
+	"""Plan 12 (R111): B needs a Ready test on every Must requirement and every live gap element; artefacts and UAT
+	results come later, so they never block B."""
+	from flowlane.intel.acceptance.completeness import stage_b_findings
+
+	return stage_b_findings(map)
+
+
+# Each check takes the map and returns blocker lines
+BLOCKER_CHECKS: tuple[Callable[[str], list[str]], ...] = (_register_checks, _acceptance_checks)
 
 
 def stage_b_blockers(map: str, a_pack: str | None | object = ...) -> list[str]:

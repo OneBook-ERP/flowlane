@@ -14,9 +14,11 @@ OVERALL_SECTIONS = ("steps", "connections", "rules", "roles", "gaps", "scope", "
 # 3: staged (Plan 11, R71): stage A = scope, standard flow, rules, roles, step cards and business context (steps carry their
 # catalog `step_code`; no gaps); stage B = the requirement register (`requirements`, `gap_elements`) on top of the signed A
 # (`base_hash`). Schema 1 and 2 read only legacy gap rows (R70), so register elements never enter an old rebuild.
-SNAPSHOT_SCHEMA = 3
+# 4: stage B adds `tests` (Plan 12, R110): the Ready acceptance tests as the client signs them (canonical Gherkin, test
+# data; no expected chain — that is builder-only and never hashed). Stage A is unchanged apart from its `schema` value.
+SNAPSHOT_SCHEMA = 4
 # key -> first schema that emits it; Plans 12 and 13 add keys here and raise SNAPSHOT_SCHEMA
-SINCE_SCHEMA = {"schema": 2, "step_cards": 2, "stage": 3, "context": 3, "base_hash": 3, "requirements": 3, "gap_elements": 3}
+SINCE_SCHEMA = {"schema": 2, "step_cards": 2, "stage": 3, "context": 3, "base_hash": 3, "requirements": 3, "gap_elements": 3, "tests": 4}
 STAGES = ("A", "B")
 UNTIL_SCHEMA = {"gaps": 2}  # key -> last schema that emits it
 AUTO = object()
@@ -32,6 +34,7 @@ ROW_SINCE = {
 	),
 	"gap_elements": dict.fromkeys(("gap_id", "req_id", "behaviour", "fix_type", "tier", "size", "business_reason", "solution_note"), 3),
 	"context": dict.fromkeys(("kind", "text", "measure", "sequence"), 3),
+	"tests": dict.fromkeys(("test_id", "kind", "req_id", "gap_id", "std_id", "step_code", "title", "scenario", "test_data", "negative"), 4),
 }
 
 
@@ -131,7 +134,23 @@ def _stage_b(map: str, schema: int, base_hash) -> dict:
 	if emits("gap_elements", schema):
 		values = lambda e: {**e, "req_id": e.requirement, "behaviour": e.title}  # noqa: E731
 		snap["gap_elements"] = [{k: values(e).get(k) for k in row_keys("gap_elements", schema)} for e in elements]
+	if emits("tests", schema):
+		snap["tests"] = _tests(map, schema)
 	return snap
+
+
+def _tests(map: str, schema: int) -> list[dict]:
+	"""Ready acceptance tests (Retired and Draft ones are not signed), keyed by their IDs; `expected_chain` stays out."""
+	if not frappe.db.table_exists("Intel Acceptance Test"):
+		return []
+	rows = frappe.get_all(
+		"Intel Acceptance Test",
+		filters={"process_map": map, "status": "Ready"},
+		fields=["test_id", "kind", "requirement", "gap", "std_test", "step_code", "title", "scenario", "test_data", "negative"],
+	)
+	gap_ids = dict(frappe.get_all("Intel Gap", filters={"name": ["in", [r.gap for r in rows if r.gap] or [""]]}, fields=["name", "gap_id"], as_list=True))
+	values = lambda r: {**r, "req_id": r.requirement, "gap_id": gap_ids.get(r.gap), "std_id": r.std_test, "negative": int(r.negative or 0)}  # noqa: E731
+	return [{k: values(r).get(k) for k in row_keys("tests", schema)} for r in rows]
 
 
 REQUIREMENT_KEYS = tuple(ROW_SINCE["requirements"])
@@ -344,10 +363,13 @@ def _b_slices(snap: dict) -> dict[str, dict]:
 	lanes = sorted({lane for lane in lane_of.values() if lane and lane != OVERALL}, key=str)
 
 	def piece(lane):
-		return {
+		out = {
 			"requirements": [r for r in snap.get("requirements", []) if (r.get("lane") or None) == lane],
 			"gap_elements": [e for e in snap.get("gap_elements", []) if (lane_of.get(e["req_id"]) or None) == lane],
 		}
+		if "tests" in snap:  # schema 4: a test sits on its requirement's lane; standard tests on Overall (R110)
+			out["tests"] = [t for t in snap["tests"] if (lane_of.get(t.get("req_id")) or None) == lane]
+		return out
 
 	out = {lane: piece(lane) for lane in lanes}
 	out[OVERALL] = {**piece(None), "base_hash": snap.get("base_hash")}

@@ -39,6 +39,8 @@ BY_KEY = {s.key: s for s in SECTIONS}
 VIEW_SECTIONS: dict[str, tuple[int, ...]] = {
 	"client": (0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13),
 	"builder": tuple(range(16)),
+	"uat": (12, 13),  # Plan 12: the tests with their data, entry / exit criteria and the result
+	"audit": (15,),  # traceability plus build completeness
 }
 PLACEHOLDER = "Not in scope of this version"
 # key -> builder(DocContext) -> content dict; filled by register.document

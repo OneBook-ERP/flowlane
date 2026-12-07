@@ -12,11 +12,11 @@ from flowlane.intel.register.testing import set_client_codes
 from flowlane.intel.signoff import pack as pk
 from flowlane.intel.signoff import stages
 from flowlane.intel.signoff.diff import diff_snapshots
-from flowlane.intel.signoff.snapshot import build_snapshot, content_hash, lane_hashes, lane_slices
+from flowlane.intel.signoff.snapshot import SNAPSHOT_SCHEMA, build_snapshot, content_hash, lane_hashes, lane_slices
 from flowlane.intel.signoff.test_pack import CONSULTANT, USERS, PackTestCase
 
 A_KEYS = {"schema", "stage", "cycle", "company", "variants", "steps", "connections", "rules", "roles", "scope", "gates", "step_cards", "context"}
-B_KEYS = {"schema", "stage", "cycle", "company", "base_hash", "requirements", "gap_elements"}
+B_KEYS = {"schema", "stage", "cycle", "company", "base_hash", "requirements", "gap_elements", "tests"}
 
 
 class StageTestCase(PackTestCase):
@@ -47,9 +47,16 @@ class StageTestCase(PackTestCase):
 		self.assertEqual(frappe.db.get_value(pk.PACK, name, "status"), "Signed")
 		return name
 
+	def cover(self, el: dict, status: str = "Ready") -> dict:
+		return api.save_test(
+			{"process_map": self.map, "kind": "Gap", "gap": el["name"], "status": status, "title": el.get("title") or "Element works",
+			 "scenario": f"Scenario: {el.get('title') or 'Element works'}\nGiven a purchase order\nWhen the buyer saves it\nThen the change is in place"}
+		)
+
 	def register(self, approve=True) -> tuple[dict, dict]:
 		req = api.save_requirement({"process_map": self.map, "map_step": self.po, "story": "As a buyer I want a budget code on capex POs so that spend is traceable", "moscow": "Must", "disposition": "Config"})
 		el = api.save_gap_element({"requirement": req["name"], "title": "Budget code on the PO", "fix_type": "C3", "solution_note": "Custom field"})
+		self.cover(el)  # stage B needs a Ready test on every Must requirement and live element (Plan 12)
 		if approve:
 			frappe.set_user(SENIOR)
 			api.approve_gap(el["gap_id"], "Approve")
@@ -63,7 +70,7 @@ class TestStages(StageTestCase):
 		self.register(approve=False)
 		snap = build_snapshot(self.map)
 		self.assertEqual(set(snap), A_KEYS)
-		self.assertEqual((snap["schema"], snap["stage"]), (3, "A"))
+		self.assertEqual((snap["schema"], snap["stage"]), (SNAPSHOT_SCHEMA, "A"))
 		self.assertEqual({s["step_id"]: s["step_code"] for s in snap["steps"]}["Purchase Order"], "P2P.04.01")
 		self.assertEqual(snap["context"], [{"kind": "Outcome", "text": "PO cycle", "measure": "≤ 2 days", "sequence": 1}])
 		self.assertEqual(lane_slices(snap)["Overall"]["context"], snap["context"])

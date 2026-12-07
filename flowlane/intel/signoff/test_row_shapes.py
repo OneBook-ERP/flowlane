@@ -13,6 +13,9 @@ ELEMENT_3 = {"gap_id", "req_id", "behaviour", "fix_type", "tier", "size", "busin
 CONTEXT_3 = {"kind", "text", "measure", "sequence"}
 A_3 = {"schema", "stage", "cycle", "company", "variants", "steps", "connections", "rules", "roles", "scope", "gates", "step_cards", "context"}
 B_3 = {"schema", "stage", "cycle", "company", "base_hash", "requirements", "gap_elements"}
+B_4 = B_3 | {"tests"}
+A_4 = A_3
+TEST_4 = {"test_id", "kind", "req_id", "gap_id", "std_id", "step_code", "title", "scenario", "test_data", "negative"}
 
 
 class TestRowShapes(StageTestCase):
@@ -36,4 +39,20 @@ class TestRowShapes(StageTestCase):
 		self.assertEqual(set(row_keys("steps", 3)), {"step_code"})
 		self.assertEqual(row_keys("steps", 2), ())
 		self.assertTrue(all("step_code" not in s for s in build_snapshot(self.map, schema=2)["steps"]))
-		self.assertEqual(set(ROW_SINCE), {"steps", "requirements", "gap_elements", "context"})
+		self.assertEqual(set(ROW_SINCE), {"steps", "requirements", "gap_elements", "context", "tests"})
+		self.assertEqual(set(row_keys("tests", 4)), TEST_4)
+		self.assertEqual(row_keys("tests", 3), ())
+
+	def test_schema4_row_shapes_pinned(self):
+		"""Schema 4 (Plan 12) adds only stage B `tests`; every schema-3 row keeps its shape."""
+		req, _ = self.register()
+		a = build_snapshot(self.map, schema=4)
+		b = build_snapshot(self.map, schema=4, stage="B", base_hash="x")
+		self.assertEqual(set(a), A_4)
+		self.assertEqual(set(b), B_4)
+		self.assertEqual(a["schema"], 4)
+		self.assertTrue(all(set(s) - {"subtype"} == STEP_3 for s in a["steps"]))
+		self.assertTrue(all(set(r) == REQUIREMENT_3 for r in b["requirements"]))
+		self.assertTrue(all(set(e) == ELEMENT_3 for e in b["gap_elements"]))
+		self.assertEqual([set(t) for t in b["tests"]], [TEST_4])
+		self.assertEqual({k: v for k, v in a.items() if k != "schema"}, {k: v for k, v in build_snapshot(self.map, schema=3).items() if k != "schema"})

@@ -58,9 +58,13 @@ def list_register(map: str) -> dict:
 			"Flowlane Map Step", filters={"process_map": map}, fields=["name", "step_name", "intel_step_code", "lane_role", "erpnext_doctype", "step_id"]
 		)
 	}
+	tests: dict = {}
+	for t in frappe.get_all("Intel Acceptance Test", filters={"process_map": map, "status": ["!=", "Retired"], "requirement": ["is", "set"]}, fields=["requirement", "status"]):
+		tests.setdefault(t.requirement, {"Draft": 0, "Ready": 0})[t.status] += 1
 	rows, effort = [], []
 	for r in reqs:
 		live = [e for e in by_req.get(r.name, []) if e.status in LIVE]
+		r["tests"] = tests.get(r.name, {"Draft": 0, "Ready": 0})
 		r["elements"] = by_req.get(r.name, [])
 		r["step_name"] = steps[r.map_step].step_name if r.map_step in steps else None
 		r["quality_warnings"] = req_module.quality_warnings(r.story)
@@ -281,7 +285,7 @@ def get_document(map: str, view: str = "client", pack: str | None = None) -> dic
 	"""Client view (pinned to a stage-A pack, or the live draft) or builder view (always live, consultants only)."""
 	_can_read()
 	_intel_map(map)
-	if view == "builder":
+	if view in ("builder", "audit"):
 		_can_write()
 	if pack:
 		_readable_pack_of(map, pack)
@@ -658,3 +662,42 @@ def abandon_run(run: str) -> dict:
 	from flowlane.intel.acceptance import uat
 
 	return uat.abandon(run)
+
+
+# ---------------------------------------------------------------- build completeness and traceability (Plan 12)
+
+
+@frappe.whitelist()
+def get_completeness(map: str) -> dict:
+	"""The four automatic checks of standard §5 (+ T3 approval); orphan customisations are "Undocumented", info."""
+	_can_write()
+	_intel_map(map)
+	from flowlane.intel.acceptance import completeness
+
+	return completeness.summary(completeness.check(completeness.collect(map)))
+
+
+@frappe.whitelist()
+def get_trace(map: str) -> dict:
+	_can_write()
+	m = _intel_map(map)
+	from flowlane.intel.acceptance import completeness, trace
+
+	return {
+		"map": map,
+		"cycle": m.intel_cycle,
+		"company": m.intel_company,
+		"rows": trace.trace_rows(map),
+		**completeness.summary(completeness.check(completeness.collect(map))),
+	}
+
+
+@frappe.whitelist()
+def download_trace_csv(map: str) -> None:
+	_can_write()
+	m = _intel_map(map)
+	from flowlane.intel.acceptance import trace
+
+	frappe.local.response.filename = frappe.scrub(f"{m.intel_cycle}-{m.intel_company}-traceability") + ".csv"
+	frappe.local.response.filecontent = trace.to_csv(trace.trace_rows(map))
+	frappe.local.response.type = "download"

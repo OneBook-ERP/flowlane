@@ -122,6 +122,7 @@ class TestStaleStageB(StageTestCase):
 		self.signed("A")
 		req = api.save_requirement({"process_map": self.map, "map_step": self.po, "story": "As a buyer I want a portal so that y", "moscow": "Must", "disposition": "Gap", "business_reason": "Top suppliers"})
 		el = api.save_gap_element({"requirement": req["name"], "title": "Supplier portal", "fix_type": "I2"})
+		self.cover(el)
 		frappe.set_user(SENIOR)
 		api.approve_gap(el["gap_id"], "Approve")
 		frappe.set_user("Administrator")
