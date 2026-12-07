@@ -176,6 +176,7 @@ doc_events = {
 	"Intel Context Item": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
 	"Intel Decision": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
 	"Intel Acceptance Test": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
+	"Intel Build Artefact": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
 }
 # doc_events = {
 # 	"*": {

@@ -467,3 +467,77 @@ def list_library(cycle: str) -> dict:
 	for r in rows:
 		r["expected_chain"] = json.loads(r.expected_chain) if r.expected_chain else []
 	return {"cycle": cycle, "tests": rows}
+
+
+# ---------------------------------------------------------------- build artefacts (Plan 12)
+
+ARTEFACT = "Intel Build Artefact"
+
+
+@frappe.whitelist()
+def list_artefacts(map: str) -> list[dict]:
+	_can_read()
+	_intel_map(map)
+	return frappe.get_all(
+		ARTEFACT,
+		filters={"process_map": map},
+		fields=["name", "gap", "gap_id", "artefact_type", "ref_doctype", "ref_name", "commit_ref", "found_by", "note"],
+		order_by="gap_id asc, ref_doctype asc, ref_name asc",
+	)
+
+
+@frappe.whitelist(methods=["POST"])
+def scan_artefacts(map: str) -> dict:
+	_can_write()
+	_intel_map(map)
+	from flowlane.intel.acceptance import artefacts
+
+	return artefacts.scan(map)
+
+
+@frappe.whitelist(methods=["POST"])
+def link_artefact(gap_id: str, artefact_type: str, ref_doctype: str | None = None, ref_name: str | None = None, note: str = "", commit_ref: str = "") -> dict:
+	_can_write()
+	map = frappe.db.get_value(GAP, {"gap_id": gap_id}, "process_map")
+	if not map:
+		frappe.throw(frappe._("Gap element {0} not found").format(gap_id))
+	_intel_map(map)
+	from flowlane.intel.acceptance import artefacts
+
+	return artefacts.link(gap_id, ref_doctype, ref_name, artefact_type, note, commit_ref)
+
+
+@frappe.whitelist(methods=["POST"])
+def unlink_artefact(name: str) -> None:
+	_can_write()
+	_intel_map(frappe.db.get_value(ARTEFACT, name, "process_map"))
+	from flowlane.intel.acceptance import artefacts
+
+	artefacts.unlink(name)
+
+
+@frappe.whitelist()
+def untagged_customisations(map: str) -> list[dict]:
+	"""The design's customisations no artefact covers ("Undocumented"), each with one-click link suggestions."""
+	_can_read()
+	_intel_map(map)
+	from flowlane.intel.acceptance import artefacts
+
+	out = []
+	for rec in artefacts.uncovered(map):
+		ref_doctype, ref_name = rec["ref"]
+		out.append(
+			{
+				"label": "Undocumented",
+				"kind": rec["kind"],
+				"name": rec["label"],
+				"doctype": rec["doctype"],
+				"origin": rec["origin"],
+				"ref_doctype": ref_doctype,
+				"ref_name": ref_name,
+				"artefact_type": ref_doctype if ref_doctype in artefacts.TYPES else "Other",
+				"items": rec["items"],
+				"suggestions": artefacts.suggestions(map, rec),
+			}
+		)
+	return out
