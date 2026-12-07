@@ -16,8 +16,17 @@ def verify(path: str | None = None) -> dict:
 	"""{company: {metric: {expected, actual, ok}}, ...} plus top-level `ok`."""
 	truth = _load(path)
 	out = {c: _company(c, t) for c, t in truth["companies"].items()}
-	out["ok"] = all(m["ok"] for c in truth["companies"] for m in out[c].values())
+	out["signed_uat_runs"] = _signed_runs()
+	out["ok"] = all(m["ok"] for c in truth["companies"] for m in out[c].values()) and out["signed_uat_runs"]["ok"]
 	return out
+
+
+def _signed_runs() -> dict:
+	"""Every signed UAT run still hashes to its signature (R120, R125): `actual` lists the runs that do not."""
+	from flowlane.intel.acceptance.uat import verify_signed_runs
+
+	changed = verify_signed_runs()
+	return {"expected": [], "actual": changed, "ok": not changed}
 
 
 def _load(path):

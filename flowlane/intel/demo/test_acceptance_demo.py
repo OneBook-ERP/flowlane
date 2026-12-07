@@ -26,9 +26,9 @@ class TestAcceptanceDemoTeardown(IntegrationTestCase):
 		frappe.clear_cache(user=self.owner)  # the role cache must not outlive the rollback
 		frappe.defaults._clear_cache("__default")
 
-	def make(self, title: str, gap: str) -> tuple[dict, dict, str]:
+	def make(self, title: str, gap: str, test_title: str = "PO from an approved material request") -> tuple[dict, dict, str]:
 		req = frappe.db.get_value("Intel Requirement", {"req_id": "DTC-P2P-R003"})
-		test = api.save_test({"process_map": self.map, "kind": "Requirement", "requirement": req, "title": title, "scenario": f"Scenario: {title}\nGiven a PO\nWhen it is saved\nThen it is kept"})
+		test = api.save_test({"process_map": self.map, "kind": "Requirement", "requirement": req, "title": test_title, "scenario": f"Scenario: {test_title}\nGiven a PO\nWhen it is saved\nThen it is kept"})
 		art = artefacts.link(gap, "Other", "Other", f"{title} spec")
 		run = api.save_run({"process_map": self.map, "title": title, "business_owner": self.owner})["name"]
 		return test, art, run
@@ -48,3 +48,40 @@ class TestAcceptanceDemoTeardown(IntegrationTestCase):
 		self.assertTrue(frappe.db.exists("Intel UAT Run", theirs[2]))
 		self.assertEqual(frappe.db.get_value("Intel Acceptance Test", legacy.name, "status"), legacy.status)  # legacy: untouched
 		self.assertEqual(demo.manifest()["tests"], [legacy.name])
+
+	def test_teardown_skips_a_manifest_name_that_is_no_longer_the_demos(self):
+		reissued = self.make("Round 7 by a consultant", "DTC-P2P-R005-G1", test_title="Consultant's own test")  # not demo titles
+		frappe.db.set_default(demo.MANIFEST, json.dumps({"tests": [reissued[0]["name"]], "artefacts": [], "runs": [reissued[2]]}))
+		self.assertEqual(demo.teardown(commit=False), {"runs": 0, "artefacts": 0, "tests": 0})
+		self.assertTrue(frappe.db.exists("Intel UAT Run", reissued[2]))
+		self.assertTrue(frappe.db.exists("Intel Acceptance Test", reissued[0]["name"]))
+
+
+class TestAcceptanceDemoSigning(IntegrationTestCase):
+	"""Setup never signs someone else's edits (R125)."""
+
+	def setUp(self):
+		self.map = frappe.db.get_value("Flowlane Process Map", {"intel_cycle": "P2P", "intel_company": TRADING, "intel_role": ["is", "set"], "intel_archived": 0}, "name")
+		if not self.map or demo._changed_since_demo(self.map, "A") or demo._changed_since_demo(self.map, "B"):
+			self.skipTest("the acceptance demo is not loaded (or not current) on this site")
+		frappe.set_user("Administrator")
+		self.packs = frappe.db.count(demo.PACK)
+
+	def tearDown(self):
+		frappe.db.rollback()
+		frappe.defaults._clear_cache("__default")
+
+	def test_refuses_a_design_changed_since_the_demo_signed_it(self):
+		req = frappe.db.get_value("Intel Requirement", {"process_map": self.map, "req_id": "DTC-P2P-R003"}, ["name", "business_reason"], as_dict=True)
+		frappe.db.set_value("Intel Requirement", req.name, "business_reason", f"{req.business_reason} (edited in the UI)")
+		with self.assertRaisesRegex(frappe.ValidationError, "design changed since demo signed it: .*requirements ~1.*re-run with force_resign=True"):
+			demo.setup(commit=False)
+		self.assertEqual(frappe.db.count(demo.PACK), self.packs)  # nothing signed
+
+	def test_refuses_a_pack_signed_outside_the_demo(self):
+		pack = frappe.get_all(demo.PACK, filters={"process_map": self.map, "stage": "A", "status": "Signed"}, order_by="creation desc", limit=1, pluck="name")[0]
+		for sig in frappe.get_all("Intel Signatory", filters={"parent": pack}, pluck="name"):
+			frappe.db.set_value("Intel Signatory", sig, "designation", "Chief Financial Officer")
+		self.assertRegex(demo._changed_since_demo(self.map, "A"), "signed outside the demo")
+		frappe.db.set_default(demo.MANIFEST, json.dumps({**demo.manifest(), "packs": [pack]}))
+		self.assertIsNone(demo._changed_since_demo(self.map, "A"))  # the demo signed it: in the manifest

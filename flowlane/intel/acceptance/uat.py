@@ -26,7 +26,7 @@ APPROVER_ROLE = "Intel Approver"
 RESULTS = ("Not run", "Pass", "Fail", "Blocked")
 RESULT_FIELDS = ("result", "tested_on", "evidence", "attachment", "defect_ref", "defect_severity", "defect_open")  # the tester's
 OWNER_FIELDS = ("exception_note", "exception_by")  # the business owner's (R117)
-SERVER_FIELDS = ("status", "a_pack", "b_pack", "started_on", "signed_on", "results_hash")
+SERVER_FIELDS = ("status", "a_pack", "b_pack", "started_on", "signed_on", "results_hash", "hash_version", "reopen_log")
 START_FROZEN = ("process_map", "business_owner", "window_from", "window_to")  # fixed once the run starts (R119)
 BUILDER_ROLES = ("Intel Consultant", "Intel Senior Consultant")  # the implementation side: never the business owner
 NOTHING_TO_BUILD = ("S0", "S1", "P1")  # as completeness (R113): standard as is, a setting, a process change
@@ -117,21 +117,37 @@ def _node(text: str) -> str | None:
 
 
 HASH_ROW_KEYS = ("test_id", "tester", "tested_on", "result", "defect_ref", "defect_severity", "defect_open", "exception_note", "exception_by")
+HASH_V2_ROW_KEYS = ("evidence",)
+CRITERION_KEYS = ("kind", "text", "met", "checked_by")
+HASH_VERSION = 2  # v1: rows without evidence; v2 adds the evidence text and the manual criteria (R125)
 
 
-def results_hash(run_id: str, a_hash: str | None, b_hash: str | None, results: list[dict]) -> str:
+def _norm(v):
+	return str(v) if v not in (None, "", 0) else None  # dates and checks as text
+
+
+def results_hash(run_id: str, a_hash: str | None, b_hash: str | None, results: list[dict], criteria: list[dict] | None = None, version: int = 1) -> str:
 	"""What the business owner signs (R120): the run, the A and B packs it tested and every row (tester, date, result,
-	defect, severity, exception)."""
+	defect, severity, exception); from v2 also each row's evidence text and the manual criteria (R125)."""
 	from flowlane.intel.signoff.snapshot import content_hash
 
-	norm = lambda v: str(v) if v not in (None, "", 0) else None  # noqa: E731  (dates and checks as text)
-	rows = sorted(({k: norm(r.get(k)) for k in HASH_ROW_KEYS} for r in results), key=lambda r: r["test_id"])
-	return content_hash({"run_id": run_id, "a_hash": a_hash, "b_hash": b_hash, "results": rows})
+	keys = HASH_ROW_KEYS + (HASH_V2_ROW_KEYS if version >= 2 else ())
+	rows = sorted(({k: _norm(r.get(k)) for k in keys} for r in results), key=lambda r: r["test_id"])
+	body = {"run_id": run_id, "a_hash": a_hash, "b_hash": b_hash, "results": rows}
+	if version >= 2:
+		manual = [{k: _norm(c.get(k)) for k in CRITERION_KEYS} for c in (criteria or []) if not c.get("auto_key")]
+		body["hash_version"] = version
+		body["criteria"] = sorted(manual, key=lambda c: (c["kind"] or "", c["text"] or ""))
+	return content_hash(body)
 
 
-def run_hash(doc) -> str:
+def run_hash(doc, version: int | None = None) -> str:
+	"""The run's hash under `version` (default: the version it was signed with; an unversioned signature is v1)."""
 	pack_hash = lambda name: frappe.db.get_value(PACK, name, "content_hash") if name else None  # noqa: E731
-	return results_hash(doc.run_id, pack_hash(doc.a_pack), pack_hash(doc.b_pack), [r.as_dict() for r in doc.results])
+	version = version or doc.get("hash_version") or 1
+	return results_hash(
+		doc.run_id, pack_hash(doc.a_pack), pack_hash(doc.b_pack), [r.as_dict() for r in doc.results], [c.as_dict() for c in doc.criteria], version
+	)
 
 
 def intact(doc) -> bool | None:
@@ -203,7 +219,9 @@ def _check_owner(doc) -> None:
 	roles = set(frappe.get_roles(doc.business_owner))
 	if APPROVER_ROLE not in roles:
 		frappe.throw(frappe._("The business owner {0} must be an Intel Approver").format(doc.business_owner))
-	if roles & set(BUILDER_ROLES) and doc.business_owner != "Administrator":
+	if doc.business_owner == "Administrator":
+		frappe.throw(frappe._("Administrator cannot be the business owner: choose a client approver"))
+	if roles & set(BUILDER_ROLES):
 		frappe.throw(frappe._("The business owner {0} is on the implementation team (Intel Consultant): choose a client approver").format(doc.business_owner))
 	if any(r.tester == doc.business_owner for r in doc.results):
 		frappe.throw(frappe._("The business owner cannot also be a tester"))
@@ -400,7 +418,7 @@ KEEP = object()
 
 def record(run_name: str, test_id: str, result: str, evidence=KEEP, defect_ref=KEEP, defect_severity=KEEP, tested_on=None) -> dict:
 	"""The tester's result. A field passed as "" is cleared; one not passed is kept. A new result or severity drops an
-	exception the owner accepted on the earlier one (R117)."""
+	exception the owner accepted on the earlier one (R117); so does a new defect reference (R125)."""
 	run = frappe.get_doc(RUN, run_name)
 	if run.status not in ("In Progress", "Completed"):
 		frappe.throw(frappe._("{0} is {1}: results are recorded while it is in progress").format(run.run_id, run.status))
@@ -409,14 +427,14 @@ def record(run_name: str, test_id: str, result: str, evidence=KEEP, defect_ref=K
 		frappe.throw(frappe._("{0} is not in {1}").format(test_id, run.run_id))
 	if row.tester != frappe.session.user:
 		frappe.throw(frappe._("Only the tester ({0}) records the result of {1}").format(row.tester, test_id), frappe.PermissionError)
-	before = (row.result, row.defect_severity)
+	before = (row.result, row.defect_ref, row.defect_severity)
 	for field, value in (("evidence", evidence), ("defect_ref", defect_ref), ("defect_severity", defect_severity)):
 		if value is not KEEP and value is not None:
 			row.set(field, (value or "").strip() or None)
 	row.result, row.tested_on = result, tested_on or today()
 	if result == "Pass":
 		row.defect_severity = row.defect_severity if row.defect_ref else None
-	if (row.result, row.defect_severity) != before:
+	if (row.result, row.defect_ref, row.defect_severity) != before:
 		row.exception_note, row.exception_by = None, None
 	_check_row(row)
 	run.status = "Completed" if all(r.result != "Not run" for r in run.results) else "In Progress"
@@ -522,15 +540,16 @@ def sign(run_name: str) -> dict:
 	unmet += sign_blockers(run)
 	if unmet:
 		frappe.throw("<br>".join([frappe._("Exit criteria not met:"), *unmet]), title=frappe._("UAT cannot be signed"))
-	run.results_hash = run_hash(run)
+	run.hash_version = HASH_VERSION
+	run.results_hash = run_hash(run, HASH_VERSION)
 	run.status, run.signed_on = "Signed", now_datetime()
 	_save(run)
 	return run.as_dict()
 
 
 def reopen(run_name: str, reason: str) -> dict:
-	"""Clear the signature of a signed run so results can change again (the business owner or a consultant, with a
-	reason kept as a comment); the owner signs again afterwards (R120)."""
+	"""Clear the signature of a signed run so results can change again (the business owner or a consultant); the full
+	cleared hash, who and why are appended to the run's server-only `reopen_log` (R125) and the owner signs again."""
 	run = frappe.get_doc(RUN, run_name)
 	if run.status != "Signed":
 		frappe.throw(frappe._("{0} is not signed").format(run.run_id))
@@ -538,9 +557,11 @@ def reopen(run_name: str, reason: str) -> dict:
 		frappe.throw(frappe._("Only the business owner or a consultant reopens a signed run"), frappe.PermissionError)
 	if not (reason or "").strip():
 		frappe.throw(frappe._("Say why the run is reopened"))
-	was = run.results_hash
+	was, signed_on, version = run.results_hash, run.signed_on, run.hash_version or 1
 	run.status = "Completed" if all(r.result != "Not run" for r in run.results) else "In Progress"
-	run.signed_on, run.results_hash = None, None
+	run.signed_on, run.results_hash, run.hash_version = None, None, None
+	entry = f"{now_datetime()} reopened by {frappe.session.user}: {reason.strip()} | cleared signature v{version} {was} of {signed_on}"
+	run.reopen_log = "\n".join(x for x in (run.reopen_log, entry) if x)
 	for c in run.criteria:
 		if c.kind == "Exit" and not c.auto_key and c.text == OWNER_ACCEPTS:
 			c.met, c.checked_by = 0, None

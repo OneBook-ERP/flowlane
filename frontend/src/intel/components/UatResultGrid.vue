@@ -10,6 +10,7 @@ const props = defineProps({
   results: { type: Array, default: () => [] },
   editable: { type: Boolean, default: false },
   owner: { type: Boolean, default: false }, // the business owner accepts exceptions
+  canFindEvidence: { type: Boolean, default: false }, // find_evidence is builder-only (R121)
   busy: { type: Boolean, default: false },
 })
 const emit = defineEmits(['record', 'evidence', 'exception'])
@@ -52,7 +53,7 @@ function save(r) {
           <td class="whitespace-nowrap text-right text-xs">
             <button v-if="editable && r.mine" class="text-sky-700 hover:underline" @click="edit(r)">Record</button>
             <button v-if="owner && exceptable(r)" class="ml-2 text-sky-700 hover:underline" @click="except(r)">{{ r.exception_note ? 'Change exception' : 'Accept exception' }}</button>
-            <button v-if="r.has_chain" class="ml-2 text-sky-700 hover:underline" @click="emit('evidence', r)">Evidence</button>
+            <button v-if="r.has_chain && canFindEvidence" class="ml-2 text-sky-700 hover:underline" @click="emit('evidence', r)">Evidence</button>
           </td>
         </tr>
         <tr v-if="open === r.test_id || r.mined_evidence">

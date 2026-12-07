@@ -286,3 +286,59 @@ class TestUatFixes(UatTestCase):
 
 def _mining_state() -> dict:
 	return {dt: frappe.db.sql(f"select count(*), max(modified) from `tab{dt}`")[0] for dt in ("Intel Case", "Intel Doc Link", "Intel Exception")}
+
+
+class TestUatRound2(UatTestCase):
+	def test_administrator_is_never_business_owner(self):
+		self.ready_design()
+		self.assertRaisesRegex(frappe.ValidationError, "Administrator cannot be the business owner", self.new_run, business_owner="Administrator")
+
+	def test_new_defect_ref_drops_exception(self):
+		_, run = self.started()
+		self.as_user(TESTER, api.record_result, run["name"], "TIC-P2P-T001a", "Fail", "Label", "DEF-7", "P3")
+		self.as_user(OWNER, api.accept_exception, run["name"], "TIC-P2P-T001a", "Label only")
+		row = self.as_user(TESTER, api.record_result, run["name"], "TIC-P2P-T001a", "Fail", None, "DEF-8", None)  # another defect
+		self.assertEqual((row["exception_note"], row["exception_by"], row["defect_severity"]), (None, None, "P3"))
+
+	def signed_run(self) -> tuple[str, dict]:
+		_, run = self.started()
+		for t in ("TIC-P2P-T001a", "TIC-P2P-T001b"):
+			self.as_user(TESTER, api.record_result, run["name"], t, "Pass", f"{t} as expected")
+		return run["name"], self.as_user(OWNER, api.sign_run, run["name"])
+
+	def test_hash_v2_binds_evidence_and_manual_criteria(self):
+		name, signed = self.signed_run()
+		doc = frappe.get_doc(uat.RUN, name)
+		self.assertEqual(doc.hash_version, uat.HASH_VERSION)
+		self.assertTrue(uat.intact(doc))
+		row = doc.results[0]
+		frappe.db.set_value("Intel UAT Result", row.name, "evidence", "rewritten after sign-off")
+		self.assertFalse(uat.intact(frappe.get_doc(uat.RUN, name)))
+		frappe.db.set_value("Intel UAT Result", row.name, "evidence", row.evidence)
+		manual = next(c for c in doc.criteria if not c.auto_key)
+		frappe.db.set_value("Intel UAT Criterion", manual.name, "text", "softened criterion")
+		self.assertFalse(uat.intact(frappe.get_doc(uat.RUN, name)))
+		frappe.db.set_value("Intel UAT Criterion", manual.name, "text", manual.text)
+		self.assertTrue(uat.intact(frappe.get_doc(uat.RUN, name)))
+		# a signature made before R125 has no version: it is checked with the v1 formula, which leaves evidence out
+		frappe.db.set_value(uat.RUN, name, {"hash_version": 0, "results_hash": uat.run_hash(doc, 1)})
+		self.assertTrue(uat.intact(frappe.get_doc(uat.RUN, name)))
+		frappe.db.set_value("Intel UAT Result", row.name, "evidence", "not in v1")
+		self.assertTrue(uat.intact(frappe.get_doc(uat.RUN, name)))
+		frappe.db.set_value("Intel UAT Result", row.name, "tested_on", "2026-01-01")
+		self.assertEqual(uat.verify_signed_runs(self.map), [name])
+
+	def test_reopen_keeps_full_hash_and_reason(self):
+		name, signed = self.signed_run()
+		reopened = self.as_user(OWNER, api.reopen_run, name, "Evidence of T001a was incomplete")
+		doc = frappe.get_doc(uat.RUN, name)
+		self.assertFalse(doc.hash_version)
+		self.assertIn(signed["results_hash"], doc.reopen_log)
+		self.assertIn("Evidence of T001a was incomplete", doc.reopen_log)
+		self.assertIn(OWNER, doc.reopen_log)
+		self.assertEqual(reopened["status"], "Completed")
+		doc.reopen_log = ""
+		self.assertRaises(frappe.PermissionError, doc.save)  # server-only: nobody edits the log
+		self.as_user(OWNER, api.sign_run, name)
+		self.as_user(OWNER, api.reopen_run, name, "Second look")
+		self.assertEqual(len(frappe.db.get_value(uat.RUN, name, "reopen_log").splitlines()), 2)

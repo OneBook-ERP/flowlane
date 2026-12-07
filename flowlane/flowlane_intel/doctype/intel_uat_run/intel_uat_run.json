@@ -22,7 +22,9 @@
   "b_pack",
   "started_on",
   "signed_on",
-  "results_hash"
+  "results_hash",
+  "hash_version",
+  "reopen_log"
  ],
  "fields": [
   {
@@ -137,12 +139,28 @@
    "fieldtype": "Data",
    "label": "Results Hash",
    "read_only": 1
+  },
+  {
+   "fieldname": "hash_version",
+   "fieldtype": "Int",
+   "label": "Hash Version",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Formula of the results hash (empty = 1)"
+  },
+  {
+   "fieldname": "reopen_log",
+   "fieldtype": "Long Text",
+   "label": "Reopen Log",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Every reopen: when, who, why and the full signature it cleared"
   }
  ],
  "index_web_pages_for_search": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-07 20:00:00.000000",
+ "modified": "2026-12-07 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "name": "Intel UAT Run",
@@ -183,5 +201,6 @@
  "autoname": "field:run_id",
  "title_field": "title",
  "search_fields": "title,status",
- "naming_rule": "By fieldname"
+ "naming_rule": "By fieldname",
+ "track_changes": 1
 }

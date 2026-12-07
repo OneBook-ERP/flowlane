@@ -140,7 +140,7 @@ const abandon = () => confirm(`Abandon ${run.value.run_id}?`) && act('abandon_ru
           </section>
           <section class="rounded-xl border border-gray-200 bg-white p-4"><CriteriaList :criteria="run.criteria" :editable="run.can_write && !['Signed', 'Abandoned'].includes(run.status)" @toggle="toggle" /></section>
           <section v-if="run.results.length" class="rounded-xl border border-gray-200 bg-white p-4">
-            <UatResultGrid :run="run.name" :results="run.results" :editable="['In Progress', 'Completed'].includes(run.status)" :owner="run.is_owner && ['In Progress', 'Completed'].includes(run.status)" :busy="busy" @record="record" @evidence="evidence" @exception="exception" />
+            <UatResultGrid :run="run.name" :results="run.results" :editable="['In Progress', 'Completed'].includes(run.status)" :owner="run.is_owner && ['In Progress', 'Completed'].includes(run.status)" :can-find-evidence="!!run.can_write" :busy="busy" @record="record" @evidence="evidence" @exception="exception" />
           </section>
         </template>
         <p v-else-if="!creating" class="rounded-xl border border-dashed border-gray-300 bg-white p-6 text-sm text-gray-500">Plan a run once stage B is signed and the tests are ready.</p>

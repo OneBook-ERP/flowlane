@@ -11,7 +11,9 @@ creates is listed in a manifest (the `intel_acceptance_demo` default); teardown 
 - build artefacts: G-ID tags in the descriptions / scripts of the Trading P2P customisations (found by a scan) and
   manual links for what has no free text; the Assignment Rule "Capex PO review" and the PO override hook are left
   undocumented on purpose; gap elements with an artefact are marked Built;
-- stage A re-signed only if the tags changed it, then stage B at schema 4 (with the tests);
+- stage A re-signed only if the tags changed it, then stage B at schema 4 (with the tests). Setup refuses before it
+  changes anything when a demo design changed since the demo last signed it, or its latest signed pack is not the
+  demo's: it never signs someone else's edits (R125); `setup(force_resign=True)` signs them anyway;
 - DTC-P2P-UAT1: signed by the business owner, mostly Pass, DEF-101 (P2) failed then fixed and passed, a P3 accepted
   with an exception note, mined evidence on one test; the O2C run left In Progress with two tests not run.
 Server Scripts stay disabled: their text is edited, never run.
@@ -28,13 +30,17 @@ from flowlane.intel.demo.register_demo import TRADING, _current_b, _map, _sign
 from flowlane.intel.design.guard import intel_write
 from flowlane.intel.register import ids
 from flowlane.intel.register.requirement import GAP, PURGE_FLAG, REQUIREMENT
-from flowlane.intel.signoff.snapshot import SNAPSHOT_SCHEMA
+from flowlane.intel.signoff.diff import diff_snapshots
+from flowlane.intel.signoff.snapshot import SNAPSHOT_SCHEMA, build_snapshot, content_hash, rebuild_args
 
 TEST = "Intel Acceptance Test"
 RUN = "Intel UAT Run"
 TESTER, OWNER = "Ravi", "Priya"  # Ravi raised the demo POs (mined evidence is filtered by the anchor's owner)
 P2P_RUN, O2C_RUN = "Capex buying — round 1", "Order to cash — round 1"
-MANIFEST = "intel_acceptance_demo"  # {"tests": [...], "artefacts": [...], "runs": [...]} — what setup created
+PACK = "Intel Signed Pack"
+MANIFEST = "intel_acceptance_demo"  # {"tests", "artefacts", "runs", "packs": [names]} — what setup created and signed
+KINDS = ("tests", "artefacts", "runs", "packs")
+DEMO_DESIGNATION = "Demo approver"  # what register_demo and this demo sign as
 WINDOW = ("2026-11-02", "2026-11-30")  # the demo event log ends on 10 Nov: the window starts early enough to hold cases
 
 
@@ -98,7 +104,7 @@ O2C_LINKS = [
 def manifest() -> dict:
 	stored = frappe.db.get_value("DefaultValue", {"parent": "__default", "defkey": MANIFEST}, "defvalue")  # uncached
 	data = json.loads(stored or "{}")
-	return {k: list(data.get(k, [])) for k in ("tests", "artefacts", "runs")}
+	return {k: list(data.get(k, [])) for k in KINDS}
 
 
 def _remember(kind: str, name: str) -> None:
@@ -108,10 +114,12 @@ def _remember(kind: str, name: str) -> None:
 		frappe.db.set_default(MANIFEST, json.dumps(data))
 
 
-def setup(commit: bool = True) -> dict:
+def setup(commit: bool = True, force_resign: bool = False) -> dict:
 	frappe.set_user("Administrator")
 	tester, owner = _users()
 	p2p, o2c = _map("P2P", TRADING), _map("O2C", TRADING)
+	if not force_resign:
+		_refuse_changed_designs([p2p, o2c])
 	out = {"maps": {"p2p": p2p, "o2c": o2c}}
 	for key, m, rows in (("p2p", p2p, P2P), ("o2c", o2c, O2C)):
 		out[f"{key}_library"] = _adopt(m)
@@ -121,13 +129,67 @@ def setup(commit: bool = True) -> dict:
 	out["o2c_scan"] = artefacts.scan(o2c)
 	out["links"] = _links(p2p, P2P_LINKS) + _links(o2c, O2C_LINKS)
 	out["built"] = _built(p2p) + _built(o2c)
-	out["packs"] = {key: {"A": _sign(m, "A"), "B": _sign_b(m)} for key, m in (("p2p", p2p), ("o2c", o2c))}
+	out["packs"] = {key: {"A": _signed(_sign(m, "A")), "B": _signed(_sign_b(m))} for key, m in (("p2p", p2p), ("o2c", o2c))}
 	out["p2p_run"] = _p2p_run(p2p, tester, owner)
 	out["o2c_run"] = _o2c_run(o2c, tester, owner)
 	frappe.set_user("Administrator")
 	if commit:
 		frappe.db.commit()  # nosemgrep: demo data is committed on purpose
 	return out
+
+
+def _refuse_changed_designs(maps: list) -> None:
+	"""Before setup changes anything (R125): the latest signed A and B of each demo design must be the demo's own and the
+	design must still rebuild to them, else the demo would sign someone else's unreviewed edits."""
+	changed = [why for m in maps for why in (_changed_since_demo(m, stage) for stage in ("A", "B")) if why]
+	if changed:
+		frappe.throw(f"design changed since demo signed it: {'; '.join(changed)}; re-run with force_resign=True")
+
+
+def _changed_since_demo(map: str, stage: str) -> str | None:
+	last = frappe.get_all(PACK, filters={"process_map": map, "stage": stage, "status": "Signed"}, fields=["name", "version", "snapshot", "content_hash"], order_by="creation desc", limit=1)
+	if not last or not last[0].snapshot:
+		return None  # nothing signed yet: nobody's approval to protect
+	pack = last[0]
+	label = f"{frappe.db.get_value('Flowlane Process Map', map, 'map_title') or map} stage {stage} v{pack.version} ({pack.name})"
+	if not _demo_signed(pack.name):
+		return f"{label} was signed outside the demo"
+	stored = json.loads(pack.snapshot)
+	built = build_snapshot(map, **rebuild_args(stored))
+	if content_hash(built) == pack.content_hash:
+		return None
+	return f"{label}: {_diff_summary(diff_snapshots(stored, built))}{_last_edit(map)}"
+
+
+def _demo_signed(pack: str) -> bool:
+	"""In the manifest, or (signed before the manifest kept packs) every signatory is the demo approver."""
+	if pack in manifest()["packs"]:
+		return True
+	sigs = frappe.get_all("Intel Signatory", filters={"parent": pack, "parenttype": PACK}, fields=["user", "designation"])
+	return bool(sigs) and all(s.user == "Administrator" and s.designation == DEMO_DESIGNATION for s in sigs)
+
+
+def _diff_summary(diff: dict) -> str:
+	parts = []
+	for section in diff["added"]:
+		counts = [f"{sign}{len(diff[kind][section])}" for kind, sign in (("added", "+"), ("removed", "-"), ("changed", "~")) if diff[kind][section]]
+		if counts:
+			parts.append(f"{section} {' '.join(counts)}")
+	if diff.get("step_cards"):
+		parts.append(f"step cards ~{len(diff['step_cards'])}")
+	return ", ".join(parts) or "snapshot differs"
+
+
+def _last_edit(map: str) -> str:
+	who, when = frappe.db.get_value("Flowlane Process Map", map, ["modified_by", "modified"])
+	return f" (design last saved by {who} at {when})"
+
+
+def _signed(result: dict) -> dict:
+	"""Remember a pack the demo signed (not one it found already signed)."""
+	if result.get("pack") and result.get("note") != "already signed":
+		_remember("packs", result["pack"])
+	return result
 
 
 def _users() -> tuple[str, str]:
@@ -327,7 +389,8 @@ def _o2c_run(map: str, tester: str, owner: str) -> dict:
 
 def teardown(commit: bool = True) -> dict:
 	"""Delete exactly what setup recorded in its manifest (R122). Kept: tests any B pack holds (whatever its status),
-	migrated (legacy) tests, everything not in the manifest. Tags stay in the records (signed A packs include them),
+	migrated (legacy) tests, a manifest name whose record no longer looks like the demo's (R125), everything not in the
+	manifest. Tags stay in the records (signed A packs include them),
 	Priya keeps the Intel Approver role. Packs are never removed."""
 	frappe.set_user("Administrator")
 	data = manifest()
@@ -335,21 +398,22 @@ def teardown(commit: bool = True) -> dict:
 	held = set()
 	for snap in frappe.get_all("Intel Signed Pack", filters={"process_map": ["in", maps], "stage": "B"}, pluck="snapshot"):
 		held |= {t["test_id"] for t in json.loads(snap or "{}").get("tests", [])}
-	removed, kept = {"runs": 0, "artefacts": 0, "tests": 0}, {"runs": [], "artefacts": [], "tests": []}
+	removed, kept = {"runs": 0, "artefacts": 0, "tests": 0}, {"runs": [], "artefacts": [], "tests": [], "packs": data["packs"]}
 	previous = frappe.flags.get(PURGE_FLAG)
 	frappe.flags[PURGE_FLAG] = True
 	try:
 		with intel_write():
 			for name in data["runs"]:
-				if frappe.db.exists(RUN, name):
+				if _still_demo(RUN, name, maps, lambda r: r.title in (P2P_RUN, O2C_RUN)):
 					frappe.delete_doc(RUN, name, ignore_permissions=True, force=True)
 					removed["runs"] += 1
 			for name in data["artefacts"]:
-				if frappe.db.exists(artefacts.ARTEFACT, name):
+				if _still_demo(artefacts.ARTEFACT, name, maps):
 					frappe.delete_doc(artefacts.ARTEFACT, name, ignore_permissions=True, force=True)
 					removed["artefacts"] += 1
+			titles = {row[2] for row in P2P + O2C}
 			for name in data["tests"]:
-				if not frappe.db.exists(TEST, name):
+				if not _still_demo(TEST, name, maps, lambda t: t.kind == "Standard" or t.title in titles):
 					continue
 				if frappe.db.get_value(TEST, name, "test_id") in held or _legacy(name):
 					kept["tests"].append(name)
@@ -363,6 +427,14 @@ def teardown(commit: bool = True) -> dict:
 	if commit:
 		frappe.db.commit()  # nosemgrep: demo data
 	return removed
+
+
+def _still_demo(doctype: str, name: str, maps: list, looks=None) -> bool:
+	"""A manifest name is deleted only while its record still looks like the demo's (R125): on a demo design, made by
+	Administrator (setup runs as Administrator) and, for runs and tests, with a demo title. A reissued name is kept."""
+	fields = ["process_map", "owner", *(["title"] if doctype in (RUN, TEST) else []), *(["kind"] if doctype == TEST else [])]
+	doc = frappe.db.get_value(doctype, name, fields, as_dict=True)
+	return bool(doc and doc.process_map in maps and doc.owner == "Administrator" and (looks is None or looks(doc)))
 
 
 def _reset_run_series(maps: list) -> None:
