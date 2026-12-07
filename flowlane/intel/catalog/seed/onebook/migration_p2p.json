@@ -1,0 +1,11 @@
+[
+ {"entity": "Supplier Group", "label": "Supplier groups", "why": "Suppliers link to a group; load groups first.", "default_method": "D1"},
+ {"entity": "Supplier", "label": "Suppliers", "why": "Every purchase document names a supplier; tax IDs and credit days come with it.", "default_method": "D1"},
+ {"entity": "Address", "label": "Supplier addresses", "why": "Billing and shipping addresses drive tax on purchase documents.", "default_method": "D1"},
+ {"entity": "Contact", "label": "Supplier contacts", "why": "Who receives POs and remittance advice.", "default_method": "D1"},
+ {"entity": "Item Group", "label": "Item groups", "why": "Items link to a group; load groups first.", "default_method": "D1"},
+ {"entity": "Item", "label": "Items", "why": "Every purchase line names an item with its unit and stock settings.", "default_method": "D1"},
+ {"entity": "Item Price", "label": "Buying prices", "why": "Agreed supplier prices on the buying price list.", "default_method": "D1"},
+ {"entity": "Purchase Order", "label": "Open purchase orders", "why": "Orders not yet fully received or billed at cut-off, so receipts and invoices can follow in ERPNext.", "default_method": "D1"},
+ {"entity": "Purchase Invoice", "label": "Opening purchase invoices", "why": "Unpaid supplier bills at cut-off (opening entries), so payments can be matched.", "default_method": "D1"}
+]

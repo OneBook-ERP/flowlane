@@ -4,6 +4,8 @@ migration) — Plan 13. Registered in `register.sections.BUILDERS`; `register.do
 Client views read the signed snapshot (pinned) or the design as a B / A would sign it (live) and show business fields
 only; the builder view adds what is AUTO and never signed (current site values, origins, migration templates)."""
 
+import json
+
 import frappe
 
 from flowlane.intel.register.sections import builder
@@ -70,3 +72,93 @@ def _settings(ctx) -> dict:
 def _labels(keys: list[str]) -> dict:
 	rows = frappe.get_all("Intel Setting Item", filters={"setting_key": ["in", keys or [""]]}, fields=["setting_key", "label", "flow_effect", "fieldtype", "sequence"])
 	return {r.setting_key: r for r in rows}
+
+
+def _b_rows(ctx, key: str, live_reader) -> tuple[list | None, str | None]:
+	"""The rows a section shows: live — what a B would sign now; pinned — the B snapshot (or why there is none)."""
+	if ctx.live:
+		return live_reader(ctx.map), None
+	if not ctx.b_snap:
+		return None, "Stage B is not signed yet for this version."
+	if key not in ctx.b_snap:
+		return None, SIGNED_BEFORE.format({"outputs": "reports, prints and notifications", "integrations": "integrations", "migration": "data migration entities"}[key])
+	return ctx.b_snap[key], None
+
+
+@builder("outputs")
+def _outputs(ctx) -> dict:
+	"""§9: reports, prints, notifications and dashboards — standard ones used, new ones and changes (with the
+	requirement they answer). The builder view adds the AUTO inventory rows nobody decided yet and their origin."""
+	from flowlane.intel.register import inventories
+
+	rows, note = _b_rows(ctx, "outputs", inventories.snapshot_outputs)
+	if rows is None:
+		return {"groups": [], "note": note}
+	saved = {(r.output_type, r.ref_name): r for r in frappe.get_all(inventories.OUTPUT, filters={"process_map": ctx.map}, fields=["output_type", "ref_name", "standard", "origin"])}
+	out_rows = []
+	for r in rows:
+		auto = saved.get((r["output_type"], r["ref_name"]))
+		out_rows.append({**r, "standard": bool(auto and auto.standard), "origin": (auto.origin if auto else None) or ("New" if r.get("use") == "New" else None)})
+	out = {"groups": _grouped(out_rows, inventories.OUTPUT_TYPES), "counts": _use_counts(out_rows)}
+	if ctx.view == "builder":
+		undecided = [r for r in inventories.output_inventory(ctx.map) if not r["item"]]
+		out["undecided"] = [{k: r.get(k) for k in ("output_type", "ref_name", "ref_doctype", "step_code", "origin", "standard")} for r in undecided]
+	return out
+
+
+def _grouped(rows: list[dict], order: tuple) -> list[dict]:
+	groups = []
+	for t in order:
+		items = sorted([r for r in rows if r["output_type"] == t], key=lambda r: (r.get("step_code") or "~", r["ref_name"]))
+		if items:
+			groups.append({"output_type": t, "items": items})
+	return groups
+
+
+def _use_counts(rows: list[dict]) -> dict:
+	out = {}
+	for r in rows:
+		out[r.get("use") or "Undecided"] = out.get(r.get("use") or "Undecided", 0) + 1
+	return out
+
+
+@builder("integrations")
+def _integrations(ctx) -> dict:
+	"""§10: the integrations register (direction, system, trigger, payload, frequency, errors, owner)."""
+	from flowlane.intel.register import inventories
+
+	rows, note = _b_rows(ctx, "integrations", inventories.snapshot_integrations)
+	if rows is None:
+		return {"rows": [], "note": note}
+	rows = sorted(rows, key=lambda r: r["int_id"])
+	if ctx.view == "builder":
+		extra = {r.int_id: r for r in frappe.get_all(inventories.INTEGRATION, filters={"process_map": ctx.map}, fields=["int_id", "owner_user", "source_ref", "requirement"])}
+		rows = [{**r, "owner_user": extra.get(r["int_id"], {}).get("owner_user"), "source_ref": extra.get(r["int_id"], {}).get("source_ref"), "warnings": inventories.integration_warnings(extra.get(r["int_id"]) or {})} for r in rows]
+	return {"rows": rows}
+
+
+@builder("migration")
+def _migration(ctx) -> dict:
+	"""§11: per entity the source, volume, cleansing owner, cut-off, checks and method; the builder view adds the AUTO
+	column template (mandatory columns, links, child tables)."""
+	from flowlane.intel.register import inventories
+
+	rows, note = _b_rows(ctx, "migration", inventories.snapshot_migration)
+	if rows is None:
+		return {"rows": [], "note": note}
+	meta = {r.entity: r for r in frappe.get_all(inventories.ENTITY, filters={"process_map": ctx.map}, fields=["entity", "label", "sequence", "template_json"])}
+	out_rows = []
+	for r in sorted(rows, key=lambda r: ((meta.get(r["entity"]) or {}).get("sequence") or 99, r["entity"])):
+		row = {**r, "label": (meta.get(r["entity"]) or {}).get("label") or r["entity"]}
+		if ctx.view == "builder" and meta.get(r["entity"]) and meta[r["entity"]].template_json:
+			t = json.loads(meta[r["entity"]].template_json)
+			row["template"] = {
+				"columns": len(t["columns"]),
+				"mandatory": [c["label"] for c in t["columns"] if c["reqd"]],
+				"child_tables": {k: len(v["columns"]) for k, v in t["child_tables"].items()},
+			}
+		out_rows.append(row)
+	out = {"rows": out_rows}
+	if not out_rows and not _curated(ctx)["curated"]:
+		out["note"] = "Catalog not curated for this cycle: add migration entities by hand"
+	return out

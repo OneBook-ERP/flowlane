@@ -780,3 +780,133 @@ def draft_setting_choices(map: str) -> dict:
 	_can_write()
 	_intel_map(map)
 	return {"created": settings.draft_choices(map)}
+
+
+# ---------------------------------------------------------------- inventories (Plan 13, §9–11)
+
+OUTPUT_WRITABLE = ("use", "requirement", "notes", "step_code")
+INTEGRATION_WRITABLE = ("direction", "system", "trigger", "payload", "frequency", "error_handling", "owner_user", "owner_name", "step_code", "requirement", "status")
+ENTITY_WRITABLE = ("label", "sequence", "source_system", "volume", "cleansing_owner", "cut_off", "checks", "method", "requirement")
+
+
+def _save_row(doctype: str, values: dict, writable: tuple, create_keys: tuple = ()) -> frappe.model.document.Document:
+	"""Update the writable fields of an existing row, or insert one (create keys + writable); server fields are ignored."""
+	if values.get("name"):
+		row = frappe.get_doc(doctype, values["name"])
+		_intel_map(row.process_map)
+		row.update({k: values[k] for k in writable if k in values})
+	else:
+		_intel_map(values.get("process_map"))
+		row = frappe.get_doc({"doctype": doctype, "process_map": values.get("process_map"), **{k: values[k] for k in (*create_keys, *writable) if k in values}})
+	with intel_write():
+		row.save(ignore_permissions=True)
+	return row
+
+
+@frappe.whitelist()
+def get_outputs(map: str) -> dict:
+	"""§9: the AUTO inventory of the design's step DocTypes merged with its choices."""
+	from flowlane.intel.register import inventories
+
+	_can_read()
+	m = _intel_map(map)
+	return {"map": map, "cycle": m.intel_cycle, "company": m.intel_company, "can_write": design_api._has_write(), "rows": inventories.output_inventory(map), "requirements": _req_options(map)}
+
+
+@frappe.whitelist(methods=["POST"])
+def save_output(doc) -> dict:
+	from flowlane.intel.register import inventories
+
+	_can_write()
+	return _save_row(inventories.OUTPUT, _values(doc), OUTPUT_WRITABLE, ("output_type", "ref_name")).as_dict()
+
+
+@frappe.whitelist(methods=["POST"])
+def draft_outputs(map: str) -> dict:
+	from flowlane.intel.register import inventories
+
+	_can_write()
+	_intel_map(map)
+	return {"created": inventories.draft_outputs(map)}
+
+
+@frappe.whitelist()
+def list_integrations(map: str) -> dict:
+	"""§10: the register, plus (builder roles) the webhooks found on the step DocTypes as a prefill."""
+	from flowlane.intel.register import inventories
+
+	_can_read()
+	m = _intel_map(map)
+	builder = design_api._has_write()
+	rows = frappe.get_all(inventories.INTEGRATION, filters={"process_map": map}, fields=["*"], order_by="int_id asc")
+	for r in rows:
+		r["warnings"] = inventories.integration_warnings(r)
+		if not builder:
+			r.pop("owner_user", None)
+	return {
+		"map": map,
+		"cycle": m.intel_cycle,
+		"company": m.intel_company,
+		"can_write": builder,
+		"rows": rows,
+		"found": inventories.webhook_integrations(map) if builder else [],  # webhook hosts: builder roles only (R63a)
+		"requirements": _req_options(map),
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def save_integration(doc) -> dict:
+	from flowlane.intel.register import inventories
+
+	_can_write()
+	values = _values(doc)
+	row = _save_row(inventories.INTEGRATION, values, INTEGRATION_WRITABLE, ("source_ref",) if not values.get("name") else ())
+	return {**row.as_dict(), "warnings": inventories.integration_warnings(row)}
+
+
+@frappe.whitelist()
+def list_migration(map: str) -> dict:
+	"""§11: the design's migration entities with their AUTO templates."""
+	from flowlane.intel.catalog.onebook import design_info
+	from flowlane.intel.register import inventories
+
+	_can_read()
+	m = _intel_map(map)
+	rows = frappe.get_all(inventories.ENTITY, filters={"process_map": map}, fields=["*"], order_by="sequence asc, creation asc")
+	for r in rows:
+		r["template"] = json.loads(r.pop("template_json") or "null")
+	return {"map": map, "cycle": m.intel_cycle, "company": m.intel_company, "can_write": design_api._has_write(), "rows": rows, "catalog": design_info(map), "requirements": _req_options(map)}
+
+
+@frappe.whitelist(methods=["POST"])
+def save_migration_entity(doc) -> dict:
+	from flowlane.intel.register import inventories
+
+	_can_write()
+	return _save_row(inventories.ENTITY, _values(doc), ENTITY_WRITABLE, ("entity",)).as_dict()
+
+
+@frappe.whitelist(methods=["POST"])
+def draft_migration(map: str) -> dict:
+	from flowlane.intel.register import inventories
+
+	_can_write()
+	_intel_map(map)
+	return {"created": inventories.draft_migration(map)}
+
+
+@frappe.whitelist()
+def download_migration_template(doctype: str) -> None:
+	"""A CSV header row as Data Import reads it (columns derived from the site meta)."""
+	from flowlane.intel.register import inventories
+
+	_can_read()
+	if not frappe.db.exists("DocType", doctype) or frappe.get_meta(doctype).istable:
+		frappe.throw(frappe._("{0} is not a DocType that can be imported").format(doctype))
+	frappe.response["type"] = "download"
+	frappe.response["filename"] = f"{frappe.scrub(doctype)}_template.csv"
+	frappe.response["filecontent"] = inventories.template_csv(doctype)
+
+
+def _req_options(map: str) -> list[dict]:
+	return frappe.get_all(REQUIREMENT, filters={"process_map": map, "disposition": ["!=", "Rejected"]}, fields=["name", "req_id", "story", "disposition"], order_by="seq asc")

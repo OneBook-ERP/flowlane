@@ -112,7 +112,9 @@ def _loaders() -> list:
 	from flowlane.intel.acceptance import library
 	from flowlane.intel.catalog import settings
 
-	return [("settings", settings.load_seed), ("tests", library.load_seed)]
+	from flowlane.intel.register import inventories
+
+	return [("settings", settings.load_seed), ("tests", library.load_seed), ("migration", inventories.load_seed)]
 
 
 def rows_of(filename: str) -> list[dict]:

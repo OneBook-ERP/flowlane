@@ -1,0 +1,11 @@
+[
+ {"entity": "Customer Group", "label": "Customer groups", "why": "Customers link to a group; load groups first.", "default_method": "D1"},
+ {"entity": "Territory", "label": "Territories", "why": "Customers and sales reports link to a territory.", "default_method": "D1"},
+ {"entity": "Customer", "label": "Customers", "why": "Every sales document names a customer; tax IDs, credit limits and payment terms come with it.", "default_method": "D1"},
+ {"entity": "Address", "label": "Customer addresses", "why": "Billing and shipping addresses drive tax and e-invoices.", "default_method": "D1"},
+ {"entity": "Contact", "label": "Customer contacts", "why": "Who receives quotations, invoices and statements.", "default_method": "D1"},
+ {"entity": "Item", "label": "Items", "why": "Every sales line names an item with its unit and stock settings.", "default_method": "D1"},
+ {"entity": "Item Price", "label": "Selling prices", "why": "Prices on the selling price list.", "default_method": "D1"},
+ {"entity": "Sales Order", "label": "Open sales orders", "why": "Orders not yet fully delivered or billed at cut-off, so deliveries and invoices can follow in ERPNext.", "default_method": "D1"},
+ {"entity": "Sales Invoice", "label": "Opening sales invoices", "why": "Unpaid customer invoices at cut-off (opening entries), so receipts can be matched.", "default_method": "D1"}
+]

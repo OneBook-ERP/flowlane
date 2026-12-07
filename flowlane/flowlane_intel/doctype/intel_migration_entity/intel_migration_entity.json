@@ -1,0 +1,138 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-08 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "process_map",
+  "entity",
+  "label",
+  "sequence",
+  "source_system",
+  "volume",
+  "cleansing_owner",
+  "cut_off",
+  "checks",
+  "method",
+  "requirement",
+  "template_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "process_map",
+   "fieldtype": "Link",
+   "label": "Process Map",
+   "options": "Flowlane Process Map",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "entity",
+   "fieldtype": "Link",
+   "label": "Entity",
+   "options": "DocType",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "label",
+   "fieldtype": "Data",
+   "label": "Label"
+  },
+  {
+   "fieldname": "sequence",
+   "fieldtype": "Int",
+   "label": "Sequence"
+  },
+  {
+   "fieldname": "source_system",
+   "fieldtype": "Data",
+   "label": "Source System",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "volume",
+   "fieldtype": "Int",
+   "label": "Volume",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "cleansing_owner",
+   "fieldtype": "Data",
+   "label": "Cleansing Owner"
+  },
+  {
+   "fieldname": "cut_off",
+   "fieldtype": "Data",
+   "label": "Cut-off"
+  },
+  {
+   "fieldname": "checks",
+   "fieldtype": "Small Text",
+   "label": "Checks"
+  },
+  {
+   "fieldname": "method",
+   "fieldtype": "Select",
+   "label": "Method",
+   "options": "D1\nD2",
+   "default": "D1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "requirement",
+   "fieldtype": "Link",
+   "label": "Requirement",
+   "options": "Intel Requirement",
+   "description": "Required for a scripted transform (D2)"
+  },
+  {
+   "fieldname": "template_json",
+   "fieldtype": "Long Text",
+   "label": "Template (AUTO)",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 0,
+ "links": [],
+ "modified": "2026-12-08 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Flowlane Intel",
+ "name": "Intel Migration Entity",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "Intel Consultant",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Intel Approver"
+  },
+  {
+   "read": 1,
+   "role": "Process Analyst"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

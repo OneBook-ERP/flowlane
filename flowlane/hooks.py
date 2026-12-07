@@ -179,6 +179,9 @@ doc_events = {
 	"Intel Build Artefact": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
 	"Intel UAT Run": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
 	"Intel Setting Choice": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
+	"Intel Output Item": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
+	"Intel Integration": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
+	"Intel Migration Entity": {"validate": "flowlane.intel.design.guard.validate_map_entity"},
 }
 # doc_events = {
 # 	"*": {

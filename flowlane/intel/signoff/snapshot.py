@@ -20,7 +20,7 @@ OVERALL_SECTIONS = ("steps", "connections", "rules", "roles", "gaps", "scope", "
 # of this schema are listed in SINCE_SCHEMA with 5. Schema 1–4 snapshots build exactly as before.
 SNAPSHOT_SCHEMA = 4
 # key -> first schema that emits it; Plans 12 and 13 add keys here and raise SNAPSHOT_SCHEMA
-SINCE_SCHEMA = {"schema": 2, "step_cards": 2, "stage": 3, "context": 3, "base_hash": 3, "requirements": 3, "gap_elements": 3, "tests": 4, "catalog": 5, "settings": 5}
+SINCE_SCHEMA = {"schema": 2, "step_cards": 2, "stage": 3, "context": 3, "base_hash": 3, "requirements": 3, "gap_elements": 3, "tests": 4, "catalog": 5, "settings": 5, "outputs": 5, "integrations": 5, "migration": 5}
 STAGES = ("A", "B")
 UNTIL_SCHEMA = {"gaps": 2}  # key -> last schema that emits it
 AUTO = object()
@@ -38,6 +38,9 @@ ROW_SINCE = {
 	"context": dict.fromkeys(("kind", "text", "measure", "sequence"), 3),
 	"tests": dict.fromkeys(("test_id", "kind", "req_id", "gap_id", "std_id", "step_code", "title", "scenario", "test_data", "negative"), 4),
 	"settings": dict.fromkeys(("setting", "chosen_value", "recommended_value", "reason"), 5),
+	"outputs": dict.fromkeys(("output_type", "ref_name", "use", "step_code", "req_id"), 5),
+	"integrations": dict.fromkeys(("int_id", "direction", "system", "trigger", "payload", "frequency", "error_handling", "owner_name", "req_id", "status"), 5),
+	"migration": dict.fromkeys(("entity", "source_system", "volume", "cleansing_owner", "cut_off", "checks", "method", "req_id"), 5),
 }
 
 
@@ -148,7 +151,21 @@ def _stage_b(map: str, schema: int, base_hash) -> dict:
 		snap["gap_elements"] = [{k: values(e).get(k) for k in row_keys("gap_elements", schema)} for e in elements]
 	if emits("tests", schema):
 		snap["tests"] = _tests(map, schema)
+	for key, rows in _inventories(map, schema):  # schema 5: §9–11 business fields (template_json stays builder-side)
+		snap[key] = [{k: r.get(k) for k in row_keys(key, schema)} for r in rows]
 	return snap
+
+
+B_INVENTORIES = ("outputs", "integrations", "migration")
+
+
+def _inventories(map: str, schema: int):
+	from flowlane.intel.register import inventories
+
+	readers = {"outputs": inventories.snapshot_outputs, "integrations": inventories.snapshot_integrations, "migration": inventories.snapshot_migration}
+	for key in B_INVENTORIES:
+		if emits(key, schema):
+			yield key, readers[key](map)
 
 
 def _tests(map: str, schema: int) -> list[dict]:
@@ -393,6 +410,9 @@ def _b_slices(snap: dict) -> dict[str, dict]:
 
 	out = {lane: piece(lane) for lane in lanes}
 	out[OVERALL] = {**piece(None), "base_hash": snap.get("base_hash")}
+	for key in B_INVENTORIES:  # schema 5: the inventories are signed on the Overall lane
+		if key in snap:
+			out[OVERALL][key] = snap[key]
 	return out
 
 

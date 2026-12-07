@@ -66,7 +66,22 @@
 {% elif s.key == "settings" %}
  <table><tr><th>Step</th><th>Rule</th><th>Type</th></tr>{% for r in c.rules %}<tr><td>{{ r.step }}</td><td>{{ r.text }}</td><td>{{ r.type }}</td></tr>{% endfor %}</table>
  {% if c.gates %}<h3>Settings that switch the flow</h3><ul>{% for g in c.gates %}<li>{{ g.gate }}: {{ g["from"] }} → {{ g["to"] }} ({{ "open" if g.open else "closed" }})</li>{% endfor %}</ul>{% endif %}
- <p class="placeholder">{{ c.note }}</p>
+ {% if c.settings %}<h3>Settings and the client's choices</h3>
+ <table><tr><th>Setting</th><th>Choice</th><th>OneBook recommends</th><th>Reason</th></tr>
+ {% for r in c.settings %}<tr><td>{{ r.label }}{% if r.flow_effect %}<br><span class="small muted">{{ r.flow_effect }}</span>{% endif %}</td><td>{{ r.chosen_value or "" }}{% if r.deviates %} <span class="tag">differs</span>{% endif %}</td><td>{{ r.recommended_value or "" }}</td><td>{{ r.reason or "" }}</td></tr>{% endfor %}</table>{% endif %}
+ {% if c.note %}<p class="placeholder">{{ c.note }}</p>{% endif %}
+{% elif s.key == "outputs" %}
+ {% if c.note %}<p class="placeholder">{{ c.note }}</p>{% endif %}
+ {% for g in c.groups %}<h3>{{ g.output_type }}</h3><table><tr><th>Name</th><th>Use</th><th>Step</th><th>Requirement</th></tr>
+ {% for i in g["items"] %}<tr><td>{{ i.ref_name }}{% if i.origin %} <span class="tag">{{ i.origin }}</span>{% endif %}</td><td>{{ i.use or "" }}</td><td class="el">{{ i.step_code or "" }}</td><td class="el">{{ i.req_id or "" }}</td></tr>{% endfor %}</table>{% endfor %}
+{% elif s.key == "integrations" %}
+ {% if c.note %}<p class="placeholder">{{ c.note }}</p>{% endif %}
+ {% if c.rows %}<table><tr><th>ID</th><th>Direction</th><th>System</th><th>Trigger · payload</th><th>Frequency</th><th>Errors</th><th>Owner</th><th>Status</th></tr>
+ {% for r in c.rows %}<tr><td class="el">{{ r.int_id }}</td><td>{{ r.direction or "" }}</td><td>{{ r.system or "" }}</td><td>{{ r.trigger or "" }}{% if r.payload %} · {{ r.payload }}{% endif %}</td><td>{{ r.frequency or "" }}</td><td>{{ r.error_handling or "" }}</td><td>{{ r.owner_name or "" }}</td><td>{{ r.status or "" }}{% if r.req_id %}<br><span class="el">{{ r.req_id }}</span>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+{% elif s.key == "migration" %}
+ {% if c.note %}<p class="placeholder">{{ c.note }}</p>{% endif %}
+ {% if c.rows %}<table><tr><th>Data</th><th>Source</th><th>Volume</th><th>Cleansing owner</th><th>Cut-off</th><th>Checks</th><th>Method</th></tr>
+ {% for r in c.rows %}<tr><td>{{ r.label }}</td><td>{{ r.source_system or "" }}</td><td>{{ r.volume or "" }}</td><td>{{ r.cleansing_owner or "" }}</td><td>{{ r.cut_off or "" }}</td><td>{{ r.checks or "" }}</td><td>{{ "Import as is" if r.method == "D1" else "Transform first" if r.method == "D2" else (r.method or "") }}{% if r.req_id %}<br><span class="el">{{ r.req_id }}</span>{% endif %}</td></tr>{% endfor %}</table>{% endif %}
 {% elif s.key == "roles" %}
  {% for lane, rows in c.lanes.items() %}<h3>{{ lane }}</h3><ul class="small">{% for r in rows %}<li>{{ r.action }} {{ r.doctype }}{% if r.roles %} <span class="muted">({{ r.roles }})</span>{% endif %}</li>{% endfor %}</ul>{% endfor %}
 {% elif s.key == "register" %}

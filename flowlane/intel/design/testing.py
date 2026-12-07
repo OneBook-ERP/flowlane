@@ -11,7 +11,7 @@ TEST_COMPANY = "_Test Intel Co"
 TEST_COMPANY_2 = "_Test Intel Co 2"
 TEST_COMPANIES = (TEST_COMPANY, TEST_COMPANY_2)
 PURGE_FLAG = "intel_register_purge"
-MAP_CHILDREN = ("Intel Setting Choice", "Intel UAT Run", "Intel Build Artefact", "Intel Acceptance Test", "Intel Gap", "Intel Requirement", "Intel Rule", "Intel Role Matrix Row", "Intel Scope Item", "Intel Context Item", "Intel Decision", "Flowlane Map Step")
+MAP_CHILDREN = ("Intel Output Item", "Intel Integration", "Intel Migration Entity", "Intel Setting Choice", "Intel UAT Run", "Intel Build Artefact", "Intel Acceptance Test", "Intel Gap", "Intel Requirement", "Intel Rule", "Intel Role Matrix Row", "Intel Scope Item", "Intel Context Item", "Intel Decision", "Flowlane Map Step")
 
 
 def ensure_test_company(name: str = TEST_COMPANY, abbr: str = "TIC") -> str:

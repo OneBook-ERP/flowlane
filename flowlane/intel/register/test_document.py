@@ -24,9 +24,8 @@ class TestDocument(StageTestCase):
 		self.assertTrue(model["meta"]["draft"])
 		by_no = {s["no"]: s for s in model["sections"]}
 		self.assertEqual(sorted(by_no), [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13])
-		for no in (9, 10, 11):
-			self.assertEqual(by_no[no]["content"], {"built": False, "note": "Not in scope of this version"})
-			self.assertFalse(by_no[no]["built"])
+		for no in (9, 10, 11):  # Plan 13: the inventories are built (empty until the design records outputs, etc.)
+			self.assertTrue(by_no[no]["built"])
 		# Plan 12: §12 shows the Ready tests a B would sign, §13 the latest UAT run (none yet)
 		self.assertEqual([t["test_id"] for t in by_no[12]["content"]["tests"]], ["TIC-P2P-T001a"])
 		self.assertEqual(by_no[12]["content"]["tests"][0]["gap_id"], el["gap_id"])
@@ -91,4 +90,4 @@ class TestDocument(StageTestCase):
 		html = render_document_html(self.map)
 		self.assertIn(req["req_id"], html)
 		self.assertIn("Draft — not signed", html)
-		self.assertIn("Not in scope of this version", html)
+		self.assertIn("11. Data migration", html)  # Plan 13: §9–11 are built; nothing left "not in scope" for P2P
