@@ -38,3 +38,8 @@ class TestTrace(UatTestCase):
 		po = [r for r in rows if r["step_code"] == "P2P.04.01"]
 		self.assertEqual([(r["req_id"], r["gap_id"], r["test_ids"], r["note"]) for r in po], [(req["req_id"], el["gap_id"], ["TIC-P2P-T001a"], None)])
 		self.assertEqual(len([r for r in rows if r["note"] == trace.NO_REQUIREMENT]), len(steps) - 1)
+
+	def test_csv_cells_never_run_as_formulas(self):
+		self.assertEqual([trace._cell(v) for v in ("=HYPERLINK(\"x\")", "+1", "-2", "@SUM(A1)", "plain", None, 3)], ["'=HYPERLINK(\"x\")", "'+1", "'-2", "'@SUM(A1)", "plain", "", "3"])
+		row = {"step_code": "P2P.04.01", "step_name": "=cmd|' /C calc'!A0", "artefacts": [], "test_ids": [], "note": None}
+		self.assertIn("'=cmd", trace.to_csv([row]))

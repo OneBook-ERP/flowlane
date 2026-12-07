@@ -78,6 +78,9 @@ def _links(doc) -> None:
 	if doc.kind == "Standard":
 		if not doc.std_test:
 			frappe.throw(frappe._("A standard test names its library test"))
+		cycle = frappe.db.get_value("Intel Standard Test", doc.std_test, "cycle")
+		if cycle != frappe.db.get_value("Flowlane Process Map", doc.process_map, "intel_cycle"):
+			frappe.throw(frappe._("Library test {0} is not of this design's cycle").format(doc.std_test))
 		doc.requirement = doc.gap = None
 		return
 	if doc.gap:

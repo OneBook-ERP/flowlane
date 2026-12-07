@@ -24,8 +24,12 @@ PACK = "Intel Signed Pack"
 ARTEFACT = "Intel Build Artefact"
 APPROVER_ROLE = "Intel Approver"
 RESULTS = ("Not run", "Pass", "Fail", "Blocked")
-RESULT_FIELDS = ("result", "tested_on", "evidence", "attachment", "defect_ref", "defect_severity", "defect_open", "exception_note")
+RESULT_FIELDS = ("result", "tested_on", "evidence", "attachment", "defect_ref", "defect_severity", "defect_open")  # the tester's
+OWNER_FIELDS = ("exception_note", "exception_by")  # the business owner's (R117)
 SERVER_FIELDS = ("status", "a_pack", "b_pack", "started_on", "signed_on", "results_hash")
+START_FROZEN = ("process_map", "business_owner", "window_from", "window_to")  # fixed once the run starts (R119)
+BUILDER_ROLES = ("Intel Consultant", "Intel Senior Consultant")  # the implementation side: never the business owner
+NOTHING_TO_BUILD = ("S0", "S1", "P1")  # as completeness (R113): standard as is, a setting, a process change
 # (kind, auto_key or "", text): auto criteria are evaluated by the server, manual ones ticked by a person (R106)
 DEFAULT_CRITERIA = (
 	("Entry", "a_signed", "Stage A is signed and still current"),
@@ -36,10 +40,11 @@ DEFAULT_CRITERIA = (
 	("Entry", "", "Test data is loaded in the UAT environment"),
 	("Exit", "all_results", "Every test has a result"),
 	("Exit", "no_open_p1_p2", "No open P1 or P2 defect"),
-	("Exit", "p3_excepted", "Every open P3 defect has an exception note"),
+	("Exit", "p3_excepted", "Every open P3 / P4 defect and Blocked test has an exception accepted by the business owner"),
 	("Exit", "", "The business owner accepts the result"),
 )
 OWNER_ACCEPTS = "The business owner accepts the result"
+AUTO_KEYS = {key for _, key, _ in DEFAULT_CRITERIA if key}
 MINE_FIRST = "Mining has not run since the UAT window opened: mine the UAT site first"
 
 
@@ -48,17 +53,21 @@ MINE_FIRST = "Mining has not run since the UAT window opened: mine the UAT site 
 
 def exit_findings(results: list[dict]) -> list[str]:
 	"""Why the exit criteria fail, from result rows ({test_id, result, defect_ref, defect_severity, defect_open,
-	exception_note}); empty = met."""
+	exception_note, exception_by}); empty = met. R117: an open P1 / P2 failure always blocks; an open P3 / P4 failure
+	and a Blocked test (not executed, any severity) block unless the business owner accepted an exception."""
 	out = []
 	not_run = [r["test_id"] for r in results if (r.get("result") or "Not run") == "Not run"]
 	if not_run:
 		out.append(f"Not run: {', '.join(not_run)}")
-	blocking = [f"{r['test_id']} ({r.get('defect_ref')} {r.get('defect_severity')})" for r in results if r.get("defect_open") and r.get("defect_severity") in ("P1", "P2")]
+	failing = [r for r in results if r.get("result") == "Fail" and r.get("defect_open")]
+	blocking = [f"{r['test_id']} ({r.get('defect_ref')} {r.get('defect_severity')})" for r in failing if r.get("defect_severity") in ("P1", "P2")]
 	if blocking:
 		out.append(f"Open P1 / P2 defects: {', '.join(blocking)}")
-	bare = [f"{r['test_id']} ({r.get('defect_ref')})" for r in results if r.get("defect_open") and r.get("defect_severity") == "P3" and not (r.get("exception_note") or "").strip()]
+	excepted = lambda r: bool((r.get("exception_note") or "").strip() and r.get("exception_by"))  # noqa: E731
+	bare = [f"{r['test_id']} ({r.get('defect_ref')} {r.get('defect_severity')})" for r in failing if r.get("defect_severity") in ("P3", "P4") and not excepted(r)]
+	bare += [f"{r['test_id']} (Blocked: {r.get('defect_ref')})" for r in results if r.get("result") == "Blocked" and not excepted(r)]
 	if bare:
-		out.append(f"Open P3 defects without an exception note: {', '.join(bare)}")
+		out.append(f"Open P3 / P4 defects or Blocked tests without an exception accepted by the business owner: {', '.join(bare)}")
 	return out
 
 
@@ -107,12 +116,35 @@ def _node(text: str) -> str | None:
 	return text.replace(" · ", "·")
 
 
-def results_hash(results: list[dict]) -> str:
+HASH_ROW_KEYS = ("test_id", "tester", "tested_on", "result", "defect_ref", "defect_severity", "defect_open", "exception_note", "exception_by")
+
+
+def results_hash(run_id: str, a_hash: str | None, b_hash: str | None, results: list[dict]) -> str:
+	"""What the business owner signs (R120): the run, the A and B packs it tested and every row (tester, date, result,
+	defect, severity, exception)."""
 	from flowlane.intel.signoff.snapshot import content_hash
 
-	keys = ("test_id", "result", "defect_ref", "defect_severity", "exception_note")
-	rows = sorted(({k: (r.get(k) or None) for k in keys} for r in results), key=lambda r: r["test_id"])
-	return content_hash({"results": rows})
+	norm = lambda v: str(v) if v not in (None, "", 0) else None  # noqa: E731  (dates and checks as text)
+	rows = sorted(({k: norm(r.get(k)) for k in HASH_ROW_KEYS} for r in results), key=lambda r: r["test_id"])
+	return content_hash({"run_id": run_id, "a_hash": a_hash, "b_hash": b_hash, "results": rows})
+
+
+def run_hash(doc) -> str:
+	pack_hash = lambda name: frappe.db.get_value(PACK, name, "content_hash") if name else None  # noqa: E731
+	return results_hash(doc.run_id, pack_hash(doc.a_pack), pack_hash(doc.b_pack), [r.as_dict() for r in doc.results])
+
+
+def intact(doc) -> bool | None:
+	"""For a signed run: do its rows (as stored now) still hash to the signature? None when not signed."""
+	if doc.status != "Signed":
+		return None
+	return run_hash(doc) == doc.results_hash
+
+
+def verify_signed_runs(map: str | None = None) -> list[str]:
+	"""Signed runs whose stored rows no longer match their signature (R120); empty = all intact."""
+	filters = {"status": "Signed", **({"process_map": map} if map else {})}
+	return [n for n in frappe.get_all(RUN, filters=filters, pluck="name", order_by="name asc") if not intact(frappe.get_doc(RUN, n))]
 
 
 # ---------------------------------------------------------------- controller
@@ -138,14 +170,25 @@ def validate_run(doc) -> None:
 		if not doc.get("criteria"):
 			for kind, key, text in DEFAULT_CRITERIA:
 				doc.append("criteria", {"kind": kind, "auto_key": key or None, "text": text})
-	if doc.business_owner and APPROVER_ROLE not in frappe.get_roles(doc.business_owner):
-		frappe.throw(frappe._("The business owner {0} must be an Intel Approver").format(doc.business_owner))
+		for c in doc.criteria:
+			if c.auto_key and c.auto_key not in AUTO_KEYS:
+				frappe.throw(frappe._("Unknown automatic criterion {0}").format(c.auto_key))
+			c.checked_by = None if c.auto_key or not c.met else frappe.session.user
+	_check_owner(doc)
 	if doc.window_from and doc.window_to and getdate(doc.window_to) < getdate(doc.window_from):
 		frappe.throw(frappe._("The UAT window ends before it starts"))
-	if before is None or server:
+	if before is None or frappe.flags.get(PURGE_FLAG):
 		return
-	if before.status == "Signed":
-		frappe.throw(frappe._("UAT run {0} is signed: its results are frozen").format(doc.run_id))
+	if before.status == "Signed" and not doc.flags.get("via_reopen"):
+		frappe.throw(frappe._("UAT run {0} is signed: its results are frozen (reopen it to change them)").format(doc.run_id))
+	if str(before.process_map or "") != str(doc.process_map or ""):
+		frappe.throw(frappe._("A UAT run stays on its design"), frappe.PermissionError)
+	if before.status != "Planned":
+		moved = [f for f in START_FROZEN if str(before.get(f) or "") != str(doc.get(f) or "")]
+		if moved:
+			frappe.throw(frappe._("{0} of a UAT run cannot change once it has started").format(", ".join(moved)), frappe.PermissionError)
+	if server:
+		return
 	changed = [f for f in SERVER_FIELDS if str(before.get(f) or "") != str(doc.get(f) or "")]
 	if changed:
 		frappe.throw(frappe._("{0} of a UAT run is set by the server").format(", ".join(changed)), frappe.PermissionError)
@@ -153,17 +196,42 @@ def validate_run(doc) -> None:
 	_guard_results(doc, before)
 
 
+def _check_owner(doc) -> None:
+	"""The business owner is a client-side Intel Approver, never someone on the implementation side (R119)."""
+	if not doc.business_owner:
+		return
+	roles = set(frappe.get_roles(doc.business_owner))
+	if APPROVER_ROLE not in roles:
+		frappe.throw(frappe._("The business owner {0} must be an Intel Approver").format(doc.business_owner))
+	if roles & set(BUILDER_ROLES) and doc.business_owner != "Administrator":
+		frappe.throw(frappe._("The business owner {0} is on the implementation team (Intel Consultant): choose a client approver").format(doc.business_owner))
+	if any(r.tester == doc.business_owner for r in doc.results):
+		frappe.throw(frappe._("The business owner cannot also be a tester"))
+
+
+def check_tester(user: str | None, owner: str | None) -> None:
+	if not user:
+		frappe.throw(frappe._("Name a tester"))
+	if user == owner:
+		frappe.throw(frappe._("The business owner {0} cannot also be a tester").format(user))
+	if not frappe.db.get_value("User", {"name": user, "enabled": 1, "user_type": "System User"}):
+		frappe.throw(frappe._("Tester {0} is not an enabled system user").format(user))
+
+
 def _guard_criteria(doc, before) -> None:
-	"""Auto criteria are the server's; a manual tick records who checked it."""
+	"""Auto criteria are the server's; a manual tick records who checked it — the server sets `checked_by`."""
 	old = {c.name: c for c in before.criteria}
 	for c in doc.criteria:
 		prev = old.get(c.name)
 		if prev and prev.auto_key:
 			c.kind, c.auto_key, c.text, c.met, c.evidence, c.checked_by = prev.kind, prev.auto_key, prev.text, prev.met, prev.evidence, prev.checked_by
-		elif c.auto_key and not prev:
+			continue
+		if c.auto_key:
 			frappe.throw(frappe._("Automatic criteria come from the server"))
-		elif prev is None or (prev.met or 0) != (c.met or 0) or (prev.evidence or "") != (c.evidence or ""):
+		if prev is None or (prev.met or 0) != (c.met or 0) or (prev.evidence or "") != (c.evidence or ""):
 			c.checked_by = frappe.session.user if c.met else None
+		else:
+			c.checked_by = prev.checked_by
 	gone = [c.text for c in before.criteria if c.auto_key and c.name not in {x.name for x in doc.criteria}]
 	if gone:
 		frappe.throw(frappe._("Automatic criteria cannot be removed: {0}").format(", ".join(gone)))
@@ -180,11 +248,14 @@ def _guard_results(doc, before) -> None:
 			frappe.throw(frappe._("Row {0}: the test and its mined evidence are set by the server").format(r.idx), frappe.PermissionError)
 		if any(str(prev.get(f) or "") != str(r.get(f) or "") for f in RESULT_FIELDS) and r.tester != frappe.session.user:
 			frappe.throw(frappe._("Only the tester ({0}) records the result of {1}").format(r.tester or "-", r.test_id), frappe.PermissionError)
+		if any(str(prev.get(f) or "") != str(r.get(f) or "") for f in OWNER_FIELDS) and frappe.session.user != doc.business_owner:
+			frappe.throw(frappe._("Only the business owner accepts an exception ({0})").format(r.test_id), frappe.PermissionError)
 		if prev.tester != r.tester:
 			if (prev.result or "Not run") != "Not run":
 				frappe.throw(frappe._("{0} has a result: its tester cannot change").format(r.test_id))
 			if not set(frappe.get_roles()) & {"Intel Consultant", "System Manager"}:
 				frappe.throw(frappe._("Only a consultant assigns testers"), frappe.PermissionError)
+			check_tester(r.tester, doc.business_owner)
 		_check_row(r)
 
 
@@ -215,6 +286,20 @@ def latest_b(a_pack: str | None) -> str | None:
 	return frappe.db.get_value(PACK, {"base_pack": a_pack, "stage": "B", "status": "Signed"}, "name", order_by="effective_from desc, creation desc")
 
 
+def current_b(a_pack: str | None, map: str) -> tuple[str | None, str | None]:
+	"""(the latest Signed B on `a_pack` when the design still rebuilds to it, why not) — R118: UAT tests what the
+	client signed, so a register or test change after B needs a new B first."""
+	from flowlane.intel.signoff.snapshot import build_snapshot, content_hash, rebuild_args
+
+	b = latest_b(a_pack)
+	if not b:
+		return None, frappe._("No signed stage B on the current stage A")
+	stored, signed_hash = frappe.db.get_value(PACK, b, ["snapshot", "content_hash"])
+	if content_hash(build_snapshot(map, **rebuild_args(json.loads(stored)))) != signed_hash:
+		return None, frappe._("Stage B changed since it was signed (requirements or tests): re-sign B first")
+	return b, None
+
+
 def scope_tests(map: str, b_pack: str | None) -> list[dict]:
 	"""The tests a run covers: those frozen in the signed B (schema 4); a B signed before tests joined the pack (schema
 	3) covers every live test of the design (R107)."""
@@ -235,7 +320,9 @@ def evaluate_criteria(run) -> list[dict]:
 	for c in run.criteria:
 		if not c.auto_key:
 			continue
-		problems = entry.get(c.auto_key, exits.get(c.auto_key, []))
+		problems = entry.get(c.auto_key, exits.get(c.auto_key)) if c.auto_key in AUTO_KEYS else None
+		if problems is None:
+			problems = [frappe._("Unknown automatic criterion {0}").format(c.auto_key)]
 		c.met = 0 if problems else 1
 		c.evidence = "; ".join(problems) if problems else _ok_text(c.auto_key, run)
 		out.append({"key": c.auto_key, "met": bool(c.met), "detail": c.evidence})
@@ -252,11 +339,17 @@ def _ok_text(key: str, run) -> str:
 
 def _entry(run) -> dict:
 	a = run.a_pack if run.status != "Planned" else stages.current_a_pack(run.process_map)
-	b = run.b_pack if run.status != "Planned" else latest_b(a)
+	b, why = (run.b_pack, None) if run.status != "Planned" else current_b(a, run.process_map)
 	run._a_version = f"v{frappe.db.get_value(PACK, a, 'version')}" if a else None
 	run._b_version = f"v{frappe.db.get_value(PACK, b, 'version')}" if b else None
-	out = {"a_signed": [] if a else [frappe._("No current signed stage A")], "b_signed": [] if b else [frappe._("No signed stage B on the current stage A")]}
-	elements = frappe.get_all(GAP, filters={"process_map": run.process_map, "requirement": ["is", "set"], "status": ["!=", "Withdrawn"]}, fields=["name", "gap_id", "status"], order_by="gap_id asc")
+	out = {"a_signed": [] if a else [frappe._("No current signed stage A")], "b_signed": [] if b else [why or frappe._("No signed stage B on the current stage A")]}
+	elements = frappe.get_all(
+		GAP,
+		filters={"process_map": run.process_map, "requirement": ["is", "set"], "status": ["!=", "Withdrawn"]},
+		fields=["name", "gap_id", "status", "fix_type"],
+		order_by="gap_id asc",
+	)
+	elements = [e for e in elements if e.fix_type not in NOTHING_TO_BUILD]  # nothing to build (R113)
 	built = set(frappe.get_all(ARTEFACT, filters={"gap": ["in", [e.name for e in elements] or [""]]}, pluck="gap"))
 	out["gaps_built"] = [f"{e.gap_id} is {e.status}" for e in elements if e.status not in ("Built", "Verified")] + [f"{e.gap_id} has no build artefact" for e in elements if e.name not in built]
 	tests = scope_tests(run.process_map, b)
@@ -274,22 +367,27 @@ def _save(run) -> None:
 
 
 def start(run_name: str, testers: dict | None = None) -> dict:
-	"""Entry criteria met (auto and manual) → In Progress: the current A and its signed B are frozen and each Ready
-	in-scope test gets a Not run row with its tester (`testers`: {test_id: user}, "*" for the rest)."""
+	"""Entry criteria met (auto and manual) → In Progress: the current A and its current signed B are frozen and each
+	Ready in-scope test gets a Not run row with its tester (`testers`: {test_id: user}, "*" for the rest; never the
+	business owner)."""
 	run = frappe.get_doc(RUN, run_name)
 	if run.status != "Planned":
 		frappe.throw(frappe._("{0} is {1}: only a planned run starts").format(run.run_id, run.status))
+	if not run.business_owner:
+		frappe.throw(frappe._("Name the business owner before the run starts"))
 	evaluate_criteria(run)
 	unmet = [c.text + (f" ({c.evidence})" if c.auto_key and c.evidence else "") for c in run.criteria if c.kind == "Entry" and not c.met]
 	if unmet:
 		frappe.throw("<br>".join([frappe._("Entry criteria not met:"), *unmet]), title=frappe._("UAT cannot start"))
 	testers = testers or {}
 	a = stages.current_a_pack(run.process_map)
-	b = latest_b(a)
+	b, _ = current_b(a, run.process_map)
 	tests = [t for t in scope_tests(run.process_map, b) if t.status == "Ready"]
 	missing = [t.test_id for t in tests if not (testers.get(t.test_id) or testers.get("*"))]
 	if missing:
 		frappe.throw(frappe._("Name a tester for {0}").format(", ".join(missing)))
+	for user in {testers.get(t.test_id) or testers.get("*") for t in tests}:
+		check_tester(user, run.business_owner)
 	run.a_pack, run.b_pack, run.started_on, run.status = a, b, now_datetime(), "In Progress"
 	for t in tests:
 		run.append("results", {"test": t.name, "test_id": t.test_id, "tester": testers.get(t.test_id) or testers.get("*"), "result": "Not run"})
@@ -297,7 +395,12 @@ def start(run_name: str, testers: dict | None = None) -> dict:
 	return run.as_dict()
 
 
-def record(run_name: str, test_id: str, result: str, evidence: str = "", defect_ref: str = "", defect_severity: str = "", exception_note: str = "", tested_on=None) -> dict:
+KEEP = object()
+
+
+def record(run_name: str, test_id: str, result: str, evidence=KEEP, defect_ref=KEEP, defect_severity=KEEP, tested_on=None) -> dict:
+	"""The tester's result. A field passed as "" is cleared; one not passed is kept. A new result or severity drops an
+	exception the owner accepted on the earlier one (R117)."""
 	run = frappe.get_doc(RUN, run_name)
 	if run.status not in ("In Progress", "Completed"):
 		frappe.throw(frappe._("{0} is {1}: results are recorded while it is in progress").format(run.run_id, run.status))
@@ -306,25 +409,43 @@ def record(run_name: str, test_id: str, result: str, evidence: str = "", defect_
 		frappe.throw(frappe._("{0} is not in {1}").format(test_id, run.run_id))
 	if row.tester != frappe.session.user:
 		frappe.throw(frappe._("Only the tester ({0}) records the result of {1}").format(row.tester, test_id), frappe.PermissionError)
-	row.update(
-		{
-			"result": result,
-			"evidence": evidence or row.evidence,
-			"defect_ref": defect_ref or row.defect_ref,
-			"defect_severity": defect_severity or row.defect_severity,
-			"exception_note": exception_note or row.exception_note,
-			"tested_on": tested_on or today(),
-		}
-	)
+	before = (row.result, row.defect_severity)
+	for field, value in (("evidence", evidence), ("defect_ref", defect_ref), ("defect_severity", defect_severity)):
+		if value is not KEEP and value is not None:
+			row.set(field, (value or "").strip() or None)
+	row.result, row.tested_on = result, tested_on or today()
+	if result == "Pass":
+		row.defect_severity = row.defect_severity if row.defect_ref else None
+	if (row.result, row.defect_severity) != before:
+		row.exception_note, row.exception_by = None, None
 	_check_row(row)
 	run.status = "Completed" if all(r.result != "Not run" for r in run.results) else "In Progress"
 	_save(run)
 	return row.as_dict()
 
 
+def accept_exception(run_name: str, test_id: str, note: str) -> dict:
+	"""The business owner accepts an open P3 / P4 failure or a Blocked test with a reason (empty note withdraws it).
+	An open P1 / P2 failure is never accepted (R117)."""
+	run = frappe.get_doc(RUN, run_name)
+	if frappe.session.user != run.business_owner:
+		frappe.throw(frappe._("Only the business owner ({0}) accepts an exception").format(run.business_owner or "-"), frappe.PermissionError)
+	if run.status not in ("In Progress", "Completed"):
+		frappe.throw(frappe._("{0} is {1}: exceptions are accepted while it is open").format(run.run_id, run.status))
+	row = next((r for r in run.results if r.test_id == test_id), None)
+	if not row:
+		frappe.throw(frappe._("{0} is not in {1}").format(test_id, run.run_id))
+	note = (note or "").strip()
+	if note and not (row.result == "Blocked" or (row.result == "Fail" and row.defect_open and row.defect_severity in ("P3", "P4"))):
+		frappe.throw(frappe._("{0}: only an open P3 / P4 failure or a Blocked test takes an exception").format(test_id))
+	row.exception_note, row.exception_by = (note, frappe.session.user) if note else (None, None)
+	_save(run)
+	return row.as_dict()
+
+
 def uat_evidence(run_name: str, test_id: str) -> tuple[list[dict], str | None]:
 	"""Mined cases that show the test's expected chain, created by its tester inside the run window: read only and
-	advisory (R109) — the suggestion is kept on the row, the result is never changed."""
+	advisory (R109) — the suggestion is kept on an open run's row, the result is never changed."""
 	run = frappe.get_doc(RUN, run_name)
 	row = next((r for r in run.results if r.test_id == test_id), None)
 	if not row:
@@ -350,10 +471,10 @@ def uat_evidence(run_name: str, test_id: str) -> tuple[list[dict], str | None]:
 		path = path_from_signature(c.path_signature)
 		if owners.get((c.anchor_doctype, c.anchor_name)) == row.tester and chain_observed(expected, path):
 			out.append({"case": c.name, "anchor": {"doctype": c.anchor_doctype, "name": c.anchor_name}, "path": path, "first_ts": str(c.first_ts)})
-	if run.status != "Signed":
+	if run.status in ("In Progress", "Completed"):
 		row.mined_evidence = json.dumps([{"case": e["case"], "anchor": e["anchor"]["name"]} for e in out])
 		_save(run)
-	return out, None
+	return out, None if out else frappe._("No case in the run window shows {0}, created by {1}").format(" → ".join(expected), row.tester)
 
 
 def _owners(cases: list) -> dict:
@@ -368,6 +489,25 @@ def _owners(cases: list) -> dict:
 	return out
 
 
+def sign_blockers(run) -> list[str]:
+	"""Beyond the exit criteria (R118): the run must still test the current A and B, and every Ready test in scope
+	must have a row."""
+	out = []
+	a = stages.current_a_pack(run.process_map)
+	if run.a_pack != a:
+		out.append(frappe._("Stage A changed since the run started: re-sign A and B, then run UAT again"))
+		return out
+	b, why = current_b(a, run.process_map)
+	if run.b_pack != b:
+		out.append(why or frappe._("A newer stage B was signed after the run started: run UAT on it"))
+		return out
+	have = {r.test_id for r in run.results}
+	extra = [t.test_id for t in scope_tests(run.process_map, b) if t.status == "Ready" and t.test_id not in have]
+	if extra:
+		out.append(frappe._("Ready tests not in this run: {0}").format(", ".join(extra)))
+	return out
+
+
 def sign(run_name: str) -> dict:
 	run = frappe.get_doc(RUN, run_name)
 	if frappe.session.user != run.business_owner:
@@ -379,11 +519,34 @@ def sign(run_name: str) -> dict:
 		if c.kind == "Exit" and not c.auto_key and c.text == OWNER_ACCEPTS:
 			c.met, c.checked_by = 1, frappe.session.user  # signing is the owner's acceptance
 	unmet = [c.text + (f" ({c.evidence})" if c.auto_key and c.evidence else "") for c in run.criteria if c.kind == "Exit" and not c.met]
+	unmet += sign_blockers(run)
 	if unmet:
 		frappe.throw("<br>".join([frappe._("Exit criteria not met:"), *unmet]), title=frappe._("UAT cannot be signed"))
-	run.results_hash = results_hash([r.as_dict() for r in run.results])
+	run.results_hash = run_hash(run)
 	run.status, run.signed_on = "Signed", now_datetime()
 	_save(run)
+	return run.as_dict()
+
+
+def reopen(run_name: str, reason: str) -> dict:
+	"""Clear the signature of a signed run so results can change again (the business owner or a consultant, with a
+	reason kept as a comment); the owner signs again afterwards (R120)."""
+	run = frappe.get_doc(RUN, run_name)
+	if run.status != "Signed":
+		frappe.throw(frappe._("{0} is not signed").format(run.run_id))
+	if frappe.session.user != run.business_owner and not set(frappe.get_roles()) & {"Intel Consultant", "System Manager"}:
+		frappe.throw(frappe._("Only the business owner or a consultant reopens a signed run"), frappe.PermissionError)
+	if not (reason or "").strip():
+		frappe.throw(frappe._("Say why the run is reopened"))
+	was = run.results_hash
+	run.status = "Completed" if all(r.result != "Not run" for r in run.results) else "In Progress"
+	run.signed_on, run.results_hash = None, None
+	for c in run.criteria:
+		if c.kind == "Exit" and not c.auto_key and c.text == OWNER_ACCEPTS:
+			c.met, c.checked_by = 0, None
+	run.flags.via_reopen = True
+	_save(run)
+	run.add_comment("Info", frappe._("Reopened by {0}: {1} (signature {2} cleared)").format(frappe.session.user, reason.strip(), (was or "")[:12]))
 	return run.as_dict()
 
 

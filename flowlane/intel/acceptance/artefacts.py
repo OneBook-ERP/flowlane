@@ -266,6 +266,8 @@ def validate_artefact(doc) -> None:
 		doc.commit_ref = doc.commit_ref or doc.ref_name
 	if not doc.ref_name:
 		frappe.throw(frappe._("Name the record, file or commit this artefact is"))
+	if doc.ref_doctype and doc.ref_doctype not in TYPES:  # customisation records only: no probing of other DocTypes
+		frappe.throw(frappe._("{0} is not a customisation record type").format(doc.ref_doctype))
 	if doc.ref_doctype == "Custom DocPerm":
 		if not frappe.db.exists("DocType", doc.ref_name):
 			frappe.throw(frappe._("Custom DocPerm artefacts name the DocType whose permissions were changed"))

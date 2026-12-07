@@ -3,7 +3,9 @@
     bench --site intel.localhost execute flowlane.intel.demo.acceptance_demo.setup
     bench --site intel.localhost execute flowlane.intel.demo.acceptance_demo.teardown
 
-What it builds (idempotent: tests are matched by title, runs by title, artefacts by their record):
+What it builds (idempotent: tests are matched by title, runs by title, artefacts by their record). Every record setup
+creates is listed in a manifest (the `intel_acceptance_demo` default); teardown deletes exactly those and nothing else
+(R122): never a migrated (legacy) test, never a test any B pack holds, never a record someone else made.
 - the standard tests of the library for each design's paths, made Ready;
 - Gherkin tests for every Must requirement and every live gap element, with negative tests for the capex check;
 - build artefacts: G-ID tags in the descriptions / scripts of the Trading P2P customisations (found by a scan) and
@@ -32,7 +34,7 @@ TEST = "Intel Acceptance Test"
 RUN = "Intel UAT Run"
 TESTER, OWNER = "Ravi", "Priya"  # Ravi raised the demo POs (mined evidence is filtered by the anchor's owner)
 P2P_RUN, O2C_RUN = "Capex buying — round 1", "Order to cash — round 1"
-LEGACY = ("GRN print format", "Supplier rating report")
+MANIFEST = "intel_acceptance_demo"  # {"tests": [...], "artefacts": [...], "runs": [...]} — what setup created
 WINDOW = ("2026-11-02", "2026-11-30")  # the demo event log ends on 10 Nov: the window starts early enough to hold cases
 
 
@@ -93,6 +95,19 @@ O2C_LINKS = [
 ]
 
 
+def manifest() -> dict:
+	stored = frappe.db.get_value("DefaultValue", {"parent": "__default", "defkey": MANIFEST}, "defvalue")  # uncached
+	data = json.loads(stored or "{}")
+	return {k: list(data.get(k, [])) for k in ("tests", "artefacts", "runs")}
+
+
+def _remember(kind: str, name: str) -> None:
+	data = manifest()
+	if name not in data[kind]:
+		data[kind].append(name)
+		frappe.db.set_default(MANIFEST, json.dumps(data))
+
+
 def setup(commit: bool = True) -> dict:
 	frappe.set_user("Administrator")
 	tester, owner = _users()
@@ -131,13 +146,16 @@ def _code(map: str) -> str:
 
 
 def _adopt(map: str) -> dict:
-	"""The library's standard tests for the design's paths; the demo makes them Ready."""
+	"""The library's standard tests for the design's paths; the demo makes the ones it created Ready."""
+	have = set(frappe.get_all(TEST, filters={"process_map": map, "kind": "Standard"}, pluck="name"))
 	result = library.adopt(map)
-	with intel_write():
-		for name in frappe.get_all(TEST, filters={"process_map": map, "kind": "Standard", "status": "Draft"}, pluck="name"):
-			doc = frappe.get_doc(TEST, name)
-			doc.status = "Ready"
-			doc.save(ignore_permissions=True)
+	for name in frappe.get_all(TEST, filters={"process_map": map, "kind": "Standard"}, pluck="name"):
+		if name not in have:
+			_remember("tests", name)
+	mine = set(manifest()["tests"])
+	for name in frappe.get_all(TEST, filters={"process_map": map, "kind": "Standard", "status": "Draft"}, pluck="name"):
+		if name in mine:
+			api.save_test({"name": name, "status": "Ready"})
 	return {k: result[k] for k in ("created", "refreshed")}
 
 
@@ -151,10 +169,16 @@ def _tests(map: str, rows: list) -> list[str]:
 		if not name:
 			doc = {"process_map": map, "kind": kind, "gap": gap, "requirement": req, "title": title, "scenario": scenario, "test_data": data, "expected_chain": chain, "status": "Ready"}
 			name = api.save_test({k: v for k, v in doc.items() if v is not None})["name"]
-		elif frappe.db.get_value(TEST, name, "status") == "Draft":  # the migrated gap-list tests (T001a, T002a): reviewed, kept as written
-			api.save_test({"name": name, "status": "Ready"})
+			_remember("tests", name)
+		elif frappe.db.get_value(TEST, name, "status") == "Draft" and _legacy(name):
+			api.save_test({"name": name, "status": "Ready"})  # the migrated gap-list tests (T001a, T002a): reviewed, kept as written
 		out.append(frappe.db.get_value(TEST, name, "test_id"))
 	return out
+
+
+def _legacy(test: str) -> bool:
+	gap = frappe.db.get_value(TEST, test, "gap")
+	return bool(gap and frappe.db.get_value(GAP, gap, "legacy"))
 
 
 def _tag(map: str) -> list[str]:
@@ -184,7 +208,8 @@ def _links(map: str, rows: list) -> list[str]:
 			continue
 		if ref_doctype not in (None, "Other", artefacts.CODE) and not frappe.db.exists(ref_doctype, ref_name):
 			continue
-		artefacts.link(gap_id, kind, ref_doctype, ref_name, note, "feature/portal-sync" if kind == "Commit" else "")
+		made = artefacts.link(gap_id, kind, ref_doctype, ref_name, note, "feature/portal-sync" if kind == "Commit" else "")
+		_remember("artefacts", made["name"])
 		out.append(f"{gap_id}: {kind} {ref_name or note}")
 	return out
 
@@ -228,7 +253,9 @@ def _run(map: str, title: str, owner: str) -> str:
 	name = frappe.db.get_value(RUN, {"process_map": map, "title": title, "status": ["!=", "Abandoned"]})
 	if name:
 		return name
-	return api.save_run({"process_map": map, "title": title, "environment": "UAT copy of production", "window_from": WINDOW[0], "window_to": WINDOW[1], "business_owner": owner})["name"]
+	name = api.save_run({"process_map": map, "title": title, "environment": "UAT copy of production", "window_from": WINDOW[0], "window_to": WINDOW[1], "business_owner": owner})["name"]
+	_remember("runs", name)
+	return name
 
 
 def _tick_manual(run: str) -> None:
@@ -263,7 +290,7 @@ def _p2p_run(map: str, tester: str, owner: str) -> dict:
 					uat.record(run, test_id, "Fail", "PO for 1,20,000 refused although 2,00,000 was left", "DEF-101", "P2", tested_on="2026-11-18")
 					uat.record(run, test_id, "Pass", "Re-tested after the DEF-101 fix: PO submitted", "DEF-101", "P2", tested_on="2026-11-24")
 				elif test_id == p3:
-					uat.record(run, test_id, "Fail", "Budget code prints below the footer on two-page POs", "DEF-104", "P3", "Accepted for go-live: fix in the first support release", tested_on="2026-11-20")
+					uat.record(run, test_id, "Fail", "Budget code prints below the footer on two-page POs", "DEF-104", "P3", tested_on="2026-11-20")
 				else:
 					uat.record(run, test_id, "Pass", "As expected", tested_on=day)
 			if chain_test:
@@ -272,6 +299,8 @@ def _p2p_run(map: str, tester: str, owner: str) -> dict:
 			frappe.set_user("Administrator")
 		frappe.set_user(owner)
 		try:
+			if p3:  # R117: the business owner, not the tester, accepts the P3
+				uat.accept_exception(run, p3, "Accepted for go-live: fix in the first support release")
 			uat.sign(run)
 		finally:
 			frappe.set_user("Administrator")
@@ -297,56 +326,48 @@ def _o2c_run(map: str, tester: str, owner: str) -> dict:
 
 
 def teardown(commit: bool = True) -> dict:
-	"""Remove the demo's runs, manual artefacts and tests that no B pack signed; tags stay in the records (signed A
-	packs include them). Packs are never removed."""
+	"""Delete exactly what setup recorded in its manifest (R122). Kept: tests any B pack holds (whatever its status),
+	migrated (legacy) tests, everything not in the manifest. Tags stay in the records (signed A packs include them),
+	Priya keeps the Intel Approver role. Packs are never removed."""
 	frappe.set_user("Administrator")
+	data = manifest()
 	maps = [_map("P2P", TRADING), _map("O2C", TRADING)]
-	signed = set()
-	for snap in frappe.get_all("Intel Signed Pack", filters={"process_map": ["in", maps], "stage": "B", "status": ["in", ["Signed", "In Review", "Superseded"]]}, pluck="snapshot"):
-		signed |= {t["test_id"] for t in json.loads(snap).get("tests", [])}
-	removed = {"runs": 0, "artefacts": 0, "tests": 0}
+	held = set()
+	for snap in frappe.get_all("Intel Signed Pack", filters={"process_map": ["in", maps], "stage": "B"}, pluck="snapshot"):
+		held |= {t["test_id"] for t in json.loads(snap or "{}").get("tests", [])}
+	removed, kept = {"runs": 0, "artefacts": 0, "tests": 0}, {"runs": [], "artefacts": [], "tests": []}
 	previous = frappe.flags.get(PURGE_FLAG)
 	frappe.flags[PURGE_FLAG] = True
 	try:
 		with intel_write():
-			for name in frappe.get_all(RUN, filters={"process_map": ["in", maps], "title": ["in", [P2P_RUN, O2C_RUN]]}, pluck="name"):
-				frappe.delete_doc(RUN, name, ignore_permissions=True, force=True)
-				removed["runs"] += 1
-			for name in frappe.get_all(artefacts.ARTEFACT, filters={"process_map": ["in", maps], "found_by": "Manual"}, pluck="name"):
-				frappe.delete_doc(artefacts.ARTEFACT, name, ignore_permissions=True, force=True)
-				removed["artefacts"] += 1
-			titles = [r[2] for r in P2P + O2C]
-			for t in frappe.get_all(TEST, filters={"process_map": ["in", maps]}, fields=["name", "test_id", "title", "kind", "status"]):
-				if t.test_id in signed or not (t.title in titles or t.kind == "Standard"):
+			for name in data["runs"]:
+				if frappe.db.exists(RUN, name):
+					frappe.delete_doc(RUN, name, ignore_permissions=True, force=True)
+					removed["runs"] += 1
+			for name in data["artefacts"]:
+				if frappe.db.exists(artefacts.ARTEFACT, name):
+					frappe.delete_doc(artefacts.ARTEFACT, name, ignore_permissions=True, force=True)
+					removed["artefacts"] += 1
+			for name in data["tests"]:
+				if not frappe.db.exists(TEST, name):
 					continue
-				if t.title in LEGACY:  # migrated from the gap list: back to Draft, never deleted
-					frappe.db.set_value(TEST, t.name, "status", "Draft")
+				if frappe.db.get_value(TEST, name, "test_id") in held or _legacy(name):
+					kept["tests"].append(name)
 					continue
-				frappe.delete_doc(TEST, t.name, ignore_permissions=True, force=True)
+				frappe.delete_doc(TEST, name, ignore_permissions=True, force=True)
 				removed["tests"] += 1
-			_reset_letters(maps)
 			_reset_run_series(maps)
 	finally:
 		frappe.flags[PURGE_FLAG] = previous
+	frappe.db.set_default(MANIFEST, json.dumps(kept))
 	if commit:
 		frappe.db.commit()  # nosemgrep: demo data
 	return removed
 
 
 def _reset_run_series(maps: list) -> None:
-	"""The next run of a design continues after its highest remaining run (demo only: runs are never purged otherwise)."""
+	"""The next run of a design continues after its highest remaining run (run IDs are in no signed pack)."""
 	for m in maps:
 		prefix = f"{_code(m)}-UAT"
 		left = [int(r[len(prefix):]) for r in frappe.get_all(RUN, filters={"process_map": m}, pluck="run_id") if r[len(prefix):].isdigit()]
 		frappe.db.sql("update `tabSeries` set current = %s where name = %s", (max(left, default=0), prefix))
-
-
-def _reset_letters(maps: list) -> None:
-	"""After a purge the next test of a requirement continues from its highest remaining letter (demo only)."""
-	key = lambda letter: (len(letter), letter)  # noqa: E731
-	for r in frappe.get_all(REQUIREMENT, filters={"process_map": ["in", maps]}, fields=["name", "req_id", "last_test_letter"]):
-		prefix = r.req_id.replace("-R", "-T")
-		letters = [t[len(prefix):] for t in frappe.get_all(TEST, filters={"requirement": r.name}, pluck="test_id") if t.startswith(prefix)]
-		last = max(letters, key=key) if letters else None
-		if (r.last_test_letter or None) != last:
-			frappe.db.set_value(REQUIREMENT, r.name, "last_test_letter", last, update_modified=False)

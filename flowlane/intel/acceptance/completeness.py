@@ -21,7 +21,7 @@ LABELS = {
 	"GAP_WITHOUT_TEST": "Gap element without a test",
 	"GAP_WITHOUT_ARTEFACT": "Gap element without a build artefact",
 	"UNDOCUMENTED_CUSTOMISATION": "Undocumented",
-	"TEST_WITHOUT_RESULT": "Test without a UAT result",
+	"TEST_WITHOUT_RESULT": "Ready test without a UAT result",
 	"T3_WITHOUT_APPROVAL": "Custom code (T3) without senior approval",
 }
 NOTHING_TO_BUILD = ("S0", "S1", "P1")  # standard as is, a standard setting, a process change: no build artefact
@@ -87,9 +87,14 @@ def check(model: dict) -> list[Finding]:
 			ref = f"{rec['ref'][0]} {rec['ref'][1]}" if rec["ref"][0] != artefacts.CODE else rec["ref"][1]
 			out.append(Finding("UNDOCUMENTED_CUSTOMISATION", ref, f"Undocumented: {rec['kind']} {rec['label']} ({ref})", INFO))
 	run = model.get("latest_run")
-	for r in (run or {}).get("results", []):
-		if (r.get("result") or "Not run") == "Not run":
-			out.append(Finding("TEST_WITHOUT_RESULT", r["test_id"], f"{r['test_id']} has no result in {run['run_id']}", BLOCKER))
+	if run:
+		rows = {r["test_id"]: r for r in run.get("results", [])}
+		for r in rows.values():
+			if (r.get("result") or "Not run") == "Not run":
+				out.append(Finding("TEST_WITHOUT_RESULT", r["test_id"], f"{r['test_id']} has no result in {run['run_id']}", BLOCKER))
+		for t in ready:  # a Ready test added (or made Ready) after the run started (R118)
+			if t["test_id"] not in rows and (run.get("status") != "Planned"):
+				out.append(Finding("TEST_WITHOUT_RESULT", t["test_id"], f"{t['test_id']} is not in {run['run_id']}", BLOCKER))
 	return out
 
 

@@ -5,7 +5,8 @@ from frappe.utils import add_days, getdate
 
 from flowlane.intel.acceptance import artefacts, uat
 from flowlane.intel.api import register as api
-from flowlane.intel.signoff.test_pack import CONSULTANT, USERS
+from flowlane.intel.register.test_requirement import ANALYST, SENIOR
+from flowlane.intel.signoff.test_pack import CONSULTANT, USERS, make_user
 from flowlane.intel.signoff.test_stages import StageTestCase
 
 OWNER, TESTER, OTHER = USERS["a"], USERS["b"], USERS["c"]
@@ -133,12 +134,14 @@ class TestUat(UatTestCase):
 		self.as_user(TESTER, api.record_result, name, "TIC-P2P-T001a", "Pass")
 		self.as_user(TESTER, api.record_result, name, "TIC-P2P-T001b", "Fail", "", "DEF-2", "P2")
 		self.assertRaisesRegex(frappe.ValidationError, "Open P1 / P2", self.as_user, OWNER, api.sign_run, name)
+		self.assertRaises(frappe.ValidationError, self.as_user, OWNER, api.accept_exception, name, "TIC-P2P-T001b", "Ship it")  # never on P1 / P2
 		self.as_user(TESTER, api.record_result, name, "TIC-P2P-T001b", "Fail", "", "DEF-3", "P3")
-		self.assertRaisesRegex(frappe.ValidationError, "without an exception note", self.as_user, OWNER, api.sign_run, name)
-		self.as_user(TESTER, api.record_result, name, "TIC-P2P-T001b", "Fail", "", "", "", "Cosmetic: label wording, fixed after go-live")
+		self.assertRaisesRegex(frappe.ValidationError, "without an exception accepted", self.as_user, OWNER, api.sign_run, name)
+		self.assertRaises(frappe.PermissionError, self.as_user, TESTER, api.accept_exception, name, "TIC-P2P-T001b", "Fine")
+		self.as_user(OWNER, api.accept_exception, name, "TIC-P2P-T001b", "Cosmetic: label wording, fixed after go-live")
 		signed = self.as_user(OWNER, api.sign_run, name)
 		self.assertEqual(signed["status"], "Signed")
-		self.assertEqual(signed["results_hash"], uat.results_hash(signed["results"]))
+		self.assertEqual(signed["results_hash"], uat.run_hash(frappe.get_doc(uat.RUN, name)))
 		self.assertTrue(all(c["met"] for c in signed["criteria"] if c["kind"] == "Exit"))
 
 	def test_signed_run_frozen(self):
@@ -156,6 +159,129 @@ class TestUat(UatTestCase):
 		frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.get_value(uat.RUN, name, "results_hash"), signed["results_hash"])
 		self.assertRaises(frappe.ValidationError, api.abandon_run, name)
+
+
+class TestUatFixes(UatTestCase):
+	def test_stale_b_blocks_start_and_sign(self):
+		d = self.ready_design()
+		run = self.new_run()
+		self.tick_manual(run)
+		extra = api.save_test({"process_map": self.map, "kind": "Requirement", "requirement": d["req"]["name"], "title": "Added after B", "status": "Ready", "scenario": SCENARIO.format("Added after B", "saves it", "the PO is saved")})
+		with self.assertRaisesRegex(frappe.ValidationError, "Stage B changed since it was signed"):
+			api.start_run(run["name"], {"*": TESTER})
+		api.retire_test(extra["name"])  # back to what B signed
+		started = api.start_run(run["name"], {"*": TESTER})
+		for t in ("TIC-P2P-T001a", "TIC-P2P-T001b"):
+			self.as_user(TESTER, api.record_result, started["name"], t, "Pass")
+		late = api.save_test({"process_map": self.map, "kind": "Requirement", "requirement": d["req"]["name"], "title": "Later still", "status": "Ready", "scenario": SCENARIO.format("Later still", "saves it", "the PO is saved")})
+		from flowlane.intel.acceptance import completeness
+
+		found = [f for f in completeness.check(completeness.collect(self.map, customisations=False)) if f.code == "TEST_WITHOUT_RESULT"]
+		self.assertEqual([(f.ref, f.message) for f in found], [(late["test_id"], f"{late['test_id']} is not in {started['run_id']}")])
+		self.assertRaisesRegex(frappe.ValidationError, "Stage B changed since it was signed", self.as_user, OWNER, api.sign_run, started["name"])
+		self.assertIn("Stage B changed since it was signed (requirements or tests): re-sign B first", api.get_run(started["name"])["exit_findings"])
+
+	def test_nothing_to_build_does_not_block_entry(self):
+		self.signed("A")
+		req, el = self.register()
+		setting = api.save_gap_element({"requirement": req["name"], "title": "Turn on Maintain same rate", "fix_type": "S1"})
+		self.cover(setting)
+		frappe.set_user(SENIOR)
+		api.approve_gap(setting["gap_id"], "Approve")
+		frappe.set_user("Administrator")
+		api.save_gap_element({"name": el["name"], "status": "Built"})
+		artefacts.link(el["gap_id"], "Other", "Other", "Budget code spec")
+		self.signed("B")
+		run = self.new_run()
+		doc = frappe.get_doc(uat.RUN, run["name"])
+		uat.evaluate_criteria(doc)
+		gaps = next(c for c in doc.criteria if c.auto_key == "gaps_built")
+		self.assertEqual((gaps.met, gaps.evidence), (1, "Met"))  # the S1 element has no artefact and is not Built
+
+	def test_owner_and_testers_separated(self):
+		self.ready_design()
+		run = self.new_run()
+		self.tick_manual(run)
+		self.assertRaisesRegex(frappe.ValidationError, "cannot also be a tester", api.start_run, run["name"], {"*": OWNER})
+		self.assertRaisesRegex(frappe.ValidationError, "Name a tester", api.start_run, run["name"], {})
+		started = api.start_run(run["name"], {"*": TESTER})
+		self.assertRaises(frappe.PermissionError, api.save_run, {"name": started["name"], "business_owner": OTHER})
+		self.assertRaises(frappe.PermissionError, api.save_run, {"name": started["name"], "window_to": "2026-12-31"})
+		doc = frappe.get_doc(uat.RUN, started["name"])
+		doc.process_map = frappe.db.get_value("Flowlane Process Map", {"name": ["!=", self.map]}, "name")
+		self.assertRaises(frappe.PermissionError, doc.save)
+		both = "intel-uat-both-t@example.com"
+		make_user(both, "Intel Approver")
+		frappe.get_doc("User", both).add_roles("Intel Consultant")
+		self.assertRaisesRegex(frappe.ValidationError, "implementation team", self.new_run, business_owner=both)
+
+	def test_results_hash_binds_and_detects_edits(self):
+		_, run = self.started()
+		name = run["name"]
+		for t in ("TIC-P2P-T001a", "TIC-P2P-T001b"):
+			self.as_user(TESTER, api.record_result, name, t, "Pass")
+		signed = self.as_user(OWNER, api.sign_run, name)
+		doc = frappe.get_doc(uat.RUN, name)
+		self.assertTrue(uat.intact(doc))
+		self.assertTrue(api.get_run(name)["intact"])
+		rows = [r.as_dict() for r in doc.results]
+		self.assertNotEqual(uat.results_hash("OTHER-UAT1", "a", "b", rows), signed["results_hash"])  # bound to the run
+		self.assertNotEqual(uat.results_hash(doc.run_id, "a", "b", [{**rows[0], "tester": OTHER}, rows[1]]), uat.results_hash(doc.run_id, "a", "b", rows))
+		frappe.db.set_value("Intel UAT Result", rows[0]["name"], "tested_on", "2026-01-01")  # behind the controller's back
+		self.assertFalse(api.get_run(name)["intact"])
+		self.assertEqual(uat.verify_signed_runs(self.map), [name])
+		self.assertRaises(frappe.ValidationError, self.as_user, TESTER, api.record_result, name, "TIC-P2P-T001a", "Pass")
+		self.assertRaises(frappe.ValidationError, api.reopen_run, name, "")
+		reopened = self.as_user(OWNER, api.reopen_run, name, "Re-test T001a: date was wrong")
+		self.assertEqual((reopened["status"], reopened["results_hash"], reopened["signed_on"]), ("Completed", None, None))
+		self.as_user(TESTER, api.record_result, name, "TIC-P2P-T001a", "Pass")
+		again = self.as_user(OWNER, api.sign_run, name)
+		self.assertTrue(uat.intact(frappe.get_doc(uat.RUN, name)))
+		self.assertEqual(again["results_hash"], signed["results_hash"])  # the same rows again: the same signature
+
+	def test_blocked_and_p4_need_owner_exception(self):
+		self.assertEqual(uat.exit_findings([{"test_id": "T1", "result": "Fail", "defect_open": 1, "defect_ref": "D", "defect_severity": "P4"}]), ["Open P3 / P4 defects or Blocked tests without an exception accepted by the business owner: T1 (D P4)"])
+		blocked = {"test_id": "T2", "result": "Blocked", "defect_open": 1, "defect_ref": "D2", "defect_severity": "P1"}
+		self.assertTrue(uat.exit_findings([blocked]))
+		self.assertEqual(uat.exit_findings([{**blocked, "exception_note": "Env down; covered by T3", "exception_by": OWNER}]), [])
+		self.assertTrue(uat.exit_findings([{**blocked, "exception_note": "tester wrote it"}]))  # not accepted by the owner
+		_, run = self.started()
+		self.as_user(TESTER, api.record_result, run["name"], "TIC-P2P-T001a", "Fail", "Label", "DEF-7", "P4")
+		self.as_user(OWNER, api.accept_exception, run["name"], "TIC-P2P-T001a", "Label only")
+		row = self.as_user(TESTER, api.record_result, run["name"], "TIC-P2P-T001a", "Fail", None, None, "P2")  # severity raised
+		self.assertEqual((row["exception_note"], row["exception_by"], row["defect_ref"]), (None, None, "DEF-7"))
+		row = self.as_user(TESTER, api.record_result, run["name"], "TIC-P2P-T001a", "Fail", "", None, None)  # cleared evidence
+		self.assertIsNone(row["evidence"])
+		doc = frappe.get_doc(uat.RUN, run["name"])
+		doc.results[0].exception_note = "tester's own note"
+		frappe.set_user(TESTER)
+		try:
+			self.assertRaises(frappe.PermissionError, doc.save, ignore_permissions=True)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_criteria_checked_by_is_server_side(self):
+		run = self.new_run()
+		doc = frappe.get_doc(uat.RUN, run["name"])
+		rows = [c.as_dict() for c in doc.criteria]
+		manual = next(r for r in rows if not r["auto_key"])
+		manual["checked_by"] = OWNER  # forged, unchanged tick
+		api.save_run({"name": run["name"], "criteria": rows})
+		self.assertIsNone(frappe.db.get_value("Intel UAT Criterion", manual["name"], "checked_by"))
+		manual["auto_key"] = "always_met"
+		self.assertRaises(frappe.ValidationError, api.save_run, {"name": run["name"], "criteria": rows})
+		self.assertRaisesRegex(frappe.ValidationError, "Unknown automatic criterion", api.save_run, {"process_map": self.map, "title": "x", "business_owner": OWNER, "criteria": [{"kind": "Entry", "auto_key": "always_met", "text": "Fake"}]})
+
+	def test_audit_endpoints_builder_only(self):
+		_, run = self.started()
+		make_user(ANALYST, "Process Analyst")
+		frappe.set_user(ANALYST)
+		try:
+			for fn, args in ((api.untagged_customisations, (self.map,)), (api.list_artefacts, (self.map,)), (api.find_evidence, (run["name"], "TIC-P2P-T001b")), (api.download_trace_csv, (self.map,)), (api.get_trace, (self.map,))):
+				self.assertRaises(frappe.PermissionError, fn, *args)
+			self.assertTrue(all(t["expected_chain"] == [] and t["status"] != "Draft" for t in api.list_tests(self.map)["tests"]))
+		finally:
+			frappe.set_user("Administrator")
 
 
 def _mining_state() -> dict:

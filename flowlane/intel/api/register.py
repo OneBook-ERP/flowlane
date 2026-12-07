@@ -387,9 +387,12 @@ def list_tests(map: str) -> dict:
 	elements = frappe.get_all(GAP, filters={"process_map": map, "requirement": ["is", "set"]}, fields=["name", "gap_id", "requirement", "title", "status", "fix_type"], order_by="gap_id asc")
 	steps = frappe.get_all("Flowlane Map Step", filters={"process_map": map}, fields=["step_id", "step_name", "intel_step_code", "erpnext_doctype"], order_by="intel_step_code asc")
 	gap_ids = {e.name: e.gap_id for e in elements}
+	builder = design_api._has_write()
+	if not builder:  # read roles see the tests as signed: no drafts, no builder-only expected chain (R112)
+		tests = [t for t in tests if t.status != "Draft"]
 	for t in tests:
 		t["gap_id"] = gap_ids.get(t.gap)
-		t["expected_chain"] = json.loads(t.expected_chain) if t.expected_chain else []
+		t["expected_chain"] = json.loads(t.expected_chain) if t.expected_chain and builder else []
 	return {
 		"map": map,
 		"cycle": m.intel_cycle,
@@ -480,7 +483,7 @@ ARTEFACT = "Intel Build Artefact"
 
 @frappe.whitelist()
 def list_artefacts(map: str) -> list[dict]:
-	_can_read()
+	_can_write()  # builder-only, like the audit view (R121)
 	_intel_map(map)
 	return frappe.get_all(
 		ARTEFACT,
@@ -522,8 +525,9 @@ def unlink_artefact(name: str) -> None:
 
 @frappe.whitelist()
 def untagged_customisations(map: str) -> list[dict]:
-	"""The design's customisations no artefact covers ("Undocumented"), each with one-click link suggestions."""
-	_can_read()
+	"""The design's customisations no artefact covers ("Undocumented"), each with one-click link suggestions; builder
+	roles only (standard §8: orphan findings are sensitive, R121)."""
+	_can_write()
 	_intel_map(map)
 	from flowlane.intel.acceptance import artefacts
 
@@ -593,8 +597,12 @@ def get_run(run: str) -> dict:
 		r.update({"title": t.get("title"), "test_status": t.get("status"), "scenario": t.get("scenario"), "test_data": t.get("test_data"), "kind": t.get("kind"), "has_chain": bool(t.get("expected_chain")), "mine": r["tester"] == frappe.session.user})
 		r["mined_evidence"] = json.loads(r["mined_evidence"]) if r.get("mined_evidence") else None
 	out["exit_findings"] = uat.exit_findings(out["results"]) if out["results"] else []
+	if doc.status in ("In Progress", "Completed"):
+		out["exit_findings"] += uat.sign_blockers(doc)
+	out["intact"] = uat.intact(doc)  # signed: the stored rows still hash to the signature (R120)
 	out["can_write"] = design_api._has_write()
-	out["can_sign"] = frappe.session.user == doc.business_owner and doc.status in ("In Progress", "Completed")
+	out["is_owner"] = frappe.session.user == doc.business_owner
+	out["can_sign"] = out["is_owner"] and doc.status in ("In Progress", "Completed")
 	out["session_user"] = frappe.session.user
 	return out
 
@@ -630,16 +638,28 @@ def start_run(run: str, testers=None) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-def record_result(run: str, test_id: str, result: str, evidence: str = "", defect_ref: str = "", defect_severity: str = "", exception_note: str = "") -> dict:
-	"""Only the row's tester (checked in uat.record), whatever their roles."""
+def record_result(run: str, test_id: str, result: str, evidence: str | None = None, defect_ref: str | None = None, defect_severity: str | None = None) -> dict:
+	"""Only the row's tester (checked in uat.record), whatever their roles. A field sent empty is cleared; one not sent
+	is kept."""
 	_run(run)
 	from flowlane.intel.acceptance import uat
 
-	return uat.record(run, test_id, result, evidence, defect_ref, defect_severity, exception_note)
+	keep = lambda v: uat.KEEP if v is None else v  # noqa: E731
+	return uat.record(run, test_id, result, keep(evidence), keep(defect_ref), keep(defect_severity))
+
+
+@frappe.whitelist(methods=["POST"])
+def accept_exception(run: str, test_id: str, note: str = "") -> dict:
+	"""The business owner accepts an open P3 / P4 failure or a Blocked test (R117); an empty note withdraws it."""
+	_run(run)
+	from flowlane.intel.acceptance import uat
+
+	return uat.accept_exception(run, test_id, note)
 
 
 @frappe.whitelist(methods=["POST"])
 def find_evidence(run: str, test_id: str) -> dict:
+	_can_write()  # builder roles (R121): it reads the event log and writes the suggestion on the row
 	_run(run)
 	from flowlane.intel.acceptance import uat
 
@@ -653,6 +673,14 @@ def sign_run(run: str) -> dict:
 	from flowlane.intel.acceptance import uat
 
 	return uat.sign(run)
+
+
+@frappe.whitelist(methods=["POST"])
+def reopen_run(run: str, reason: str) -> dict:
+	_run(run)
+	from flowlane.intel.acceptance import uat
+
+	return uat.reopen(run, reason)
 
 
 @frappe.whitelist(methods=["POST"])

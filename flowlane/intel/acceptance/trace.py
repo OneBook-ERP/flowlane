@@ -43,19 +43,19 @@ def trace_rows(map: str) -> list[dict]:
 			"artefacts": arts.get(el.name, []) if el else [],
 			"test_ids": [test["test_id"]] if test else [],
 			"latest_result": res,
-			"signed": {"a_version": a_version, "b_version": next((v for v, ids in b_versions if req and req.req_id in ids), None), "uat_run": uat_signed.get(test["test_id"]) if test else None},
+			"signed": {"a_version": a_version, "b_version": _b_version(b_versions, req, test), "uat_run": uat_signed.get(test["test_id"]) if test else None},
 			"note": note,
 		}
 
 	out = []
 	by_step = {s.name: s for s in steps}
-	codes = {s.intel_step_code for s in steps}
+	codes = {s.intel_step_code for s in steps if s.intel_step_code}
 	groups: dict = {}
 	for r in reqs:
 		groups.setdefault(r.map_step if r.map_step in by_step else None, []).append(r)
 	for step in [*steps, None]:
 		mine = groups.get(step.name if step else None, [])
-		std = [t for t in tests if t.kind == "Standard" and ((t.step_code == step.intel_step_code) if step else t.step_code not in codes)]
+		std = [t for t in tests if t.kind == "Standard" and ((step.intel_step_code and t.step_code == step.intel_step_code) if step else t.step_code not in codes)]
 		if step and not mine:
 			out += [row(step, test=t, note=NO_REQUIREMENT) for t in std] or [row(step, note=NO_REQUIREMENT)]
 			continue
@@ -68,6 +68,17 @@ def trace_rows(map: str) -> list[dict]:
 			if len(out) == start:
 				out.append(row(step, req))
 	return out
+
+
+def _b_version(b_versions: list, req, test) -> str | None:
+	"""The latest B that signed this row: by its test where the B carries tests (schema 4), else by its requirement."""
+	for version, req_ids, test_ids in b_versions:
+		if test_ids is not None and test:
+			if test["test_id"] in test_ids:
+				return version
+		elif req and req.req_id in req_ids:
+			return version
+	return None
 
 
 def _results(map: str) -> tuple[dict, dict]:
@@ -89,8 +100,17 @@ def _signed_versions(map: str) -> tuple[str | None, list]:
 	bs = []
 	for p in frappe.get_all(PACK, filters={"process_map": map, "status": ["in", ["Signed", "Superseded"]], "stage": "B"}, fields=["version", "snapshot"], order_by="effective_from desc, creation desc"):
 		snap = json.loads(p.snapshot or "{}")
-		bs.append((p.version, {r["req_id"] for r in snap.get("requirements", [])}))
+		tests = {t["test_id"] for t in snap["tests"]} if "tests" in snap else None
+		bs.append((p.version, {r["req_id"] for r in snap.get("requirements", [])}, tests))
 	return a, bs
+
+
+def _cell(value) -> str:
+	"""Free text never runs as a spreadsheet formula: a leading = + - @ (or tab / CR) gets a quote."""
+	if value is None:
+		return ""
+	text = str(value)
+	return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
 def to_csv(rows: list[dict]) -> str:
@@ -110,5 +130,5 @@ def to_csv(rows: list[dict]) -> str:
 			"b_version": signed.get("b_version"),
 			"uat_run": signed.get("uat_run"),
 		}
-		w.writerow(["" if flat.get(c) is None else flat.get(c) for c in COLUMNS])
+		w.writerow([_cell(flat.get(c)) for c in COLUMNS])
 	return buf.getvalue()

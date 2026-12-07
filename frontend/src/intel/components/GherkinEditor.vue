@@ -3,12 +3,13 @@
 // error and its line, and whether the scenario is negative. The preview shows the keywords highlighted.
 import { ref, watch, computed } from 'vue'
 import { registerApi } from '@/intel/data/register.js'
-import { gherkinLines } from '@/intel/data/acceptance.js'
+import { gherkinLines, latestOnly } from '@/intel/data/acceptance.js'
 
 const props = defineProps({ modelValue: { type: String, default: '' }, readonly: { type: Boolean, default: false } })
 const emit = defineEmits(['update:modelValue', 'checked'])
 const check = ref(null)
 let timer = null
+const latest = latestOnly() // only the latest check is shown: answers can arrive out of order
 const lines = computed(() => gherkinLines(props.modelValue))
 
 watch(
@@ -18,8 +19,10 @@ watch(
     if (!text?.trim()) return (check.value = null)
     timer = setTimeout(async () => {
       try {
-        check.value = await registerApi('parse_scenario', { text })
-        emit('checked', check.value)
+        const answer = await latest(registerApi('parse_scenario', { text }))
+        if (!answer.current) return
+        check.value = answer.value
+        emit('checked', answer.value)
       } catch {
         check.value = null
       }

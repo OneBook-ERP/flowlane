@@ -69,6 +69,8 @@ def _uat(ctx) -> dict:
 		met, detail = bool(c.met), c.evidence
 		if c.auto_key in exits:
 			met, detail = not exits[c.auto_key], "; ".join(exits[c.auto_key]) or "Met"
+		if ctx.view != "builder" and c.kind == "Entry" and c.auto_key:
+			detail = None  # the client view shows whether an entry criterion held, not the builder's evidence
 		criteria.append({"kind": c.kind, "text": c.text, "met": met, "detail": detail, "auto": bool(c.auto_key)})
 	counts = {k: 0 for k in uat.RESULTS}
 	for r in results:
@@ -85,8 +87,8 @@ def _uat(ctx) -> dict:
 		},
 		"criteria": criteria,
 		"counts": counts,
-		"results": [{"test_id": r["test_id"], "result": r["result"], "tester": name_of(r["tester"]), "tested_on": str(r["tested_on"]) if r["tested_on"] else None, "defect_ref": r["defect_ref"], "defect_severity": r["defect_severity"], "defect_open": bool(r["defect_open"]), "exception_note": r["exception_note"]} for r in results],
-		"signed": {"by": name_of(doc.business_owner), "on": str(doc.signed_on), "results_hash": doc.results_hash} if doc.status == "Signed" else None,
+		"results": [{"test_id": r["test_id"], "result": r["result"], "tester": name_of(r["tester"]), "tested_on": str(r["tested_on"]) if r["tested_on"] else None, "defect_ref": r["defect_ref"], "defect_severity": r["defect_severity"], "defect_open": bool(r["defect_open"]), "exception_note": r["exception_note"], "exception_by": name_of(r.get("exception_by"))} for r in results],
+		"signed": {"by": name_of(doc.business_owner), "on": str(doc.signed_on), "results_hash": doc.results_hash, "intact": uat.intact(doc)} if doc.status == "Signed" else None,
 	}
 
 

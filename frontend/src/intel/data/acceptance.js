@@ -69,3 +69,18 @@ export function traceState(row) {
   if (res === 'Fail' || res === 'Blocked') return 'failing'
   return 'partial'
 }
+
+// Only the latest of overlapping requests counts: a slow earlier answer resolves as { current: false }.
+export function latestOnly() {
+  let token = 0
+  return (promise) => {
+    const mine = ++token
+    return Promise.resolve(promise).then(
+      (value) => (mine === token ? { current: true, value } : { current: false }),
+      (error) => {
+        if (mine === token) throw error
+        return { current: false }
+      },
+    )
+  }
+}

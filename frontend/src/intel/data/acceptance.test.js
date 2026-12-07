@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('frappe-ui', () => ({ createResource: vi.fn(), call: vi.fn() }))
-const { completenessTiles, filterTests, gherkinLines, resultCounts, resultErrors, traceState } = await import('./acceptance.js')
+const { completenessTiles, filterTests, gherkinLines, latestOnly, resultCounts, resultErrors, traceState } = await import('./acceptance.js')
 
 describe('acceptance helpers', () => {
   it('splits gherkin lines into keyword and text', () => {
@@ -37,6 +37,19 @@ describe('acceptance helpers', () => {
     expect(tiles.map((t) => t.tone)).toEqual(['green', 'red', 'grey'])
     expect(tiles[2].label).toBe('Undocumented')
     expect(completenessTiles(null)).toEqual([])
+  })
+
+  it('keeps only the latest of overlapping requests', async () => {
+    const latest = latestOnly()
+    let slow
+    const first = latest(new Promise((resolve) => (slow = resolve)))
+    const second = latest(Promise.resolve('run B'))
+    slow('run A')
+    expect(await second).toEqual({ current: true, value: 'run B' })
+    expect(await first).toEqual({ current: false })
+    const failedEarly = latest(Promise.reject(new Error('old')))
+    await latest(Promise.resolve('new'))
+    expect(await failedEarly).toEqual({ current: false })
   })
 
   it('classifies trace rows', () => {

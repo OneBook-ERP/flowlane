@@ -147,6 +147,7 @@ def _tests(map: str, schema: int) -> list[dict]:
 		"Intel Acceptance Test",
 		filters={"process_map": map, "status": "Ready"},
 		fields=["test_id", "kind", "requirement", "gap", "std_test", "step_code", "title", "scenario", "test_data", "negative"],
+		order_by="test_id asc",  # a stable row order: the hash never depends on insert order
 	)
 	gap_ids = dict(frappe.get_all("Intel Gap", filters={"name": ["in", [r.gap for r in rows if r.gap] or [""]]}, fields=["name", "gap_id"], as_list=True))
 	values = lambda r: {**r, "req_id": r.requirement, "gap_id": gap_ids.get(r.gap), "std_id": r.std_test, "negative": int(r.negative or 0)}  # noqa: E731

@@ -6,7 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Button, toast } from 'frappe-ui'
 import { errorText } from '@/intel/data/design.js'
 import { registerApi } from '@/intel/data/register.js'
-import { resultCounts, runsResource } from '@/intel/data/acceptance.js'
+import { latestOnly, resultCounts, runsResource } from '@/intel/data/acceptance.js'
 import CriteriaList from '@/intel/components/CriteriaList.vue'
 import UatResultGrid from '@/intel/components/UatResultGrid.vue'
 
@@ -23,14 +23,17 @@ const selected = computed(() => route.query.run || runs.data?.runs?.[0]?.name ||
 const counts = computed(() => resultCounts(run.value?.results))
 const STATUS_TONES = { Planned: 'bg-gray-100 text-gray-700', 'In Progress': 'bg-sky-100 text-sky-800', Completed: 'bg-amber-100 text-amber-900', Signed: 'bg-green-100 text-green-800', Abandoned: 'bg-gray-200 text-gray-500' }
 
+const latest = latestOnly() // a slow answer for an earlier run never replaces the current one
 async function load() {
   if (!selected.value) return (run.value = null)
   try {
-    run.value = await registerApi('get_run', { run: selected.value })
+    const answer = await latest(registerApi('get_run', { run: selected.value }))
+    if (answer.current) run.value = answer.value
   } catch (e) {
     toast.error(errorText(e))
   }
 }
+watch(selected, () => (tester.value = ''))
 watch(selected, load, { immediate: true })
 
 async function act(method, params, ok) {
@@ -55,9 +58,19 @@ async function create() {
   }
 }
 const toggle = (c) => act('save_run', { doc: JSON.stringify({ name: run.value.name, criteria: run.value.criteria.map((x) => (x.name === c.name ? { ...x, met: x.met ? 0 : 1 } : x)) }) })
-const start = () => act('start_run', { run: run.value.name, testers: JSON.stringify({ '*': tester.value || run.value.session_user }) }, 'Run started')
+// the tester is named every time: the consultant who starts the run is never the default
+const start = () => tester.value.trim() && act('start_run', { run: run.value.name, testers: JSON.stringify({ '*': tester.value.trim() }) }, 'Run started')
 const record = (r) => act('record_result', { run: run.value.name, ...r }, `${r.test_id}: ${r.result}`)
-const evidence = (r) => act('find_evidence', { run: run.value.name, test_id: r.test_id })
+async function evidence(r) {
+  const out = await act('find_evidence', { run: run.value.name, test_id: r.test_id })
+  if (out?.note) toast.info(out.note)
+  else if (out?.cases) toast.success(`${out.cases.length} matching case(s) from the event log`)
+}
+const exception = (e) => act('accept_exception', { run: run.value.name, ...e }, e.note ? `${e.test_id}: exception accepted` : `${e.test_id}: exception withdrawn`)
+function reopen() {
+  const reason = prompt(`Reopen ${run.value.run_id}? Its signature is cleared and the owner signs again. Why?`)
+  if (reason) act('reopen_run', { run: run.value.name, reason }, 'Run reopened')
+}
 const sign = () => confirm(`Sign ${run.value.run_id}? Signing records your acceptance of these results.`) && act('sign_run', { run: run.value.name }, 'Run signed')
 const abandon = () => confirm(`Abandon ${run.value.run_id}?`) && act('abandon_run', { run: run.value.name }, 'Run abandoned')
 </script>
@@ -110,20 +123,24 @@ const abandon = () => confirm(`Abandon ${run.value.run_id}?`) && act('abandon_ru
               <span class="ml-auto text-xs text-gray-600">{{ run.environment }} · {{ run.window_from }} – {{ run.window_to }} · owner {{ run.business_owner }}</span>
             </div>
             <p class="mt-2 text-xs text-gray-600"><span v-for="(n, k) in counts" :key="k" class="mr-3">{{ k }} {{ n }}</span></p>
-            <p v-if="run.status === 'Signed'" class="mt-1 text-xs text-green-800">Signed {{ run.signed_on }} · results <span class="font-mono">{{ (run.results_hash || '').slice(0, 12) }}</span></p>
+            <p v-if="run.status === 'Signed'" class="mt-1 text-xs" :class="run.intact ? 'text-green-800' : 'font-semibold text-red-700'" data-testid="signature">
+              Signed {{ run.signed_on }} · results <span class="font-mono">{{ (run.results_hash || '').slice(0, 12) }}</span>
+              <span v-if="run.intact"> · verified</span><span v-else> · results changed after sign-off</span>
+            </p>
             <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
               <template v-if="run.status === 'Planned' && run.can_write">
-                <input v-model="tester" class="rounded border border-gray-300 px-2 py-1" placeholder="Tester for all tests (user ID)" aria-label="Tester" />
-                <Button variant="solid" :loading="busy" @click="start">Start run</Button>
+                <input v-model="tester" class="rounded border border-gray-300 px-2 py-1" placeholder="Tester for all tests (user ID, required)" aria-label="Tester" />
+                <Button variant="solid" :loading="busy" :disabled="!tester.trim()" @click="start">Start run</Button>
               </template>
               <Button v-if="run.can_sign" variant="solid" :loading="busy" @click="sign">Sign as business owner</Button>
               <Button v-if="run.can_write && !['Signed', 'Abandoned'].includes(run.status)" variant="ghost" :loading="busy" @click="abandon">Abandon</Button>
+              <Button v-if="run.status === 'Signed' && (run.can_write || run.is_owner)" variant="ghost" :loading="busy" @click="reopen">Reopen</Button>
             </div>
             <ul v-if="run.exit_findings?.length && run.status !== 'Signed'" class="mt-2 list-disc pl-5 text-xs text-amber-800"><li v-for="f in run.exit_findings" :key="f">{{ f }}</li></ul>
           </section>
           <section class="rounded-xl border border-gray-200 bg-white p-4"><CriteriaList :criteria="run.criteria" :editable="run.can_write && !['Signed', 'Abandoned'].includes(run.status)" @toggle="toggle" /></section>
           <section v-if="run.results.length" class="rounded-xl border border-gray-200 bg-white p-4">
-            <UatResultGrid :results="run.results" :editable="['In Progress', 'Completed'].includes(run.status)" :busy="busy" @record="record" @evidence="evidence" />
+            <UatResultGrid :run="run.name" :results="run.results" :editable="['In Progress', 'Completed'].includes(run.status)" :owner="run.is_owner && ['In Progress', 'Completed'].includes(run.status)" :busy="busy" @record="record" @evidence="evidence" @exception="exception" />
           </section>
         </template>
         <p v-else-if="!creating" class="rounded-xl border border-dashed border-gray-300 bg-white p-6 text-sm text-gray-500">Plan a run once stage B is signed and the tests are ready.</p>
