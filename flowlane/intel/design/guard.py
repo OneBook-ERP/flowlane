@@ -74,7 +74,8 @@ def validate_map_entity(doc, method=None) -> None:
 	)
 	if not row or not row.intel_role:
 		frappe.throw(frappe._("{0} is not a Process Intel map").format(doc.process_map))
-	if row.intel_archived:
+	# the register migration (Plan 11) also files the gaps of archived maps, so their history stays complete
+	if row.intel_archived and not frappe.flags.get("intel_register_migrating"):
 		frappe.throw(frappe._("{0} is archived").format(doc.process_map))
 	step = doc.get("map_step")
 	if step and frappe.db.get_value("Flowlane Map Step", step, "process_map") != doc.process_map:

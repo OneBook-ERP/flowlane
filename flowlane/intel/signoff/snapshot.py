@@ -164,8 +164,13 @@ def _roles(map: str) -> list[dict]:
 
 
 def _gaps(map: str, step_ids: dict) -> list[dict]:
+	"""Gaps from before the register only (`legacy`, or not yet migrated: no requirement), read through the four
+	fields they froze, so a register element added later never changes a schema-1/2 rebuild (R70)."""
 	rows = frappe.get_all(
-		"Intel Gap", filters={"process_map": map}, fields=["map_step", "gap_type", "title", "acceptance_test"]
+		"Intel Gap",
+		filters={"process_map": map},
+		or_filters={"legacy": 1, "requirement": ["is", "not set"]},
+		fields=["map_step", "gap_type", "title", "acceptance_test"],
 	)
 	return [
 		{"step_id": step_ids.get(r.map_step), "gap_type": r.gap_type, "title": r.title, "acceptance_test": r.acceptance_test}
