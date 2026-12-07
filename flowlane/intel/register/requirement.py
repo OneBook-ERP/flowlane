@@ -63,8 +63,9 @@ def validate_requirement(doc) -> None:
 	if doc.disposition == "Rejected" and not (doc.reject_reason or "").strip():
 		frappe.throw(frappe._("Say why the requirement is rejected"))
 	before = doc.get_doc_before_save()
-	if not _bypass():  # the G-ID counter moves only in ids.next_gap_id (row-locked): never from a form or a stale doc
+	if not _bypass():  # ID counters move only in ids.next_gap_id / acceptance.tests.next_test_id (row-locked)
 		doc.last_gap_no = before.last_gap_no if before else 0
+		doc.last_test_letter = before.last_test_letter if before else None
 	if before and (before.process_map, before.req_id) != (doc.process_map, doc.req_id):
 		frappe.throw(frappe._("A requirement keeps its design and ID"))
 	if before and not _bypass():

@@ -12,7 +12,7 @@ from flowlane.intel.register import fixtypes
 from flowlane.intel.register import requirement as req_module
 from flowlane.intel.register.requirement import GAP, REQUIREMENT
 
-REQ_READ_ONLY = ("req_id", "seq", "client_code", "cycle", "company", "lane", "last_gap_no", "step_code")
+REQ_READ_ONLY = ("req_id", "seq", "client_code", "cycle", "company", "lane", "last_gap_no", "last_test_letter", "step_code")
 # server-set fields (C1, I7); `requirement` is accepted on insert only (it cannot change afterwards)
 GAP_READ_ONLY = tuple(f for f in req_module.GAP_SERVER_FIELDS if f != "requirement") + ("map_step", "gap_type", "process_map")
 LIVE = ("Open", "Built", "Verified")
@@ -364,3 +364,79 @@ def register_summary(map: str) -> dict:
 		"counts": counts,
 		"rows": [{"req_id": r.req_id, "story": r.story, "step_code": r.step_code, "disposition": r.disposition, "elements": by_req.get(r.name, [])} for r in reqs],
 	}
+
+
+# ---------------------------------------------------------------- acceptance tests (Plan 12)
+
+TEST = "Intel Acceptance Test"
+TEST_READ_ONLY = ("test_id", "negative", "step_code")
+TEST_FIELDS = ["name", "test_id", "kind", "status", "title", "requirement", "gap", "std_test", "variant", "step_code", "scenario", "test_data", "expected_chain", "negative", "modified"]
+
+
+@frappe.whitelist()
+def list_tests(map: str) -> dict:
+	"""The design's tests with what they trace to, plus the requirements, elements and steps the editor offers."""
+	_can_read()
+	m = _intel_map(map)
+	tests = frappe.get_all(TEST, filters={"process_map": map}, fields=TEST_FIELDS, order_by="test_id asc")
+	reqs = frappe.get_all(REQUIREMENT, filters={"process_map": map}, fields=["name", "req_id", "story", "step_code", "moscow", "disposition"], order_by="seq asc")
+	elements = frappe.get_all(GAP, filters={"process_map": map, "requirement": ["is", "set"]}, fields=["name", "gap_id", "requirement", "title", "status", "fix_type"], order_by="gap_id asc")
+	steps = frappe.get_all("Flowlane Map Step", filters={"process_map": map}, fields=["step_id", "step_name", "intel_step_code", "erpnext_doctype"], order_by="intel_step_code asc")
+	gap_ids = {e.name: e.gap_id for e in elements}
+	for t in tests:
+		t["gap_id"] = gap_ids.get(t.gap)
+		t["expected_chain"] = json.loads(t.expected_chain) if t.expected_chain else []
+	return {
+		"map": map,
+		"cycle": m.intel_cycle,
+		"company": m.intel_company,
+		"can_write": design_api._has_write(),
+		"tests": tests,
+		"requirements": reqs,
+		"elements": elements,
+		"steps": [{"step_id": s.step_id, "name": s.step_name, "step_code": s.intel_step_code, "doctype": s.erpnext_doctype} for s in steps],
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def save_test(doc) -> dict:
+	_can_write()
+	values = {k: v for k, v in _values(doc).items() if k not in TEST_READ_ONLY and k != "doctype"}
+	if isinstance(values.get("expected_chain"), list):
+		values["expected_chain"] = json.dumps(values["expected_chain"])
+	if values.get("name"):
+		row = frappe.get_doc(TEST, values.pop("name"))
+		_intel_map(row.process_map)
+		values.pop("process_map", None)
+		row.update(values)
+	else:
+		_intel_map(values.get("process_map"))
+		row = frappe.get_doc({**values, "doctype": TEST})
+	with intel_write():
+		row.save(ignore_permissions=True)
+	return row.as_dict()
+
+
+@frappe.whitelist(methods=["POST"])
+def retire_test(name: str) -> dict:
+	"""A test is never deleted (its ID is never reused): it is retired."""
+	_can_write()
+	row = frappe.get_doc(TEST, name)
+	_intel_map(row.process_map)
+	row.status = "Retired"
+	with intel_write():
+		row.save(ignore_permissions=True)
+	return row.as_dict()
+
+
+@frappe.whitelist()
+def parse_scenario(text: str) -> dict:
+	"""For the editor's live check: the parsed parts and canonical text, or the error and its line."""
+	_can_read()
+	from flowlane.intel.acceptance import gherkin
+
+	try:
+		s = gherkin.parse(text)
+	except gherkin.GherkinError as e:
+		return {"ok": False, "error": e.message, "line": e.line}
+	return {"ok": True, "scenario": gherkin.as_dict(s), "canonical": gherkin.render(s), "negative": gherkin.is_negative(s)}

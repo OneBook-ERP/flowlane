@@ -24,7 +24,8 @@
   "solution_note",
   "reject_reason",
   "source",
-  "last_gap_no"
+  "last_gap_no",
+  "last_test_letter"
  ],
  "fields": [
   {
@@ -104,7 +105,7 @@
    "fieldtype": "Small Text",
    "label": "Story",
    "reqd": 1,
-   "description": "As a … I want … so that …"
+   "description": "As a \u2026 I want \u2026 so that \u2026"
   },
   {
    "fieldname": "moscow",
@@ -163,12 +164,19 @@
    "hidden": 1,
    "read_only": 1,
    "default": "0"
+  },
+  {
+   "fieldname": "last_test_letter",
+   "fieldtype": "Data",
+   "label": "Last Test Letter",
+   "hidden": 1,
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-12-07 18:00:00.000000",
+ "modified": "2026-12-07 20:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "name": "Intel Requirement",
