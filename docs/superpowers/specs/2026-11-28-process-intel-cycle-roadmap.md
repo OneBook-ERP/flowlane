@@ -594,6 +594,95 @@ Amendments to R55–R67 (Plans 11–13 number new rulings from R68, so these are
   why: an Intel Consultant must not be able to point the server at an arbitrary binary — cost if wrong: a bench without
   node on any known path needs one line of site config.
 
+### 4.9 Requirement register and two-step sign-off (Plan 11, 2026-12-07)
+
+#### 4.9.1 Design
+
+The OneBook Requirement & Solution Standard (`2026-12-06-onebook-requirement-standard.md`) makes one requirement model
+per client and cycle the source of every document. Plan 11 builds its core: §5 IDs (client codes, catalog step codes,
+R / G IDs), §7 the register (requirements with gap elements, fix type, tier, size, proposal, senior approval), §2.4 the
+two-step sign-off (stage A before the conference-room pilot, stage B after it), and §3 the client and builder views with
+placeholders for the sections later plans build (9–13 inventories and tests, 15 traceability). The plan is
+`docs/superpowers/plans/2026-12-06-process-intel-p11-requirement-register.md`.
+
+#### 4.9.2 As built
+
+- Task 1 — `Intel Client Code` (Intel Settings), `Intel Catalog Step` seeded from `catalog/seed/step_codes.json` (66
+  codes), `Flowlane Map Step.intel_step_code`, assigned on generate / regenerate / manual step / clone; backfill patch.
+- Task 2 — `Intel Requirement`; `Intel Gap` reused as the gap element (new fields; `acceptance_test` required only on
+  legacy rows; status Withdrawn); `register/fixtypes.py` (18 fix types, 22 needs), `register/requirement.py`,
+  `api/register.py`; role *Intel Senior Consultant*.
+- Task 3 — `register/migrate.py` + patch: the 2 demo gaps became DTC-P2P-R001/R002 (legacy, Proposed); client code DTC
+  created from the company abbreviation. Only new fields are written, so every pack and unedited design keeps its hash.
+- Task 4 — snapshot schema 3 with stages, `signoff/stages.py` (blockers), `Intel Context Item`, pack fields `stage`
+  (Full / A / B), `base_pack`, `app_versions`; patch `intel_pack_stage_full`; governance filtered to Full + A.
+- Task 5 — `register/sections.py`, `register/document.py`, `Intel Decision`, `templates/intel_document.html`, client
+  PDF; designer API returns register summary, context, decisions and node step codes.
+- Task 6 — pages `RequirementRegister.vue`, `CycleDocument.vue` (own-root scroll), register / context / decision
+  components, stage choice and blockers in the submit dialog, stage badge and B register table on the pack page.
+- Task 7 — `demo/register_demo.py`: Trading P2P A v2.1 + B v1.0, Trading O2C A v1.1 + B v1.0, all effective now.
+
+#### 4.9.3 Rulings
+
+- R68 step code = document subprocess + node order (plain node `.01`, then sub-types, then statuses); seed committed and
+  append-only — why: codes must be the same across clients and survive catalogue growth — cost if wrong: renumbering a
+  cycle needs a mapping table.
+- R69 `Intel Gap` is reused as the gap element (not a new DocType) — why: legacy rows, the designer's gap badges and the
+  write guard keep working, and old snapshots keep reading the same four fields — cost if wrong: one DocType carries both
+  legacy and register columns.
+- R70 schema ≤ 2 snapshots read only legacy gaps (`legacy = 1` or no requirement) through their four frozen fields — why:
+  a register element added later must never change an old rebuild — cost if wrong: none found; all 19 stored packs
+  recompute after migration.
+- R71 `SINCE_SCHEMA` / `UNTIL_SCHEMA` per key; schema 3 stage A drops `gaps`, adds `stage`, `context` and step codes —
+  why: Plans 12 and 13 add keys the same way — cost if wrong: the first A pack re-signs every lane once (said on the
+  pack page).
+- R72 B packs are never governed; Full and A version and supersede together, B in its own group — why: governance
+  measures the flow, not the register — cost if wrong: a B-only change is invisible to governance (intended).
+- R73 B requires the current signed A (the design still rebuilds to it); B stores its `base_hash`, `rebuild_args`
+  passes it back — why: the client signs requirements against a known flow — cost if wrong: any §0–6 edit forces A to
+  re-sign before B.
+- R74 the proposal is the highest-risk code the ticked needs and evidence require, with a split hint when they map to
+  several codes — why: the cost of customisation is visible up front — cost if wrong: the consultant overrides.
+- R75 every element needs senior approval; the T3 rule (Must + named reason) is enforced at approval and at B submit;
+  changing fix type, tier, size or reason resets approval — cost if wrong: a reworded reason needs re-approval.
+- R76 client codes are per company and locked once a requirement uses them — why: IDs are never reused — cost if wrong:
+  a rename needs a migration.
+- R77 app versions are frozen on the pack, never hashed — why: a bench upgrade must not invalidate a signed pack —
+  cost if wrong: the version list can differ from what a rebuild sees.
+- R78 the demo re-signs Trading P2P and O2C effective now — the home cards show the new A (no cases yet), the superseded
+  pack keeps its cases; verify unchanged — cost if wrong: none for verify.
+- R79 proposal order: highest tier first, then fix-type table order (I1 sits after X3 in the table, so tier decides) —
+  why: tier is the upgrade risk the standard ranks by — cost if wrong: an I1-vs-C7 tie picks I1.
+- R80 the start node is `<CYCLE>.00.00`, manual steps `<CYCLE>.99.<nn>` (per design) — why: they are not catalogue
+  DocTypes — cost if wrong: manual codes differ between clients (they are client-specific anyway).
+- R81 client-specific codes: an extra status / sub-type gets `.91+` in its DocType's subprocess, an unknown DocType
+  subprocess `91+` — why: catalogue codes stay identical across clients — cost if wrong: two clients' `.91` mean
+  different things (they are marked client_specific).
+- R82 22 business needs, not 21: the plan's count disagreed with its own table; the table wins — cost if wrong: none.
+- R83 a gap row saved without a requirement is legacy (validate sets it) — why: the classic gap API keeps working and
+  its rows stay in schema ≤ 2 — cost if wrong: such rows never reach a B pack until filed under a requirement.
+- R84 B lane slices = the lanes of its requirements + Overall (step-less requirements and `base_hash`) — why: the same
+  lane owners sign the rows on their steps — cost if wrong: a requirement moved between steps re-signs both lanes.
+- R85 a clone re-IDs requirements and elements under the target company's code, resets approval, skips withdrawn
+  elements — why: IDs are per client — cost if wrong: cross-client traceability is by story, not ID.
+- R86 migrated requirements are Must / Gap with elements Proposed; archived maps migrate too (guard allows it under the
+  migration flag) — why: legacy gaps were signed scope, and history must be complete — cost if wrong: the consultant
+  curates them (the demo does for R001/R002).
+- R87 existing lane tests touch a lane with an Intel Rule instead of an Intel Gap — why: gaps left the A snapshot —
+  cost if wrong: none.
+- R88 a stage-B pack's PDF and page draw the flow of its base A; the live client view shows the latest signed A and B
+  in §0 while its content is the live draft — cost if wrong: none.
+- R89 the demo keeps the two migrated requirements and curates them (Config, Should / Could): Trading P2P has 14
+  requirements, not 12 — why: IDs are never reused, so they cannot be dropped — cost if wrong: none.
+- R90 B submit and the B prepare call build B with an explicit base (`base_hash=None` for scopes only), and `get_pack`
+  for B returns the base's graph and step names — cost if wrong: none.
+
+#### 4.9.4 Open points
+
+- Sections 9–13 and 15 are placeholders; Plan 12 adds acceptance tests (its checks append to `stages.BLOCKER_CHECKS`).
+- The demo register's Must share is about 76 % of effort for Trading P2P (above the 60 % warning): left visible on
+  purpose as a demo of the warning.
+
 ## 5. Later steps (outline)
 
 - **Step 2 — HRMS:** install `hrms` on intel.localhost; cycles Hire-to-Pay and Expense;

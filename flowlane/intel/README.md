@@ -224,6 +224,50 @@ A cycle map says which documents follow which; the **step card** says what happe
   since an enabled one breaks every PO save on a bench without server scripts), Notification,
   Assignment Rule, Print Format. All inert for existing documents and governance.
 
+## Requirement register and two-step sign-off (Plan 11)
+
+The register is the core of the OneBook Requirement & Solution Standard
+(`docs/superpowers/specs/2026-12-06-onebook-requirement-standard.md`): one requirement model per client and cycle,
+with documents generated from it (`register/`, roadmap §4.9). Open it from a design: *Register*, *Client view*,
+*Builder view*.
+
+- **Model.** `Intel Requirement` (story, step, MoSCoW, disposition Fit / Config / Gap / Parked / Rejected, class,
+  business reason, solution note) holds gap elements: `Intel Gap` rows with a `requirement` (fix type, tier, size,
+  needs, proposal and its basis, senior approval, design notes). Rows from before the register are `legacy` elements of
+  migrated requirements (`register/migrate.py`, patch `intel_register_migrate_gaps`); their acceptance text is kept.
+- **IDs.** Requirement `<CLIENT>-<CYCLE>-R<nnn>` (client code per company in Intel Settings › Client Codes, 2–8
+  capitals, `STD` reserved, locked once used); element `<req>-G<n>`. Never reused: a requirement is Rejected with a
+  reason, an element is Withdrawn. A clone re-IDs under the target company's code.
+- **Step codes.** `<CYCLE>.<subprocess>.<step>` from `catalog/seed/step_codes.json` (Intel Catalog Step): one
+  subprocess per member DocType in catalogue order, `.01` the plain node, then sub-types, then statuses. The seed is
+  append-only (retired codes are kept). Client-specific nodes get `.91+`, an unknown DocType subprocess `91+`, the
+  start node `<CYCLE>.00.00`, manual steps `<CYCLE>.99.<nn>`. Design steps carry `intel_step_code`.
+- **Fix types.** The 18 codes of standard §4 live in `register/fixtypes.py` (tier and size range per code). The
+  consultant ticks business *needs* and step-card *evidence*; Process Intel proposes the highest-tier code (ties: table
+  order) with its basis and a split hint; the consultant picks; an *Intel Senior Consultant* approves or returns each
+  element. T3 needs a Must requirement and a named business reason, checked at approval and at stage-B submit.
+  Changing fix type, tier, size or reason resets the approval. Warnings (never blocks): ISO 29148 checklist on the
+  story, disposition vs fix types, Must above 60 % of effort.
+- **Draft from site.** `draft_from_site` turns each step's non-Standard step-card items into unsaved Config / Gap
+  proposals, one per step and need; nothing is saved until the consultant adds one.
+- **Two-step sign-off.** Snapshot schema 3 is staged (`signoff/stages.py`). Stage A = scope, standard flow, rules,
+  roles, step cards, step codes and business context (sections 0–6), signed before the conference-room pilot.
+  Stage B = the register (requirements and their live elements as the client signs them: no design notes, needs or
+  approval), signed after it on top of the current signed A (`base_hash`); B is blocked while A changed since signing,
+  an open requirement has no element, an element has no fix type or approval, or a T3 rule fails. Packs signed before
+  are stage *Full* and keep their snapshot and hash; schema 1/2 rebuilds read only legacy gaps.
+- **Governance** measures documents against *Full* and *A* packs only (`stages.GOVERNED_STAGES`): cases, home cards,
+  pack versions and known lanes ignore B. Full and A version and supersede together; B has its own versions.
+- **Views.** `register/document.py` builds sections 0–15 (`register/sections.py`). Client view = 0–7 and 9–13 (§8 is
+  the one-line solution note in §7); builder view = all, adding §8 solution design per element (needs, proposal basis,
+  approval, design notes, touch points from the step card) and §14 decision log. Sections not built in this version
+  (9–13, 15; the settings inventory in 5) render "Not in scope of this version". The client view is pinned to signed
+  snapshots with `?pack=<A or B pack>`; without it, it is a live draft marked "Draft — not signed". Client PDF:
+  `download_document_pdf` (POST). The builder view is never pinned or signed.
+- **Demo:** `demo/register_demo.py` (`setup` / `teardown`): client codes DTC / DRC, senior consultant Nisha, Trading P2P
+  (12 requirements + the 2 migrated ones, business context, 2 decisions) and O2C (8), Retail O2C (3); Trading P2P and O2C
+  signed A then B (effective now: home cards show the new A, which has no cases yet).
+
 ## Custom apps
 
 **Captured automatically**
@@ -279,9 +323,10 @@ DocType outside the cycle (Material Request in O2C) is listed in the step panel 
 | `nodes.py` | Node ids (`DocType` or `DocType·sub-type`) and membership rules |
 | `status.py` | Status-based steps (E3): log spec, status records, walks |
 | `design/` | To-Be design generation, regeneration, cloning, write guard |
-| `signoff/` | Canonical snapshot, hashes, diff, signed pack, PDF, SVG sanitiser |
+| `signoff/` | Canonical snapshot, stages A/B, hashes, diff, signed pack, PDF, SVG sanitiser |
 | `govern/` | Capture, back-fill, link mining, cases, checks, stats, audit report |
 | `stepcard/` | Step cards: field diff, Python / JS rules, site configuration, cache, frozen cards |
+| `register/` | Requirement register: IDs, step codes, fix types, approval, migration, document sections and views |
 | `api/` | Whitelisted endpoints for the `/flowlane/intel` pages |
 | `demo/` | Demo-data generator, ground truth and `verify()` |
 
