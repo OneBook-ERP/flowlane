@@ -53,6 +53,24 @@ const routes = [
     props: true,
   },
   {
+    path: '/intel/design/:map/tests',
+    name: 'IntelTests',
+    component: () => import('@/intel/pages/AcceptanceTests.vue'),
+    props: true,
+  },
+  {
+    path: '/intel/design/:map/uat',
+    name: 'IntelUat',
+    component: () => import('@/intel/pages/UatRuns.vue'),
+    props: true,
+  },
+  {
+    path: '/intel/design/:map/audit',
+    name: 'IntelAudit',
+    component: () => import('@/intel/pages/AuditView.vue'),
+    props: true,
+  },
+  {
     path: '/intel/design/:map/:view(client|builder)',
     name: 'IntelDocument',
     component: () => import('@/intel/pages/CycleDocument.vue'),

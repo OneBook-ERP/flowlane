@@ -90,6 +90,7 @@ async function adopt(p) {
         <span class="rounded-full px-2.5 py-1 text-xs font-semibold" :class="share?.warning ? 'bg-amber-100 text-amber-900' : 'bg-gray-100 text-gray-700'" data-testid="must-share">
           Must {{ share?.must_pct || 0 }} % of effort<span v-if="share?.warning"> · above {{ MUST_LIMIT }} %</span> · {{ share?.total_hours || 0 }} h
         </span>
+        <router-link :to="{ name: 'IntelTests', params: { map } }" class="text-sm text-sky-700 hover:underline">Tests</router-link>
         <router-link :to="{ name: 'IntelDocument', params: { map, view: 'client' } }" class="text-sm text-sky-700 hover:underline">Client view</router-link>
         <router-link :to="{ name: 'IntelDocument', params: { map, view: 'builder' } }" class="text-sm text-sky-700 hover:underline">Builder view</router-link>
         <Button v-if="data.can_write" variant="subtle" :loading="busy" @click="draftFromSite">Draft from site</Button>
@@ -141,6 +142,7 @@ async function adopt(p) {
             <span class="flex flex-wrap justify-end gap-1">
               <FixTypeChip v-for="e in r.elements.filter((x) => x.status !== 'Withdrawn')" :key="e.name" :code="e.fix_type" :tier="e.tier" :size="e.size" :label="fixLabel(e.fix_type)" />
               <span class="text-xs text-gray-400">{{ r.elements.length }} el.</span>
+              <span class="text-xs" :class="r.tests?.Ready ? 'text-green-700' : r.moscow === 'Must' && !['Rejected', 'Parked'].includes(r.disposition) ? 'text-amber-700' : 'text-gray-400'" data-testid="test-count">{{ r.tests?.Ready || 0 }}/{{ (r.tests?.Ready || 0) + (r.tests?.Draft || 0) }} tests</span>
             </span>
           </div>
           <div v-if="open.has(r.name)" class="space-y-2 border-t border-gray-100 px-4 py-3">
@@ -148,6 +150,7 @@ async function adopt(p) {
             <div v-else-if="data.can_write" class="flex gap-3 text-xs">
               <button class="text-sky-700 hover:underline" @click="editingReq = r">Edit requirement</button>
               <button v-if="r.disposition !== 'Rejected'" class="text-sky-700 hover:underline" @click="editingEl = { requirement: r, element: null }">Add gap element</button>
+              <router-link v-if="r.disposition !== 'Rejected'" :to="{ name: 'IntelTests', params: { map }, query: { req: r.name } }" class="text-sky-700 hover:underline">Add test</router-link>
             </div>
             <ul class="space-y-1.5">
               <li v-for="e in r.elements" :key="e.name" class="flex flex-wrap items-center gap-2 rounded border border-gray-100 px-2 py-1.5 text-sm" :class="e.status === 'Withdrawn' ? 'opacity-50' : ''">

@@ -2,7 +2,10 @@
 // One numbered section of a generated document (client or builder view). Unbuilt sections show their placeholder.
 import { computed } from 'vue'
 import { sectionPlaceholder } from '@/intel/data/register.js'
+import { gherkinLines } from '@/intel/data/acceptance.js'
 import FixTypeChip from '@/intel/components/FixTypeChip.vue'
+import CompletenessPanel from '@/intel/components/CompletenessPanel.vue'
+import TraceTable from '@/intel/components/TraceTable.vue'
 
 const props = defineProps({ section: { type: Object, required: true }, view: { type: String, default: 'client' } })
 const c = computed(() => props.section.content || {})
@@ -100,6 +103,33 @@ const KIND_TITLES = { Why: 'Why', Outcome: 'Outcomes', 'Pain point': 'Pain point
         <ul v-if="e.touch_points.customisations.length" class="list-disc pl-5 text-xs text-gray-600"><li v-for="t in e.touch_points.customisations" :key="t">{{ t }}</li></ul>
         <div v-if="e.needs.length || e.proposal_basis.length" class="mt-1 text-xs text-gray-600"><b>Needs:</b> {{ e.needs.join(', ') || '—' }} · <b>proposed</b> {{ e.proposed_fix_type || '—' }}<span v-if="e.proposal_basis.length"> ({{ e.proposal_basis.join('; ') }})</span></div>
       </div>
+    </div>
+
+    <div v-else-if="section.key === 'tests'" class="mt-3 space-y-2 text-sm" data-testid="doc-tests">
+      <p v-if="c.note" class="text-gray-500">{{ c.note }}</p>
+      <p v-if="c.counts" class="text-xs text-gray-600">{{ c.counts.total }} tests · {{ c.counts.negative }} negative<span v-for="k in ['Standard', 'Requirement', 'Gap', 'Negative']" :key="k"><template v-if="c.counts[k]"> · {{ k }} {{ c.counts[k] }}</template></span></p>
+      <details v-for="t in c.tests" :key="t.test_id" class="rounded border border-gray-100 px-3 py-1.5">
+        <summary class="cursor-pointer"><span class="font-mono text-xs">{{ t.test_id }}</span> {{ t.title }}
+          <span class="text-xs text-gray-500">· {{ t.gap_id || t.req_id || t.std_id }}<span v-if="t.negative"> · negative</span><span v-if="t.status"> · {{ t.status }}</span></span></summary>
+        <div class="mt-1 font-mono text-xs"><div v-for="(l, i) in t.lines.map((x) => gherkinLines(x)[0]).filter(Boolean)" :key="i" :class="l.indent ? 'pl-4' : ''"><b>{{ l.keyword }}</b> {{ l.rest }}</div></div>
+        <p v-if="t.test_data" class="mt-1 text-xs text-gray-600"><b>Test data:</b> {{ t.test_data }}</p>
+      </details>
+    </div>
+
+    <div v-else-if="section.key === 'uat'" class="mt-3 space-y-2 text-sm" data-testid="doc-uat">
+      <p v-if="c.note" class="text-gray-500">{{ c.note }}</p>
+      <template v-if="c.run">
+        <p><b class="font-mono">{{ c.run.run_id }}</b> {{ c.run.title }} · {{ c.run.status }} · {{ c.run.environment }} · {{ c.run.window[0] }} – {{ c.run.window[1] }} · business owner {{ c.run.business_owner }}</p>
+        <ul class="text-xs"><li v-for="cr in c.criteria" :key="cr.kind + cr.text"><span :class="cr.met ? 'text-green-700' : 'text-amber-700'">{{ cr.met ? '✓' : '•' }}</span> {{ cr.kind }}: {{ cr.text }}<span v-if="cr.detail && !cr.met" class="text-gray-500"> — {{ cr.detail }}</span></li></ul>
+        <p class="text-xs text-gray-600"><span v-for="(n, k) in c.counts" :key="k" class="mr-3">{{ k }} {{ n }}</span></p>
+        <table class="w-full text-xs"><tr v-for="r in c.results" :key="r.test_id" class="border-b border-gray-100"><td class="py-1 pr-2 font-mono">{{ r.test_id }}</td><td class="pr-2">{{ r.result }}</td><td class="pr-2">{{ r.tester }}</td><td class="pr-2">{{ r.tested_on }}</td><td>{{ r.defect_ref }}<span v-if="r.defect_severity"> {{ r.defect_severity }}</span><span v-if="r.exception_note" class="text-gray-500"> — {{ r.exception_note }}</span></td></tr></table>
+        <p v-if="c.signed" class="text-xs text-green-800">Signed by {{ c.signed.by }} on {{ c.signed.on }} · <span class="font-mono">{{ c.signed.results_hash.slice(0, 12) }}</span></p>
+      </template>
+    </div>
+
+    <div v-else-if="section.key === 'trace'" class="mt-3 space-y-3 text-sm" data-testid="doc-trace">
+      <CompletenessPanel :summary="c" />
+      <TraceTable :rows="c.rows" />
     </div>
 
     <div v-else-if="section.key === 'raid'" class="mt-3 text-sm">
