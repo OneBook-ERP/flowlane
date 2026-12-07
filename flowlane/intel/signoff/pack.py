@@ -26,6 +26,9 @@ def submit_for_review(map: str, signatories: list[dict], diagram_svg: str = "", 
 	"""`js_unread_reason`: the consultant's acknowledgement when a step's JavaScript cannot be read on this bench; it is
 	frozen into that step's card (R59c). Without it such a submit is refused with the reason."""
 	_require_consultant()
+	js_unread_reason = " ".join((js_unread_reason or "").split())
+	if len(js_unread_reason) > 500:
+		frappe.throw(frappe._("The reason for submitting without JavaScript may be at most 500 characters"))
 	diagram_svg = sanitize_svg(diagram_svg)
 	m = frappe.db.get_value("Flowlane Process Map", map, ["intel_role", "intel_cycle", "intel_company"], as_dict=True)
 	if not m or not m.intel_role:

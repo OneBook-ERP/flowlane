@@ -3,6 +3,7 @@
 
 import copy
 import hashlib
+import hmac
 import os
 import re
 
@@ -419,7 +420,16 @@ def _digest(item: dict, extra: tuple = ()) -> None:
 		return
 	parts = [f"{k}={' '.join(item[k].split())}" for k in (*REDACT_KEYS, *extra) if isinstance(item.get(k), str) and item[k].strip()]
 	if parts:
-		item["condition_digest"] = hashlib.sha256("\n".join(parts).encode()).hexdigest()
+		item["condition_digest"] = keyed_digest("\n".join(parts))
+
+
+def keyed_digest(text: str) -> str:
+	"""HMAC-SHA256 under a key derived from the site's encryption key: stable on this site, so frozen hashes stay
+	deterministic, but a short literal (a threshold, a status) cannot be found by hashing guesses (R59d)."""
+	from frappe.utils.password import get_encryption_key
+
+	key = hashlib.sha256(b"flowlane-step-card-digest|" + get_encryption_key().encode()).digest()
+	return hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
 
 
 def _record_doctype(item: dict) -> str | None:
@@ -443,6 +453,7 @@ DROP_SOURCE = ("line", "modified")
 LINE_IN_KEY = re.compile(r":\d+(?=:|$)")
 PARSER_POSITION = re.compile(r"\s*\(\d+:\d+\)")  # acorn's "(line:column)" in a does-not-parse note (N5)
 JS_UNREAD = "JavaScript not read"
+MAX_REASON = 500
 FROZEN_SECTIONS = (
 	"rules", "buttons", "dynamic", "created", "notifications", "assignments", "webhooks", "user_permissions", "dimensions",
 	"hooks", "handlers",
@@ -467,10 +478,12 @@ def frozen_card(card: dict, js_unread_reason: str | None = None) -> dict:
 	read is frozen only with a consultant's reason, which is frozen with it."""
 	unread = [n for n in card.get("notes", []) if n.startswith(JS_UNREAD)]
 	reason = " ".join((js_unread_reason or "").split())
+	if len(reason) > MAX_REASON:
+		raise StepCardError(frappe._("The reason may be at most {0} characters").format(MAX_REASON))
 	if unread and not reason:
 		raise JavaScriptUnread(
 			frappe._(
-				"JavaScript could not be read for {0} ({1}). Set the node path in Intel Settings, or submit again with a reason "
+				"JavaScript could not be read for {0} ({1}). Set flowlane_node_path in the site config, or submit again with a reason "
 				"acknowledging that this step's buttons and script rules are not in the pack."
 			).format(card["doctype"], unread[0])
 		)
@@ -488,7 +501,7 @@ def frozen_card(card: dict, js_unread_reason: str | None = None) -> dict:
 	}
 	digests = [t["condition_digest"] for t in flow.get("transitions") or [] if t.get("condition_digest")]
 	if digests:
-		out["workflow_digest"] = hashlib.sha256("\n".join(digests).encode()).hexdigest()
+		out["workflow_digest"] = keyed_digest("\n".join(digests))
 	if unread:
 		out["js_unread_ack"] = reason
 	for section in FROZEN_SECTIONS:

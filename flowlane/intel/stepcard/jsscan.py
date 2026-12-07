@@ -22,13 +22,32 @@ NVM_GLOB = os.path.join("versions", "node", "*", "bin", "node")
 
 
 def find_node() -> str | None:
-	"""Intel Settings › Node Path, site config `flowlane_node_path`, PATH, /usr/bin and /usr/local/bin, nvm (newest
-	version), then the bench's own node_modules/.bin. Workers under supervisor or systemd often lack the nvm PATH."""
-	return next((c for c in _node_candidates() if c and os.path.isfile(c) and os.access(c, os.X_OK)), None)
+	"""Site config `flowlane_node_path` (set by whoever runs the bench, never from the UI), PATH, /usr/bin and
+	/usr/local/bin, nvm (newest version), then the bench's node_modules/.bin. Workers under supervisor or systemd often
+	lack the nvm PATH. A candidate is used only if it is really node (R59d)."""
+	return next((c for c in _node_candidates() if c and is_node(c)), None)
+
+
+_CHECKED: dict = {}
+
+
+def is_node(path: str) -> bool:
+	"""Its real file is named node… and `--version` answers v<digits>; checked once per path and mtime."""
+	try:
+		real = os.path.realpath(path)
+		if not os.path.isfile(real) or not os.access(real, os.X_OK) or not os.path.basename(real).startswith("node"):
+			return False
+		key = (real, os.path.getmtime(real))
+		if key not in _CHECKED:
+			done = subprocess.run([real, "--version"], capture_output=True, text=True, timeout=5, check=False, env={"PATH": "/usr/bin:/bin"})
+			out = done.stdout.strip()
+			_CHECKED[key] = done.returncode == 0 and out.startswith("v") and out[1:2].isdigit()
+		return _CHECKED[key]
+	except (OSError, subprocess.SubprocessError):
+		return False
 
 
 def _node_candidates():
-	yield _setting("node_path")
 	yield frappe.conf.get("flowlane_node_path")
 	yield shutil.which("node")
 	yield from NODE_FALLBACKS
@@ -48,13 +67,6 @@ def nvm_nodes(home: str | None = None) -> list[str]:
 def _version_key(path: str) -> tuple:
 	version = os.path.basename(os.path.dirname(os.path.dirname(path))).lstrip("v")
 	return tuple(int(p) if p.isdigit() else 0 for p in version.split("."))
-
-
-def _setting(field: str) -> str | None:
-	try:
-		return (frappe.db.get_single_value("Intel Settings", field) or "").strip() or None
-	except Exception:
-		return None
 
 
 def _bench_root() -> str:
@@ -88,7 +100,7 @@ def scan_sources(sources: list[dict]) -> dict:
 	if not node or not acorn:
 		raise ParserUnavailable("node not found" if not node else "acorn not found")
 	done = subprocess.run(
-		[node, SCRIPT, acorn],
+		[os.path.realpath(node), SCRIPT, acorn],
 		input=json.dumps({"sources": sources}),
 		capture_output=True,
 		text=True,

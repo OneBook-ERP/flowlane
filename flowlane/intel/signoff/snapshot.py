@@ -44,6 +44,13 @@ def build_snapshot(map: str, schema: int = SNAPSHOT_SCHEMA, js_unread_reason: st
 	return _sorted(snap)
 
 
+def rebuild_args(stored: dict) -> dict:
+	"""build_snapshot arguments that reproduce a stored snapshot from an unedited design: the schema it was built with
+	and the consultant's JavaScript acknowledgement it froze (R59d)."""
+	reasons = {c.get("js_unread_ack") for c in (stored.get("step_cards") or {}).values() if c.get("js_unread_ack")}
+	return {"schema": stored.get("schema", 1), "js_unread_reason": next(iter(sorted(reasons)), None)}
+
+
 def _step_cards(cycle: str, step_rows: list, js_unread_reason: str | None = None) -> dict:
 	"""step_id -> frozen step card of every step backed by a DocType of this site (manual steps have none). Built fresh
 	(never from the card cache); a card that cannot be built stops the snapshot with the reason, so an error is never

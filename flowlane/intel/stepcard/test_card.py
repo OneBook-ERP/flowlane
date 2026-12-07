@@ -224,6 +224,18 @@ class TestStepCard(IntelDesignTestCase):
 		finally:
 			card.get_card(PO, fresh=True)  # the cache must not keep the card read without node
 		self.assertEqual(content_hash(first), content_hash(second))
+		# a pack signed with the acknowledgement reproduces from its stored snapshot (the rebuild guards, F3)
+		from flowlane.intel.signoff.snapshot import rebuild_args
+
+		args = rebuild_args(json.loads(json.dumps(first)))
+		self.assertEqual(args, {"schema": 2, "js_unread_reason": "node absent on prod; buttons checked by hand"})
+		with mock.patch.object(jsscan, "find_node", return_value=None):
+			try:
+				self.assertEqual(content_hash(build_snapshot(design, **args)), content_hash(first))
+				with self.assertRaises(card.StepCardError):  # F4: at most 500 characters
+					build_snapshot(design, js_unread_reason="x" * 501)
+			finally:
+				card.get_card(PO, fresh=True)
 		po_step = next(s["step_id"] for s in first["steps"] if s["doctype"] == PO)
 		frozen = first["step_cards"][po_step]
 		self.assertEqual(frozen["js_unread_ack"], "node absent on prod; buttons checked by hand")
@@ -244,7 +256,14 @@ class TestStepCard(IntelDesignTestCase):
 			self.assertEqual(lane_hashes(base)[lane], lane_hashes(build_snapshot(design))[lane])
 			frozen = json.dumps(base["step_cards"])
 			self.assertNotIn("To Receive", frozen)  # masked …
-			self.assertIn("condition_digest", frozen)  # … but digested
+			self.assertIn("condition_digest", frozen)  # … but digested, keyed per site (F2)
+			import hashlib
+
+			for item in base["step_cards"][next(s["step_id"] for s in base["steps"] if s["doctype"] == PO)]["notifications"]:
+				if item["name"] == "Intel SC big PO":
+					self.assertEqual(item["condition_digest"], card.keyed_digest(next(iter([
+						"condition=doc.grand_total > 500000 and doc.status == 'To Receive'\nsubject=big"]))))
+					self.assertNotEqual(item["condition_digest"], hashlib.sha256(b"condition=doc.grand_total > 500000 and doc.status == 'To Receive'\nsubject=big").hexdigest())
 			doc.db_set("condition", "doc.grand_total > 500000 and doc.status == 'Completed'")
 			self.assertNotEqual(lane_hashes(base)[lane], lane_hashes(build_snapshot(design))[lane])
 		finally:

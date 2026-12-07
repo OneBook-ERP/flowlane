@@ -233,7 +233,7 @@ class StatusTestCase(StatusFixture):
 
 	def test_plain_cycles_unchanged(self):
 		from flowlane.intel.design.generate import _perm_roles
-		from flowlane.intel.signoff.snapshot import build_snapshot, content_hash
+		from flowlane.intel.signoff.snapshot import build_snapshot, content_hash, rebuild_args
 
 		for cycle in ("P2P", "O2C", "MFG", "INV", "HTP", "EXP"):
 			graph = build_cycle_graph(cycle)
@@ -243,8 +243,8 @@ class StatusTestCase(StatusFixture):
 		self.assertNotIn("Status Change", _perm_roles("Purchase Order"))
 		# signed designs rebuild to their signed hash (P2P's demo packs predate the frozen approval_state key)
 		for pack in frappe.get_all("Intel Signed Pack", filters={"status": "Signed", "cycle": ["in", ["O2C", "MFG", "INV", "HTP", "EXP"]]}, fields=["name", "process_map", "content_hash"]):
-			schema = json.loads(frappe.db.get_value("Intel Signed Pack", pack.name, "snapshot")).get("schema", 1)
-			self.assertEqual(content_hash(build_snapshot(pack.process_map, schema=schema)), pack.content_hash, pack.name)
+			stored = json.loads(frappe.db.get_value("Intel Signed Pack", pack.name, "snapshot"))
+			self.assertEqual(content_hash(build_snapshot(pack.process_map, **rebuild_args(stored))), pack.content_hash, pack.name)
 		graph = cases.Graph("P2P")
 		link = frappe.get_all("Intel Doc Link", filters={"from_doctype": "Material Request", "to_doctype": "Purchase Order"}, fields=["from_name", "to_name"], limit=1)
 		if link:

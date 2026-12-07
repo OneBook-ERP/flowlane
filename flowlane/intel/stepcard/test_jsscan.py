@@ -116,16 +116,17 @@ class TestJsScan(IntegrationTestCase):
 		self.assertEqual(items["buttons"], [])
 		self.assertTrue(any("parser unavailable" in n for n in items["notes"]))
 
-	def test_node_found_in_nvm_and_settings(self):
+	def _fake_node(self, root, version, name="node"):
+		path = os.path.join(root, ".nvm", "versions", "node", version, "bin", name)
+		os.makedirs(os.path.dirname(path), exist_ok=True)
+		with open(path, "w") as f:
+			f.write(f"#!/bin/sh\necho {version}\n")
+		os.chmod(path, 0o755)
+		return path
+
+	def test_node_found_in_nvm_and_site_config(self):
 		home = tempfile.mkdtemp()
-		paths = {}
-		for version in ("v9.11.2", "v24.13.0", "v18.20.1"):
-			path = os.path.join(home, ".nvm", "versions", "node", version, "bin", "node")
-			os.makedirs(os.path.dirname(path))
-			with open(path, "w") as f:
-				f.write("#!/bin/sh\n")
-			os.chmod(path, 0o755)
-			paths[version] = path
+		paths = {v: self._fake_node(home, v) for v in ("v9.11.2", "v24.13.0", "v18.20.1")}
 		with mock.patch.dict(os.environ, {"NVM_DIR": ""}):
 			found = jsscan.nvm_nodes(home)
 		self.assertEqual(found, [paths["v24.13.0"], paths["v18.20.1"], paths["v9.11.2"]])  # newest first, by number not text
@@ -133,13 +134,36 @@ class TestJsScan(IntegrationTestCase):
 		with (
 			mock.patch.object(jsscan.shutil, "which", return_value=None),
 			mock.patch.object(jsscan, "NODE_FALLBACKS", ()),
-			mock.patch.object(jsscan, "_setting", return_value=None),
+			mock.patch.dict(frappe.conf, {"flowlane_node_path": None}),
 			mock.patch.dict(os.environ, {"NVM_DIR": os.path.join(home, ".nvm")}),
 			mock.patch.object(os.path, "expanduser", return_value=home),
 		):
 			self.assertEqual(jsscan.find_node(), paths["v24.13.0"])
-			with mock.patch.object(jsscan, "_setting", return_value=paths["v18.20.1"]):
-				self.assertEqual(jsscan.find_node(), paths["v18.20.1"])  # Intel Settings › Node Path wins
+			with mock.patch.dict(frappe.conf, {"flowlane_node_path": paths["v18.20.1"]}):
+				self.assertEqual(jsscan.find_node(), paths["v18.20.1"])  # the site config wins
+
+	def test_non_node_binary_rejected(self):
+		home = tempfile.mkdtemp()
+		self.assertFalse(jsscan.is_node("/bin/sh"))  # not named node
+		liar = self._fake_node(home, "not-a-version", name="node")  # named node, answers no version
+		self.assertFalse(jsscan.is_node(liar))
+		link = os.path.join(home, "node")
+		os.symlink("/bin/sh", link)  # named node, really a shell
+		self.assertFalse(jsscan.is_node(link))
+		self.assertTrue(jsscan.is_node(self._fake_node(home, "v20.1.0")))
+		with (
+			mock.patch.dict(frappe.conf, {"flowlane_node_path": "/bin/sh"}),
+			mock.patch.object(jsscan.shutil, "which", return_value=None),
+			mock.patch.object(jsscan, "NODE_FALLBACKS", ()),
+			mock.patch.object(jsscan, "nvm_nodes", return_value=[]),
+			mock.patch.object(jsscan, "_bench_root", return_value=home),
+		):
+			self.assertIsNone(jsscan.find_node())
+
+	def test_node_path_not_settable_from_the_ui(self):
+		# no setting an Intel Consultant could point at an arbitrary binary: the path lives in site config only
+		self.assertFalse(frappe.get_meta("Intel Settings").has_field("node_path"))
+		self.assertFalse([f for f in frappe.get_meta("Intel Settings").fields if "node" in (f.fieldname or "")])
 
 	def test_purchase_order_buttons_link_transitions(self):
 		items = jsscan.js_items("Purchase Order", json_path("Purchase Order"))

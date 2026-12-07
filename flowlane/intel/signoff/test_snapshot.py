@@ -2,7 +2,7 @@ import frappe
 
 from flowlane.intel.design.guard import intel_write
 from flowlane.intel.design.testing import IntelDesignTestCase
-from flowlane.intel.signoff.snapshot import CONNECTION, _sorted, build_snapshot, canonical, content_hash, lane_hashes, lane_slices
+from flowlane.intel.signoff.snapshot import CONNECTION, _sorted, build_snapshot, canonical, content_hash, lane_hashes, lane_slices, rebuild_args
 
 
 class TestSnapshot(IntelDesignTestCase):
@@ -91,7 +91,7 @@ class TestSnapshotWithoutSubtypes(IntelDesignTestCase):
 		matched = 0
 		for pack in packs:
 			stored = json.loads(pack.snapshot)
-			rebuilt = build_snapshot(pack.process_map, schema=stored.get("schema", 1))  # packs signed before step cards are schema 1
+			rebuilt = build_snapshot(pack.process_map, **rebuild_args(stored))  # schema and JS acknowledgement as signed
 			self.assertEqual({k for s in rebuilt["steps"] for k in s}, legacy_keys, pack.name)
 			if rebuilt["steps"] == stored["steps"] and rebuilt["connections"] == stored["connections"]:
 				matched += content_hash(rebuilt) == pack.content_hash

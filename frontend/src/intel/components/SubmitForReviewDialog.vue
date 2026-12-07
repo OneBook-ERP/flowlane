@@ -86,7 +86,7 @@ function isJsUnread(text) {
       <div v-if="jsUnread" class="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="js-unread">
         <p>{{ jsUnread }}</p>
         <label class="mt-2 block text-xs font-medium">Reason (frozen into the pack and shown to signatories)</label>
-        <textarea v-model="jsReason" rows="2" class="mt-1 w-full rounded-lg border border-amber-300 px-2 py-1 text-sm" aria-label="Reason for submitting without JavaScript" placeholder="e.g. node is not installed on the production bench; buttons checked by hand" />
+        <textarea v-model="jsReason" rows="2" maxlength="500" class="mt-1 w-full rounded-lg border border-amber-300 px-2 py-1 text-sm" aria-label="Reason for submitting without JavaScript" placeholder="e.g. node is not installed on the production bench; buttons checked by hand" />
       </div>
       <div class="mt-6 flex justify-end gap-2">
         <Button variant="ghost" @click="emit('close')">Cancel</Button>
