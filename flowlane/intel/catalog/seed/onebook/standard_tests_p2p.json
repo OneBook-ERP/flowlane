@@ -1,0 +1,223 @@
+[
+ {
+  "std_id": "STD-P2P-T-01",
+  "variant": "Standard",
+  "title": "Standard purchase: request to payment",
+  "scenario_template": "Scenario: Standard purchase: request to payment\n  Given a {{step:P2P.01.01}} for 10 units of a stock item, with {{mandatory:Material Request}}\n  And Buying Settings 'Purchase order required' is {{setting:Buying Settings.po_required}}\n  And Buying Settings 'Purchase receipt required' is {{setting:Buying Settings.pr_required}}\n  When the requester submits the {{step:P2P.01.01}}\n  And the buyer creates a {{step:P2P.04.01}} from it for a supplier with credit days 30\n  And the store keeper receives all 10 units on a {{step:P2P.05.01}} made from the {{step:P2P.04.01}}\n  And the accountant creates a {{step:P2P.06.01}} from the {{step:P2P.05.01}}\n  And the accountant records a {{step:P2P.07.01}} against the {{step:P2P.06.01}}\n  Then a {{step:P2P.04.01}} exists linked to the {{step:P2P.01.01}}\n  And a {{step:P2P.05.01}} exists linked to the {{step:P2P.04.01}} with 10 units received\n  And a {{step:P2P.06.01}} exists linked to the {{step:P2P.05.01}} at the rate of the {{step:P2P.04.01}}\n  And the {{step:P2P.06.01}} is fully paid by the {{step:P2P.07.01}}",
+  "expected_chain": [
+   "Material Request",
+   "Purchase Order",
+   "Purchase Receipt",
+   "Purchase Invoice",
+   "Payment Entry"
+  ],
+  "step_node": "Material Request",
+  "draft_key": "path|Standard"
+ },
+ {
+  "std_id": "STD-P2P-T-02",
+  "variant": "Standard",
+  "title": "Rejected goods need a rejected warehouse",
+  "scenario_template": "Scenario: Rejected goods need a rejected warehouse\n  Given a {{step:P2P.05.01}} made from a submitted {{step:P2P.04.01}} for 10 units of a stock item\n  And 2 of the 10 units are rejected at the gate\n  And no rejected warehouse is chosen\n  When the store keeper saves the {{step:P2P.05.01}}\n  Then it is blocked with \"Rejected Warehouse is mandatory for the rejected Item\"",
+  "expected_chain": [],
+  "step_node": "Purchase Receipt",
+  "draft_key": "rule|Purchase Receipt|Rejected Warehouse is not set"
+ },
+ {
+  "std_id": "STD-P2P-T-06",
+  "variant": "Standard",
+  "title": "A supplier payment must be fully allocated",
+  "scenario_template": "Scenario: A supplier payment must be fully allocated\n  Given a submitted {{step:P2P.06.01}} for 11,800 to a supplier with credit days 30\n  And a {{step:P2P.07.01}} of 11,800 against it whose allocation leaves a difference\n  When the accountant submits the {{step:P2P.07.01}}\n  Then it is blocked with \"Difference Amount must be zero\"",
+  "expected_chain": [],
+  "step_node": "Payment Entry",
+  "draft_key": "rule|Payment Entry|Difference Amount (Company Currency) is set"
+ },
+ {
+  "std_id": "STD-P2P-T-09",
+  "variant": "Quotation-led",
+  "title": "Quotation-led purchase: request, quote, order",
+  "scenario_template": "Scenario: Quotation-led purchase: request, quote, order\n  Given a {{step:P2P.01.01}} for 5 units of a stock item, with {{mandatory:Material Request}}\n  When the requester submits the {{step:P2P.01.01}}\n  And the buyer records a {{step:P2P.03.01}} from a known supplier made from the {{step:P2P.01.01}}\n  And the buyer creates a {{step:P2P.04.01}} from the {{step:P2P.03.01}}\n  Then a {{step:P2P.03.01}} exists linked to the {{step:P2P.01.01}}\n  And a {{step:P2P.04.01}} exists linked to the {{step:P2P.03.01}} at the quoted rate",
+  "expected_chain": [
+   "Material Request",
+   "Supplier Quotation",
+   "Purchase Order"
+  ],
+  "step_node": "Material Request",
+  "draft_key": "path|Quotation-led"
+ },
+ {
+  "std_id": "STD-P2P-T-10",
+  "variant": "RFQ-led",
+  "title": "Competitive buying: one request for quotation to several suppliers",
+  "scenario_template": "Scenario: Competitive buying: one request for quotation to several suppliers\n  Given a {{step:P2P.01.01}} for a new item, with {{mandatory:Material Request}}\n  When the requester submits the {{step:P2P.01.01}}\n  And the buyer sends a {{step:P2P.02.01}} made from it to three suppliers\n  And the buyer records a {{step:P2P.03.01}} from each supplier against the {{step:P2P.02.01}}\n  And the buyer creates a {{step:P2P.04.01}} from the best {{step:P2P.03.01}}\n  Then a {{step:P2P.02.01}} exists linked to the {{step:P2P.01.01}}\n  And three {{step:P2P.03.01}} records exist linked to the {{step:P2P.02.01}}\n  And a {{step:P2P.04.01}} exists linked to the chosen {{step:P2P.03.01}}",
+  "expected_chain": [
+   "Material Request",
+   "Request for Quotation",
+   "Supplier Quotation",
+   "Purchase Order"
+  ],
+  "step_node": "Material Request",
+  "draft_key": "path|RFQ-led"
+ },
+ {
+  "std_id": "STD-P2P-T-11",
+  "variant": "Make-to-order via MR",
+  "title": "Make to order: customer order raises a purchase request",
+  "scenario_template": "Scenario: Make to order: customer order raises a purchase request\n  Given a {{step:P2P.08.01}} for an item bought only against orders, with {{mandatory:Sales Order}}\n  When the salesperson submits the {{step:P2P.08.01}}\n  And the planner creates a {{step:P2P.01.01}} from the {{step:P2P.08.01}}\n  And the buyer creates a {{step:P2P.04.01}} from the {{step:P2P.01.01}}\n  Then a {{step:P2P.01.01}} exists linked to the {{step:P2P.08.01}}\n  And a {{step:P2P.04.01}} exists linked to the {{step:P2P.01.01}}",
+  "expected_chain": [
+   "Sales Order",
+   "Material Request",
+   "Purchase Order"
+  ],
+  "step_node": "Sales Order",
+  "draft_key": "path|Make-to-order via MR"
+ },
+ {
+  "std_id": "STD-P2P-T-13",
+  "variant": "Make-to-order direct",
+  "title": "Back-to-back order: customer order creates the purchase order",
+  "scenario_template": "Scenario: Back-to-back order: customer order creates the purchase order\n  Given a {{step:P2P.08.01}} for a drop-ship item, with {{mandatory:Sales Order}}\n  When the salesperson submits the {{step:P2P.08.01}}\n  And the buyer creates a {{step:P2P.04.01}} from the {{step:P2P.08.01}}\n  Then a {{step:P2P.04.01}} exists linked to the {{step:P2P.08.01}} for the same quantity",
+  "expected_chain": [
+   "Sales Order",
+   "Purchase Order"
+  ],
+  "step_node": "Sales Order",
+  "draft_key": "path|Make-to-order direct"
+ },
+ {
+  "std_id": "STD-P2P-T-14",
+  "variant": "Direct PO",
+  "title": "Direct purchase order to a known supplier",
+  "scenario_template": "Scenario: Direct purchase order to a known supplier\n  Given a {{step:P2P.04.01}} for consumables from a supplier with credit days 30, with {{mandatory:Purchase Order}}\n  When the buyer submits the {{step:P2P.04.01}}\n  Then the {{step:P2P.04.01}} is submitted\n  And the supplier's credit days set the payment due date",
+  "expected_chain": [
+   "Purchase Order"
+  ],
+  "step_node": "Purchase Order",
+  "draft_key": "path|Direct PO"
+ },
+ {
+  "std_id": "STD-P2P-T-15",
+  "variant": "Skip receipt",
+  "title": "Service purchase billed from the purchase order",
+  "scenario_template": "Scenario: Service purchase billed from the purchase order\n  Given a {{step:P2P.04.01}} for a service item, with {{mandatory:Purchase Order}}\n  And Buying Settings 'Purchase receipt required' is {{setting:Buying Settings.pr_required}}\n  When the buyer submits the {{step:P2P.04.01}}\n  And the accountant creates a {{step:P2P.06.01}} straight from the {{step:P2P.04.01}}\n  Then a {{step:P2P.06.01}} exists linked to the {{step:P2P.04.01}}\n  And no purchase receipt is needed for the service",
+  "expected_chain": [
+   "Purchase Order",
+   "Purchase Invoice"
+  ],
+  "step_node": "Purchase Order",
+  "draft_key": "path|Skip receipt"
+ },
+ {
+  "std_id": "STD-P2P-T-16",
+  "variant": "Direct invoice",
+  "title": "One-off expense billed without a purchase order",
+  "scenario_template": "Scenario: One-off expense billed without a purchase order\n  Given a {{step:P2P.06.01}} for a one-off service from a supplier, with {{mandatory:Purchase Invoice}}\n  And Buying Settings 'Purchase order required' is {{setting:Buying Settings.po_required}}\n  When the accountant submits the {{step:P2P.06.01}}\n  Then the {{step:P2P.06.01}} is submitted without a purchase order\n  And it shows on the report of invoices without an order",
+  "expected_chain": [
+   "Purchase Invoice"
+  ],
+  "step_node": "Purchase Invoice",
+  "draft_key": "path|Direct invoice"
+ },
+ {
+  "std_id": "STD-P2P-T-17",
+  "variant": "Advance payment against PO",
+  "title": "Advance paid against a purchase order",
+  "scenario_template": "Scenario: Advance paid against a purchase order\n  Given a submitted {{step:P2P.04.01}} for 50,000 to a supplier who asks for 20 % in advance\n  When the accountant records a {{step:P2P.07.01}} of 10,000 against the {{step:P2P.04.01}}\n  Then a {{step:P2P.07.01}} exists linked to the {{step:P2P.04.01}}\n  And the advance is ready to be set against the supplier's invoice",
+  "expected_chain": [
+   "Purchase Order",
+   "Payment Entry"
+  ],
+  "step_node": "Purchase Order",
+  "draft_key": "path|Advance payment against PO"
+ },
+ {
+  "std_id": "STD-P2P-T-18",
+  "variant": "Receipt without PO",
+  "title": "Goods received without a purchase order",
+  "scenario_template": "Scenario: Goods received without a purchase order\n  Given a {{step:P2P.05.01}} for free samples of a stock item, with {{mandatory:Purchase Receipt}}\n  And Buying Settings 'Purchase order required' is {{setting:Buying Settings.po_required}}\n  When the store keeper submits the {{step:P2P.05.01}}\n  Then the {{step:P2P.05.01}} is submitted without a purchase order\n  And the stock of the item goes up by the received quantity",
+  "expected_chain": [
+   "Purchase Receipt"
+  ],
+  "step_node": "Purchase Receipt",
+  "draft_key": "path|Receipt without PO"
+ },
+ {
+  "std_id": "STD-P2P-T-19",
+  "variant": "Purchase return",
+  "title": "Damaged goods returned to the supplier",
+  "scenario_template": "Scenario: Damaged goods returned to the supplier\n  Given a submitted {{step:P2P.05.01}} for 10 units of a stock item\n  When the store keeper makes a return of 3 damaged units against the {{step:P2P.05.01}}\n  Then a return {{step:P2P.05.01}} exists linked to the original {{step:P2P.05.01}}\n  And the stock of the item goes down by 3 units",
+  "expected_chain": [
+   "Purchase Receipt"
+  ],
+  "step_node": "Purchase Receipt",
+  "draft_key": "path|Purchase return"
+ },
+ {
+  "std_id": "STD-P2P-T-20",
+  "variant": "Debit note",
+  "title": "Price correction after the supplier has invoiced",
+  "scenario_template": "Scenario: Price correction after the supplier has invoiced\n  Given a submitted {{step:P2P.06.01}} for 10 units at 1,000 from a supplier\n  When the accountant makes a debit note against the {{step:P2P.06.01}} for an agreed price drop of 100 per unit\n  Then a return {{step:P2P.06.01}} exists linked to the original {{step:P2P.06.01}}\n  And the supplier balance goes down by 1,000",
+  "expected_chain": [
+   "Purchase Invoice"
+  ],
+  "step_node": "Purchase Invoice",
+  "draft_key": "path|Debit note"
+ },
+ {
+  "std_id": "STD-P2P-T-21",
+  "variant": "Cancel & amend",
+  "title": "Correcting a submitted purchase order and invoice",
+  "scenario_template": "Scenario: Correcting a submitted purchase order and invoice\n  Given a submitted {{step:P2P.04.01}} with a wrong quantity\n  And a submitted {{step:P2P.06.01}} with a wrong rate\n  When the buyer cancels and amends the {{step:P2P.04.01}}\n  And the accountant cancels and amends the {{step:P2P.06.01}}\n  Then an amended {{step:P2P.04.01}} exists linked to the cancelled {{step:P2P.04.01}}\n  And an amended {{step:P2P.06.01}} exists linked to the cancelled {{step:P2P.06.01}}",
+  "expected_chain": [
+   "Purchase Order",
+   "Purchase Invoice"
+  ],
+  "step_node": "Purchase Order",
+  "draft_key": "path|Cancel & amend"
+ },
+ {
+  "std_id": "STD-P2P-T-22",
+  "variant": "Standard",
+  "title": "No purchase order for a supplier on hold",
+  "scenario_template": "Scenario: No purchase order for a supplier on hold\n  Given a supplier on hold for all transactions\n  And a {{step:P2P.04.01}} for that supplier, with {{mandatory:Purchase Order}}\n  When the buyer submits the {{step:P2P.04.01}}\n  Then the {{step:P2P.04.01}} is blocked because the supplier is on hold",
+  "expected_chain": [],
+  "step_node": "Purchase Order",
+  "draft_key": "curated|P2P|supplier on hold"
+ },
+ {
+  "std_id": "STD-P2P-T-23",
+  "variant": "Standard",
+  "title": "No invoice above the order beyond the allowance",
+  "scenario_template": "Scenario: No invoice above the order beyond the allowance\n  Given a submitted {{step:P2P.04.01}} for 10 units at 1,000\n  And Accounts Settings 'Over-billing allowance (%)' is {{setting:Accounts Settings.over_billing_allowance}}\n  And the accountant does not hold the role allowed to over-bill\n  When the accountant submits a {{step:P2P.06.01}} made from the {{step:P2P.04.01}} that bills 10 units at 1,200\n  Then the {{step:P2P.06.01}} is blocked because it bills more than the order allows",
+  "expected_chain": [],
+  "step_node": "Purchase Invoice",
+  "draft_key": "curated|P2P|over-billing"
+ },
+ {
+  "std_id": "STD-P2P-T-24",
+  "variant": "Standard",
+  "title": "No second invoice with the same supplier invoice number",
+  "scenario_template": "Scenario: No second invoice with the same supplier invoice number\n  Given the duplicate supplier invoice number check is on\n  And a submitted {{step:P2P.06.01}} from a supplier with supplier invoice number INV-1001\n  When the accountant saves a second {{step:P2P.06.01}} from the same supplier with supplier invoice number INV-1001\n  Then it is blocked because the supplier invoice number is already booked",
+  "expected_chain": [],
+  "step_node": "Purchase Invoice",
+  "draft_key": "curated|P2P|duplicate supplier invoice"
+ },
+ {
+  "std_id": "STD-P2P-T-25",
+  "variant": "Standard",
+  "title": "No invoice before the goods are received",
+  "scenario_template": "Scenario: No invoice before the goods are received\n  Given Buying Settings 'Purchase receipt required' is {{setting:Buying Settings.pr_required}}\n  And a submitted {{step:P2P.04.01}} with no {{step:P2P.05.01}} yet\n  When the accountant creates a {{step:P2P.06.01}} straight from the {{step:P2P.04.01}}\n  Then the {{step:P2P.06.01}} is blocked because a purchase receipt is required first",
+  "expected_chain": [],
+  "step_node": "Purchase Invoice",
+  "draft_key": "curated|P2P|invoice without receipt"
+ },
+ {
+  "std_id": "STD-P2P-T-26",
+  "variant": "Standard",
+  "title": "No receipt above the ordered quantity",
+  "scenario_template": "Scenario: No receipt above the ordered quantity\n  Given a submitted {{step:P2P.04.01}} for 10 units of a stock item\n  And Stock Settings 'Over-receipt allowance (%)' is {{setting:Stock Settings.over_delivery_receipt_allowance}}\n  When the store keeper submits a {{step:P2P.05.01}} made from the {{step:P2P.04.01}} for 12 units\n  Then the {{step:P2P.05.01}} is blocked because more was received than ordered",
+  "expected_chain": [],
+  "step_node": "Purchase Receipt",
+  "draft_key": "curated|P2P|over-receipt"
+ }
+]

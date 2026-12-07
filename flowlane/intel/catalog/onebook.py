@@ -109,9 +109,10 @@ def ensure_onebook_catalog() -> dict:
 
 def _loaders() -> list:
 	"""Catalog content after the variants: (result key, load(seed) -> {count, skipped})."""
+	from flowlane.intel.acceptance import library
 	from flowlane.intel.catalog import settings
 
-	return [("settings", settings.load_seed)]
+	return [("settings", settings.load_seed), ("tests", library.load_seed)]
 
 
 def rows_of(filename: str) -> list[dict]:

@@ -1,0 +1,175 @@
+[
+ {
+  "std_id": "STD-O2C-T-01",
+  "variant": "Standard",
+  "title": "Standard sale: quotation to payment",
+  "scenario_template": "Scenario: Standard sale: quotation to payment\n  Given a {{step:O2C.03.01}} for 10 units of a stock item to a customer with a credit limit of 5,00,000, with {{mandatory:Quotation}}\n  And Selling Settings 'Sales order required' is {{setting:Selling Settings.so_required}}\n  And Selling Settings 'Delivery note required' is {{setting:Selling Settings.dn_required}}\n  When the salesperson submits the {{step:O2C.03.01}}\n  And the salesperson creates a {{step:O2C.04.01}} from it\n  And the store keeper ships all 10 units on a {{step:O2C.05.01}} made from the {{step:O2C.04.01}}\n  And the accountant creates a {{step:O2C.06.01}} from the {{step:O2C.05.01}}\n  And the accountant records a {{step:O2C.07.01}} against the {{step:O2C.06.01}}\n  Then a {{step:O2C.04.01}} exists linked to the {{step:O2C.03.01}} at the quoted prices\n  And a {{step:O2C.05.01}} exists linked to the {{step:O2C.04.01}} with 10 units shipped\n  And a {{step:O2C.06.01}} exists linked to the {{step:O2C.05.01}} for the shipped quantity\n  And the {{step:O2C.06.01}} is fully paid by the {{step:O2C.07.01}}",
+  "expected_chain": [
+   "Quotation",
+   "Sales Order",
+   "Delivery Note",
+   "Sales Invoice",
+   "Payment Entry"
+  ],
+  "step_node": "Quotation",
+  "draft_key": "path|Standard"
+ },
+ {
+  "std_id": "STD-O2C-T-02",
+  "variant": "Standard",
+  "title": "An order needs a delivery date",
+  "scenario_template": "Scenario: An order needs a delivery date\n  Given a {{step:O2C.04.01}} for a stock item, with {{mandatory:Sales Order}}\n  And no delivery date is entered\n  When the salesperson saves the {{step:O2C.04.01}}\n  Then it is blocked with \"Please enter Delivery Date\"",
+  "expected_chain": [],
+  "step_node": "Sales Order",
+  "draft_key": "rule|Sales Order|Delivery Date is not set"
+ },
+ {
+  "std_id": "STD-O2C-T-07",
+  "variant": "Standard",
+  "title": "A customer receipt must be fully allocated",
+  "scenario_template": "Scenario: A customer receipt must be fully allocated\n  Given a submitted {{step:O2C.06.01}} for 23,600 to a customer\n  And a {{step:O2C.07.01}} of 23,600 against it whose allocation leaves a difference\n  When the accountant submits the {{step:O2C.07.01}}\n  Then it is blocked with \"Difference Amount must be zero\"",
+  "expected_chain": [],
+  "step_node": "Payment Entry",
+  "draft_key": "rule|Payment Entry|Difference Amount (Company Currency) is set"
+ },
+ {
+  "std_id": "STD-O2C-T-10",
+  "variant": "Direct SO",
+  "title": "Repeat order without a quotation",
+  "scenario_template": "Scenario: Repeat order without a quotation\n  Given a {{step:O2C.04.01}} for a repeat customer, with {{mandatory:Sales Order}}\n  When the salesperson submits the {{step:O2C.04.01}}\n  Then the {{step:O2C.04.01}} is submitted at the default selling price list rates",
+  "expected_chain": [
+   "Sales Order"
+  ],
+  "step_node": "Sales Order",
+  "draft_key": "path|Direct SO"
+ },
+ {
+  "std_id": "STD-O2C-T-11",
+  "variant": "Lead-led",
+  "title": "New business: enquiry to quotation",
+  "scenario_template": "Scenario: New business: enquiry to quotation\n  Given a {{step:O2C.01.01}} for a new enquiry, with {{mandatory:Lead}}\n  When the salesperson saves the {{step:O2C.01.01}}\n  And the salesperson creates an {{step:O2C.02.01}} from the {{step:O2C.01.01}}\n  And the salesperson creates a {{step:O2C.03.01}} from the {{step:O2C.02.01}}\n  Then an {{step:O2C.02.01}} exists linked to the {{step:O2C.01.01}}\n  And a {{step:O2C.03.01}} exists linked to the {{step:O2C.02.01}}",
+  "expected_chain": [
+   "Lead",
+   "Opportunity",
+   "Quotation"
+  ],
+  "step_node": "Lead",
+  "draft_key": "path|Lead-led"
+ },
+ {
+  "std_id": "STD-O2C-T-12",
+  "variant": "Invoice before delivery",
+  "title": "Order billed before the goods leave",
+  "scenario_template": "Scenario: Order billed before the goods leave\n  Given a {{step:O2C.04.01}} for a customer who pays before dispatch, with {{mandatory:Sales Order}}\n  And Selling Settings 'Delivery note required' is {{setting:Selling Settings.dn_required}}\n  When the salesperson submits the {{step:O2C.04.01}}\n  And the accountant creates a {{step:O2C.06.01}} straight from the {{step:O2C.04.01}}\n  Then a {{step:O2C.06.01}} exists linked to the {{step:O2C.04.01}}\n  And the order shows as billed and still to deliver",
+  "expected_chain": [
+   "Sales Order",
+   "Sales Invoice"
+  ],
+  "step_node": "Sales Order",
+  "draft_key": "path|Invoice before delivery"
+ },
+ {
+  "std_id": "STD-O2C-T-13",
+  "variant": "Direct invoice",
+  "title": "Counter sale billed without an order",
+  "scenario_template": "Scenario: Counter sale billed without an order\n  Given a {{step:O2C.06.01}} for a walk-in customer, with {{mandatory:Sales Invoice}}\n  And the invoice updates stock\n  When the cashier submits the {{step:O2C.06.01}}\n  Then the {{step:O2C.06.01}} is submitted without a sales order\n  And the stock of the item goes down by the billed quantity",
+  "expected_chain": [
+   "Sales Invoice"
+  ],
+  "step_node": "Sales Invoice",
+  "draft_key": "path|Direct invoice"
+ },
+ {
+  "std_id": "STD-O2C-T-14",
+  "variant": "Delivery without SO",
+  "title": "Replacement goods sent without an order",
+  "scenario_template": "Scenario: Replacement goods sent without an order\n  Given a {{step:O2C.05.01}} for a replacement unit, with {{mandatory:Delivery Note}}\n  And Selling Settings 'Sales order required' is {{setting:Selling Settings.so_required}}\n  When the store keeper submits the {{step:O2C.05.01}}\n  Then the {{step:O2C.05.01}} is submitted without a sales order\n  And the stock of the item goes down by one unit",
+  "expected_chain": [
+   "Delivery Note"
+  ],
+  "step_node": "Delivery Note",
+  "draft_key": "path|Delivery without SO"
+ },
+ {
+  "std_id": "STD-O2C-T-15",
+  "variant": "Advance against SO",
+  "title": "Advance received against a sales order",
+  "scenario_template": "Scenario: Advance received against a sales order\n  Given a submitted {{step:O2C.04.01}} for 1,00,000 to a customer who pays 30 % in advance\n  When the accountant records a {{step:O2C.07.01}} of 30,000 against the {{step:O2C.04.01}}\n  Then a {{step:O2C.07.01}} exists linked to the {{step:O2C.04.01}}\n  And the advance is ready to be set against the customer's invoice",
+  "expected_chain": [
+   "Sales Order",
+   "Payment Entry"
+  ],
+  "step_node": "Sales Order",
+  "draft_key": "path|Advance against SO"
+ },
+ {
+  "std_id": "STD-O2C-T-16",
+  "variant": "Sales return",
+  "title": "Goods returned by the customer",
+  "scenario_template": "Scenario: Goods returned by the customer\n  Given a submitted {{step:O2C.05.01}} for 10 units of a stock item\n  When the store keeper makes a return of 2 units against the {{step:O2C.05.01}}\n  Then a return {{step:O2C.05.01}} exists linked to the original {{step:O2C.05.01}}\n  And the stock of the item goes up by 2 units",
+  "expected_chain": [
+   "Delivery Note"
+  ],
+  "step_node": "Delivery Note",
+  "draft_key": "path|Sales return"
+ },
+ {
+  "std_id": "STD-O2C-T-17",
+  "variant": "Credit note",
+  "title": "Price correction after the customer was invoiced",
+  "scenario_template": "Scenario: Price correction after the customer was invoiced\n  Given a submitted {{step:O2C.06.01}} for 10 units at 2,000 to a customer\n  When the accountant makes a credit note against the {{step:O2C.06.01}} for an agreed discount of 200 per unit\n  Then a return {{step:O2C.06.01}} exists linked to the original {{step:O2C.06.01}}\n  And the customer balance goes down by 2,000",
+  "expected_chain": [
+   "Sales Invoice"
+  ],
+  "step_node": "Sales Invoice",
+  "draft_key": "path|Credit note"
+ },
+ {
+  "std_id": "STD-O2C-T-18",
+  "variant": "Cancel & amend",
+  "title": "Correcting a submitted sales order and invoice",
+  "scenario_template": "Scenario: Correcting a submitted sales order and invoice\n  Given a submitted {{step:O2C.04.01}} with a wrong quantity\n  And a submitted {{step:O2C.06.01}} with a wrong rate\n  When the salesperson cancels and amends the {{step:O2C.04.01}}\n  And the accountant cancels and amends the {{step:O2C.06.01}}\n  Then an amended {{step:O2C.04.01}} exists linked to the cancelled {{step:O2C.04.01}}\n  And an amended {{step:O2C.06.01}} exists linked to the cancelled {{step:O2C.06.01}}",
+  "expected_chain": [
+   "Sales Order",
+   "Sales Invoice"
+  ],
+  "step_node": "Sales Order",
+  "draft_key": "path|Cancel & amend"
+ },
+ {
+  "std_id": "STD-O2C-T-19",
+  "variant": "Standard",
+  "title": "No order above the customer's credit limit",
+  "scenario_template": "Scenario: No order above the customer's credit limit\n  Given a customer with a credit limit of 1,00,000 and 90,000 already outstanding\n  And a {{step:O2C.04.01}} for that customer for 50,000, with {{mandatory:Sales Order}}\n  And the salesperson does not hold the role allowed to pass a credit limit\n  When the salesperson submits the {{step:O2C.04.01}}\n  Then the {{step:O2C.04.01}} is blocked because the customer's credit limit is exceeded",
+  "expected_chain": [],
+  "step_node": "Sales Order",
+  "draft_key": "curated|O2C|credit limit"
+ },
+ {
+  "std_id": "STD-O2C-T-20",
+  "variant": "Standard",
+  "title": "No delivery above the ordered quantity",
+  "scenario_template": "Scenario: No delivery above the ordered quantity\n  Given a submitted {{step:O2C.04.01}} for 10 units of a stock item\n  And Stock Settings 'Over-delivery allowance (%)' is {{setting:Stock Settings.over_delivery_receipt_allowance}}\n  When the store keeper submits a {{step:O2C.05.01}} made from the {{step:O2C.04.01}} for 12 units\n  Then the {{step:O2C.05.01}} is blocked because more was shipped than ordered",
+  "expected_chain": [],
+  "step_node": "Delivery Note",
+  "draft_key": "curated|O2C|over-delivery"
+ },
+ {
+  "std_id": "STD-O2C-T-21",
+  "variant": "Standard",
+  "title": "No invoice before the goods are delivered",
+  "scenario_template": "Scenario: No invoice before the goods are delivered\n  Given Selling Settings 'Delivery note required' is {{setting:Selling Settings.dn_required}}\n  And a submitted {{step:O2C.04.01}} with no {{step:O2C.05.01}} yet\n  When the accountant creates a {{step:O2C.06.01}} straight from the {{step:O2C.04.01}}\n  Then the {{step:O2C.06.01}} is blocked because a delivery note is required first",
+  "expected_chain": [],
+  "step_node": "Sales Invoice",
+  "draft_key": "curated|O2C|invoice without delivery"
+ },
+ {
+  "std_id": "STD-O2C-T-22",
+  "variant": "Standard",
+  "title": "No sale below cost",
+  "scenario_template": "Scenario: No sale below cost\n  Given selling below cost is not allowed in Selling Settings\n  And a {{step:O2C.04.01}} for a stock item valued at 800, priced at 700, with {{mandatory:Sales Order}}\n  When the salesperson submits the {{step:O2C.04.01}}\n  Then the {{step:O2C.04.01}} is blocked because the rate is below the item's cost",
+  "expected_chain": [],
+  "step_node": "Sales Order",
+  "draft_key": "curated|O2C|below cost"
+ }
+]

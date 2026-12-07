@@ -12,7 +12,8 @@ class IntelStandardTest(Document):
 	def autoname(self):
 		from flowlane.intel.acceptance.library import next_std_id
 
-		self.std_id = next_std_id(self.cycle)  # never supplied by a caller: IDs come from the series only
+		# never supplied by a caller: IDs come from the series, or from the catalog seed for a curated row (Plan 13)
+		self.std_id = self.flags.get("catalog_std_id") or next_std_id(self.cycle)
 		self.name = self.std_id
 
 	def validate(self):

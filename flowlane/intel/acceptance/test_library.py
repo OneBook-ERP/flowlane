@@ -78,6 +78,7 @@ class TestLibrary(IntelDesignTestCase):
 		self.assertIn("[TST.01.01]", rendered)
 
 	def test_draft_ids_deterministic_and_append_only(self):
+		frappe.db.set_value(library.STD, {"cycle": "P2P"}, "source", "Drafted")  # drafting mechanics, before curation (Plan 13)
 		library.seed_drafts("P2P")
 		ids = self._ids()
 		again = library.seed_drafts("P2P")
@@ -123,7 +124,7 @@ class TestAdopt(IntelDesignTestCase):
 		std = next(t for t in happy if t.variant == "Standard")
 		self.assertEqual(json.loads(std.expected_chain), STANDARD_CHAIN)
 		self.assertNotIn("{{", "".join(t.scenario for t in tests))
-		self.assertIn("Given a Material Request with", std.scenario)
+		self.assertIn("Given a Material Request for 10 units of a stock item, with", std.scenario)  # the curated library (Plan 13)
 		nodes = set(frappe.get_all("Flowlane Map Step", filters={"process_map": map}, pluck="step_id"))
 		for t in tests:
 			if t.negative:

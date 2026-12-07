@@ -249,6 +249,134 @@ def seed_rows(cycle: str, drafts: list[dict]) -> dict:
 	return out
 
 
+# ---------------------------------------------------------------- the curated library (OneBook catalog, Plan 13)
+
+
+def validate_curated(rows: list[dict], variants: set | list, setting_keys: set | list) -> list[str]:
+	"""Pure: problems of a curated file — an unknown variant, a {{setting:…}} placeholder for a setting outside the
+	settings inventory (`<Settings DocType>.<field>`), a scenario that is not valid Gherkin, a duplicate std_id or key."""
+	problems, ids, keys = [], set(), set()
+	variants, setting_keys = set(variants), set(setting_keys)
+	for i, row in enumerate(rows, 1):
+		label = row.get("std_id") or row.get("title") or f"row {i}"
+		if row.get("variant") not in variants:
+			problems.append(f"{label}: unknown variant {row.get('variant')}")
+		for key in placeholders(row.get("scenario_template")):
+			kind, ref = key.split(":", 1)
+			if kind == "setting" and ref not in setting_keys:
+				problems.append(f"{label}: setting {ref} is not in the settings inventory")
+		text, _ = render_template(row.get("scenario_template"), {k: "x" for k in placeholders(row.get("scenario_template"))})
+		try:
+			gherkin.parse(text)
+		except gherkin.GherkinError as e:
+			problems.append(f"{label}: {e}")
+		if row.get("std_id"):
+			if row["std_id"] in ids:
+				problems.append(f"{label}: duplicate std_id")
+			ids.add(row["std_id"])
+		if row.get("draft_key"):
+			if row["draft_key"] in keys:
+				problems.append(f"{label}: duplicate key {row['draft_key']}")
+			keys.add(row["draft_key"])
+	return problems
+
+
+def load_curated(rows: list[dict], version: str | None = None) -> dict:
+	"""Load curated rows (each with its `cycle`) as `source = Curated`. A row keeps its catalog `std_id` (a drafted row
+	curated in place keeps the ID Plan 12 gave it); a row without one is matched by its key, else gets the next ID of the
+	series. Rows of the loaded cycles that the file does not hold are retired, never deleted (IDs are never reused).
+	Returns {created, updated, retired, skipped, ids}: `ids` maps each row's key to its std_id."""
+	out = {"created": 0, "updated": 0, "retired": 0, "skipped": [], "ids": {}}
+	cycles = sorted({r["cycle"] for r in rows})
+	existing = frappe.get_all(STD, filters={"cycle": ["in", cycles or [""]]}, fields=["name", "cycle", "draft_key", "retired", "source"])
+	by_key = {(r.cycle, r.draft_key): r for r in existing if r.draft_key}
+	by_id = {r.name: r for r in existing}
+	for cycle in cycles:  # the series never hands out an ID the catalog already names
+		top = max([int(r["std_id"].rsplit("-", 1)[1]) for r in rows if r["cycle"] == cycle and r.get("std_id")] or [0])
+		_bump_series(f"STD-{cycle}-T-", top)
+	kept = set()
+	with intel_write():
+		for row in rows:
+			key = row.get("draft_key")
+			site = by_id.get(row.get("std_id")) if row.get("std_id") else by_key.get((row["cycle"], key))
+			if site and key and site.draft_key and site.draft_key != key:
+				out["skipped"].append(f"{site.name} on this site is another test ({site.draft_key}): curated {key} not loaded")
+				continue
+			values = _curated_values(row, version)
+			if site:
+				doc = frappe.get_doc(STD, site.name)
+				before = {k: doc.get(k) for k in values}
+				doc.update(values)
+				if before != {k: doc.get(k) for k in values}:
+					doc.save(ignore_permissions=True)
+					out["updated"] += 1
+				name = site.name
+			else:
+				doc = frappe.get_doc({"doctype": STD, **values})
+				doc.flags.catalog_std_id = row.get("std_id")
+				name = doc.insert(ignore_permissions=True).name
+				out["created"] += 1
+			kept.add(name)
+			out["ids"][key or name] = name
+		for r in existing:
+			if r.name not in kept and not r.retired:
+				frappe.db.set_value(STD, r.name, "retired", 1)
+				out["retired"] += 1
+	return out
+
+
+def _curated_values(row: dict, version: str | None) -> dict:
+	text = row["scenario_template"]
+	rendered, _ = render_template(text, {k: "x" for k in placeholders(text)})
+	return {
+		"cycle": row["cycle"],
+		"variant": f"{row['cycle']}-{row['variant']}",
+		"title": row["title"],
+		"scenario_template": text,
+		"expected_chain": json.dumps(row.get("expected_chain") or []),
+		"negative": int(gherkin.is_negative(gherkin.parse(rendered))),
+		"step_node": row.get("step_node"),
+		"draft_key": row.get("draft_key"),
+		"source": "Curated",
+		"retired": 0,
+		"catalog_version": version,
+	}
+
+
+def _bump_series(prefix: str, at_least: int) -> None:
+	if at_least <= 0:
+		return
+	frappe.db.sql(
+		"insert into `tabSeries` (`name`, `current`) values (%s, %s) on duplicate key update `current` = greatest(`current`, %s)",
+		(prefix, at_least, at_least),
+	)
+
+
+def load_seed(seed: dict) -> dict:
+	"""The catalog loader (onebook.ensure_onebook_catalog): standard_tests_<cycle>.json of each curated cycle, checked
+	first (validate_curated); a cycle whose file has problems is not loaded at all, so nothing is retired by mistake."""
+	from flowlane.intel.catalog.onebook import rows_of
+
+	out = {"count": 0, "skipped": []}
+	for cycle in seed["cycles"]:
+		rows = [{**r, "cycle": cycle} for r in rows_of(f"standard_tests_{cycle.lower()}.json")]
+		if not rows:
+			continue
+		variants = set(frappe.get_all("Intel Variant", filters={"cycle": cycle}, pluck="variant_name"))
+		settings = {
+			f"{s.settings_doctype}.{s.fieldname}"
+			for s in frappe.get_all("Intel Setting Item", filters={"cycle": cycle, "retired": 0}, fields=["settings_doctype", "fieldname"])
+		}
+		problems = validate_curated(rows, variants, settings)
+		if problems:
+			out["skipped"] += [f"Standard tests {cycle} not loaded: {p}" for p in problems]
+			continue
+		result = load_curated(rows, seed["version"])
+		out["count"] += len(result["ids"])
+		out["skipped"] += result["skipped"]
+	return out
+
+
 # ---------------------------------------------------------------- adoption into a design
 
 
