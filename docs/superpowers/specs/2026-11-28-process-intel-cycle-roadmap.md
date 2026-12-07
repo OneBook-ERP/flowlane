@@ -809,6 +809,48 @@ test → result → sign-off and reports customisations nothing documents as *Un
 - `Intel UAT Result.attachment` is stored but has no upload control in the grid yet.
 - The business owner and testers are typed as user IDs on the UAT page (no picker).
 
+#### 4.10.5 Fix wave after review (2026-12-07)
+
+Review: no Critical, six Important (I1–I6), eighteen Minor. Fixed as below; rulings continue the §4.10.3 list. R106 is
+refined by R117; R116 by R122.
+
+- R117 exit rule (decides R106): an open **Fail P1 / P2** always blocks sign-off; an open **Fail P3 / P4** and a
+  **Blocked** test of any severity (not executed) block unless the business owner accepts an exception with a reason
+  (`accept_exception`, owner only; `exception_by` server-set; the tester cannot write it); P4 counts; a new result or
+  severity drops the accepted exception — why: the client, not the team or the tester, accepts residual risk — cost if
+  wrong: an owner accepts more than a consultant would (it is their call and it is recorded).
+- R118 UAT tests the current B: start needs the latest Signed B on the current A **and** the design must still rebuild
+  to it ("Stage B changed since it was signed: re-sign B first"); sign re-checks that the run's A and B are still
+  current and that every Ready test in scope has a row; completeness reports a Ready test missing from the latest run as
+  TEST_WITHOUT_RESULT — cost if wrong: any test edit after B forces a B re-sign before UAT (intended).
+- R119 separation of duties: the business owner is an Intel Approver without Intel Consultant / Senior Consultant roles
+  (Administrator exempt for set-up); a tester is named explicitly (no default), is an enabled system user and is never
+  the business owner; `process_map` never changes; `business_owner` and the window are frozen once the run starts.
+- R120 the results hash binds the run ID, the A and B pack hashes and per row the tester, test date, result, defect
+  reference, severity, open flag and the accepted exception (note and by whom); every read recomputes it (`get_run`
+  `intact`, §13 "verified" / "results changed after sign-off", `uat.verify_signed_runs`); a signed run is frozen even
+  for server saves; `reopen_run` (owner or consultant, reason kept as a comment) clears the signature.
+- R121 builder roles only for the audit inputs: `untagged_customisations`, `list_artefacts`, `find_evidence` (it also
+  writes only on an open run and returns its note), completeness, trace and CSV; `list_tests` hides drafts and the
+  expected chain from read roles; an artefact's `ref_doctype` must be a customisation type (no record probing).
+- R122 the acceptance demo keeps a manifest of what setup created (`intel_acceptance_demo` default) and teardown deletes
+  exactly that — never by title, never a legacy (migrated) test, never a test held by any B pack (any status), never a
+  record someone else made; test letters are no longer reset (IDs stay unique); only the run series is reset.
+- R123 schema-4 `tests` rows are ordered by `test_id` (stable hash whatever the insert order); the two demo schema-4 B
+  packs were re-signed once (v1.1 superseded).
+- R124 small rules: `checked_by` of a manual criterion is server-set (a forged value is dropped), automatic criteria
+  come only from the default keys; `record_result` clears a field sent empty and keeps one not sent; CSV cells that
+  start with = + - @ are quoted; a standard test must come from the design's cycle; the client view's §13 shows whether
+  an entry criterion held, not the builder's evidence; trace rows ignore steps without a code and take the B version
+  from the test where the B carries tests.
+
+Minors fixed: 1 (R123), 2 (R124), 3 (R117, R124), 4 (R121), 7 (R124), 8 (R121), 9 (R124), 12 (R124), 13 (request
+guard `latestOnly`, form reset on run switch), 14 (R121), 18 (R124). Documented, not changed: 5 (a test retired mid-run
+can only end as Fail / Blocked with an owner exception), 17 (Priya's role and the tags stay after teardown).
+Skipped: 6 (counter race: uniqueness already refuses the duplicate), 10 (re-adopt refreshes Drafts by design), 11
+(cross-design coverage: a later plan), 15 (performance; no user impact on demo sizes), 16 (`But` → `And` kept: the
+canonical form is what is hashed).
+
 ## 5. Later steps (outline)
 
 - **Step 2 — HRMS:** install `hrms` on intel.localhost; cycles Hire-to-Pay and Expense;

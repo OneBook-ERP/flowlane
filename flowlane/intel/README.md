@@ -293,9 +293,12 @@ Standard §5–§6 and document sections 12, 13 and 15 (`acceptance/`, roadmap �
   listed as **Undocumented** (information, not a fault) with one-click link suggestions.
 - **UAT.** `Intel UAT Run` (`<CLIENT>-<CYCLE>-UAT<n>`): window, environment, business owner (an Intel Approver),
   entry / exit criteria (automatic ones evaluated live), one result row per Ready test with its tester. Only the tester
-  records a result; Fail / Blocked need a defect reference and severity. *Evidence* lists mined cases of the test's
-  expected chain created by the tester in the window (advisory). The business owner signs once the exit criteria hold;
-  the run keeps a hash of its results.
+  records a result; Fail / Blocked need a defect reference and severity. An open P3 / P4 failure or a Blocked test
+  needs an exception the business owner accepts (P1 / P2 never). *Evidence* (builder roles) lists mined cases of the
+  test's expected chain created by the tester in the window (advisory). A run starts and signs only on the current
+  signed B. The business owner (a client approver, never a consultant or a tester) signs once the exit criteria hold;
+  the hash binds the run, its A and B and every row, and is re-checked on every read ("results changed after
+  sign-off"); *Reopen* clears a signature with a reason.
 - **Sign-off.** Snapshot schema 4: stage B carries the Ready tests (no expected chain). B is blocked while a Must
   requirement or a live gap element has no Ready test. Older packs rebuild at their own schema.
 - **Audit.** `get_completeness` / `get_trace` / `download_trace_csv`: Must without a test, element without a test,
@@ -304,7 +307,8 @@ Standard §5–§6 and document sections 12, 13 and 15 (`acceptance/`, roadmap �
 - **Demo:** `demo/acceptance_demo.py` (`setup` / `teardown`), after `register_demo`: Trading P2P and O2C tests (library
   + Gherkin, negatives for the capex check), tags and links, B re-signed at schema 4, DTC-P2P-UAT1 signed (DEF-101 P2
   failed then passed, a P3 accepted with an exception note, mined evidence), DTC-O2C-UAT1 in progress (2 not run).
-  Undocumented on purpose: Assignment Rule "Capex PO review" and the PO override hook.
+  Undocumented on purpose: Assignment Rule "Capex PO review" and the PO override hook. Teardown deletes exactly what
+  setup recorded in its manifest; the G-ID tags in the records and Priya's Intel Approver role stay.
 
 ## Custom apps
 
