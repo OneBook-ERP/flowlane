@@ -19,7 +19,8 @@
   "intel_company",
   "intel_variants",
   "intel_suppressed",
-  "intel_archived"
+  "intel_archived",
+  "intel_catalog_version"
  ],
  "fields": [
   {
@@ -111,12 +112,19 @@
    "fieldtype": "Check",
    "label": "Intel Archived",
    "default": "0"
+  },
+  {
+   "fieldname": "intel_catalog_version",
+   "fieldtype": "Data",
+   "label": "Intel Catalog Version",
+   "read_only": 1,
+   "description": "OneBook Standard Catalog version this design was built on"
   }
  ],
  "index_web_pages_for_search": 1,
  "istable": 0,
  "links": [],
- "modified": "2026-07-17 00:00:00",
+ "modified": "2026-12-07 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane",
  "name": "Flowlane Process Map",

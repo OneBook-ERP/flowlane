@@ -16,9 +16,11 @@ OVERALL_SECTIONS = ("steps", "connections", "rules", "roles", "gaps", "scope", "
 # (`base_hash`). Schema 1 and 2 read only legacy gap rows (R70), so register elements never enter an old rebuild.
 # 4: stage B adds `tests` (Plan 12, R110): the Ready acceptance tests as the client signs them (canonical Gherkin, test
 # data; no expected chain — that is builder-only and never hashed). Stage A is unchanged apart from its `schema` value.
+# 5: the OneBook Standard Catalog (Plan 13): stage A adds `catalog` (the version the design was built on); later keys
+# of this schema are listed in SINCE_SCHEMA with 5. Schema 1–4 snapshots build exactly as before.
 SNAPSHOT_SCHEMA = 4
 # key -> first schema that emits it; Plans 12 and 13 add keys here and raise SNAPSHOT_SCHEMA
-SINCE_SCHEMA = {"schema": 2, "step_cards": 2, "stage": 3, "context": 3, "base_hash": 3, "requirements": 3, "gap_elements": 3, "tests": 4}
+SINCE_SCHEMA = {"schema": 2, "step_cards": 2, "stage": 3, "context": 3, "base_hash": 3, "requirements": 3, "gap_elements": 3, "tests": 4, "catalog": 5}
 STAGES = ("A", "B")
 UNTIL_SCHEMA = {"gaps": 2}  # key -> last schema that emits it
 AUTO = object()
@@ -54,12 +56,13 @@ def shape_row(section: str, row: dict, schema: int) -> dict:
 
 
 def build_snapshot(
-	map: str, schema: int = SNAPSHOT_SCHEMA, js_unread_reason: str | None = None, stage: str = "A", base_hash=AUTO
+	map: str, schema: int | None = None, js_unread_reason: str | None = None, stage: str = "A", base_hash=AUTO
 ) -> dict:
 	"""`schema=1` builds the pre-step-card shape (no `schema`, no `step_cards`): what packs signed before Plan 10 froze,
 	so an unedited design still rebuilds to their hash; also enough for callers that only need the lanes. Schema 1 and 2
 	ignore `stage`. Stage B's `base_hash` is the content_hash of the current signed A (`stages.current_a_pack`), or the
-	given value (None: no A)."""
+	given value (None: no A). `schema` defaults to the current SNAPSHOT_SCHEMA (read at call time)."""
+	schema = SNAPSHOT_SCHEMA if schema is None else schema
 	if stage not in STAGES:
 		frappe.throw(frappe._("Stage must be A or B"))
 	if schema >= 3 and stage == "B":
@@ -94,6 +97,10 @@ def build_snapshot(
 		snap["stage"] = "A"
 	if emits("context", schema):
 		snap["context"] = _context(map, schema)
+	if emits("catalog", schema):
+		from flowlane.intel.catalog.onebook import design_catalog
+
+		snap["catalog"] = design_catalog(map)
 	return _sorted(snap)
 
 
@@ -356,7 +363,14 @@ def lane_slices(snap: dict) -> dict[str, dict]:
 	}
 	if "context" in snap:
 		out[OVERALL]["context"] = snap["context"]
+	for key in A_OVERALL_KEYS:  # schema 5: catalog and the design's choices on the whole process
+		if key in snap:
+			out[OVERALL][key] = snap[key]
 	return out
+
+
+# Stage-A keys of schema 5 that sit on the Overall lane (Plan 13)
+A_OVERALL_KEYS = ("catalog",)
 
 
 def _b_slices(snap: dict) -> dict[str, dict]:

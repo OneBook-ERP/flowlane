@@ -134,7 +134,14 @@ def get_design(map: str) -> dict:
 		"register": _register_summary(map),
 		"summary": _summary(m, graph, gaps),
 		"proposals": regen.compute_proposals(map),
+		"catalog": _catalog(map),
 	}
+
+
+def _catalog(map: str) -> dict:
+	from flowlane.intel.catalog.onebook import design_info
+
+	return design_info(map)
 
 
 def _register_summary(map: str) -> dict:

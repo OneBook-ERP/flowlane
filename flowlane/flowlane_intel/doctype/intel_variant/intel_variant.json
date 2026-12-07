@@ -6,7 +6,7 @@
  "engine": "InnoDB",
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-27 00:00:00.000000",
+ "modified": "2026-12-07 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "owner": "Administrator",
@@ -22,7 +22,13 @@
   "is_default",
   "custom",
   "plain_description",
-  "steps"
+  "steps",
+  "catalog_section",
+  "curated",
+  "catalog_version",
+  "recommendation",
+  "when_to_use",
+  "typical_settings"
  ],
  "fields": [
   {
@@ -61,6 +67,43 @@
    "fieldtype": "Table",
    "label": "Steps",
    "options": "Intel Variant Step"
+  },
+  {
+   "fieldname": "catalog_section",
+   "fieldtype": "Section Break",
+   "label": "OneBook Catalog"
+  },
+  {
+   "fieldname": "curated",
+   "fieldtype": "Check",
+   "label": "Curated",
+   "read_only": 1
+  },
+  {
+   "fieldname": "catalog_version",
+   "fieldtype": "Data",
+   "label": "Catalog Version",
+   "read_only": 1
+  },
+  {
+   "fieldname": "recommendation",
+   "fieldtype": "Select",
+   "label": "Recommendation",
+   "options": "\nRecommended\nSupported\nDiscouraged",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "when_to_use",
+   "fieldtype": "Small Text",
+   "label": "When to Use",
+   "read_only": 1
+  },
+  {
+   "fieldname": "typical_settings",
+   "fieldtype": "Small Text",
+   "label": "Typical Settings",
+   "read_only": 1
   }
  ],
  "permissions": [

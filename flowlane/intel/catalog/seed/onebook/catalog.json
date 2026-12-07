@@ -1,0 +1,7 @@
+{
+ "version": "16.1",
+ "erpnext_major": 16,
+ "cycles": ["P2P", "O2C"],
+ "released_on": "2026-12-07",
+ "notes": "First OneBook Standard Catalog: curated P2P and O2C variants, settings inventory, standard tests and data migration templates for ERPNext 16. Append-only: rows are keyed, never reused, only retired."
+}

@@ -41,6 +41,8 @@ def _existing_map(cycle: str, company: str) -> str | None:
 
 
 def _create_map(cycle: str, company: str, variant_names: list[str]) -> str:
+	from flowlane.intel.catalog.onebook import current_version
+
 	title = frappe.db.get_value("Intel Cycle", cycle, "title") or cycle
 	sub_process = ensure_design_parent(cycle)
 	with intel_write():
@@ -56,6 +58,7 @@ def _create_map(cycle: str, company: str, variant_names: list[str]) -> str:
 				"intel_company": company,
 				"version_label": _free_label(sub_process, "To-Be", company),
 				"intel_variants": json.dumps(variant_names),
+				"intel_catalog_version": current_version(),
 			}
 		).insert(ignore_permissions=True).name
 

@@ -36,6 +36,9 @@ def diff_snapshots(old: dict | None, new: dict) -> dict:
 		"changed": changed,
 		"changed_lanes": _changed_lanes(old, new, added, removed, changed),
 	}
+	if "catalog" in new and (old or {}).get("catalog") != new["catalog"]:  # schema 5: the catalog the design is built on
+		out["catalog"] = {"old": (old or {}).get("catalog"), "new": new["catalog"]}
+		out["changed_lanes"] = sorted(set(out["changed_lanes"]) | {"Overall"})
 	if "step_cards" in new and "step_cards" in (old or {}):
 		out["step_cards"] = diff_step_cards(old["step_cards"], new["step_cards"])
 		lane_of = {s["step_id"]: s["lane"] for s in new.get("steps", [])}

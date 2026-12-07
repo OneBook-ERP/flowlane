@@ -33,6 +33,9 @@ def ensure_catalog() -> dict:
 	counts["Intel Variant"] = _load_variants()
 	_retire_variants()
 	counts["Intel Catalog Step"] = load_seed()
+	from flowlane.intel.catalog.onebook import ensure_onebook_catalog
+
+	counts["OneBook Catalog"] = ensure_onebook_catalog()
 	return counts
 
 

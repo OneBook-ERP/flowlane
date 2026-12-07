@@ -26,6 +26,8 @@ def clone_design(map: str, company: str) -> str:
 			ids.client_code(company)  # requirements are re-IDed under the target's code: say so before copying anything
 		with intel_write():
 			new_map = _create_map(cycle, company, json.loads(source.intel_variants or "[]"))
+			if source.intel_catalog_version:  # the copy keeps the catalog its content came from
+				frappe.db.set_value("Flowlane Process Map", new_map, "intel_catalog_version", source.intel_catalog_version, update_modified=False)
 			step_map = _clone_steps(map, new_map)
 			_clone_gaps(map, new_map, step_map)
 			_clone_plain(map, new_map, step_map, "Intel Rule")
