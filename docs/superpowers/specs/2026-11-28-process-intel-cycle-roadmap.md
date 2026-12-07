@@ -683,6 +683,50 @@ placeholders for the sections later plans build (9–13 inventories and tests, 1
 - The demo register's Must share is about 76 % of effort for Trading P2P (above the 60 % warning): left visible on
   purpose as a demo of the warning.
 
+#### 4.9.5 Fix wave after review (2026-12-07)
+
+Review: one Critical (a consultant could approve an element through the classic gap API, Desk or REST), eight
+Important, fourteen Minor. Fixed as below; rulings continue the §4.9.3 list.
+
+- R91 approval fields (`approval_status`, `approved_by`, `approved_on`, `approval_comment`) are server-set: only
+  `approve_gap` (it marks the document `via_approval`) may change them; an insert already approved and any other change
+  are refused (PermissionError), the classic gap API and the register API strip them, `approval_status` is read-only;
+  Intel Senior Consultant or System Manager approve — why: R75 and an unforgeable `approved_by` — cost if wrong: a
+  System Manager can approve (they could edit the DB anyway).
+- R92 `gap_id`, `requirement` (Intel Gap) and `company`, `cycle`, `client_code`, `seq` (Intel Requirement) are
+  `set_only_once` and checked in validate; `legacy` changes only when a pre-register row is first saved; a withdrawn
+  element stays withdrawn — purge and migration flags bypass — cost if wrong: a mistaken requirement link needs a new
+  element (the old one is withdrawn).
+- R93 a stage-B pack follows its A: approving a B whose `base_pack` is not the current A is refused; signing a new A
+  (or Full) withdraws B packs in review and supersedes signed B packs on an older A; B versions continue from the
+  superseded B; the pack page flags a B whose A is no longer Signed — cost if wrong: every A re-sign needs a B re-sign
+  (lanes with unchanged requirements carry their approval).
+- R94 the register endpoints scope by company like packs (`api/register._intel_map` checks Company User Permissions;
+  pinned views and the client PDF read the pack through `_readable_pack`; `approve_gap` checks the element's design).
+- R95 the client view's step cards (§4, screen and PDF) are business lines grouped as fields to fill (label, required
+  / required in some cases), rules that block (message, event, not active), buttons, approval workflow, notifications
+  and assignment rules, prints, access (dimensions, user permissions), each tagged Standard / Configured / Custom, plus
+  a count of other customisations; hooks, handlers, field names, naming JSON and code paths stay in the builder view;
+  format placeholders in messages read "…".
+- R96 a pinned client view presents only Signed or Superseded packs as signed (Superseded is noted); any other status
+  reads as a draft with a banner and a PDF watermark and footer; a Full pack shows the gaps it signed in §7.
+- R97 row shapes are versioned (`snapshot.ROW_SINCE`, `row_keys`, `shape_row`) for steps, requirements, gap elements
+  and context; `_project` uses them; `test_row_shapes` pins the schema-3 shapes — why: a later plan adding a row key
+  must not change a stored pack's rebuild.
+- R98 a B snapshot reads each requirement's lane and step code from its step at build time (not the value cached on the
+  requirement) — the same values for every stored pack today.
+- R99 rejecting a requirement withdraws its live elements; the register API refuses `source = Migrated`; an edit that
+  does not change the needs or evidence keeps the stored proposal and basis.
+- R100 classic gaps not filed under a requirement block stage B (they are in no schema-3 pack).
+- R101 `get_governance` refuses a stage-B pack.
+- R102 a clone copies business context and decisions and checks the target's client code before copying anything.
+
+Minors fixed: 1 (R98), 2 (R100), 3 / 4 / 6 (R99), 5 (R92), 7 (R101), 8 (submit dialog ignores a stale answer), 9
+(document page reloads on a new design), 10 (demo back-dating limited to Full / A), 11 (demo teardown keeps context
+while an A is signed), 12 (R102), 13 (`test_ids` rollbacks in cleanup). Skipped: 14 (NULL stage) — the column is
+added with default Full and the patch fills every row; accepting NULL in every governance filter would hide a real
+data error.
+
 ## 5. Later steps (outline)
 
 - **Step 2 — HRMS:** install `hrms` on intel.localhost; cycles Hire-to-Pay and Expense;

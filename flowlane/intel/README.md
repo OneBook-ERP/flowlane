@@ -246,6 +246,8 @@ with documents generated from it (`register/`, roadmap §4.9). Open it from a de
   consultant ticks business *needs* and step-card *evidence*; Process Intel proposes the highest-tier code (ties: table
   order) with its basis and a split hint; the consultant picks; an *Intel Senior Consultant* approves or returns each
   element. T3 needs a Must requirement and a named business reason, checked at approval and at stage-B submit.
+  Approval fields are server-set: only Approve / Return changes them (forms, REST and the classic gap API cannot);
+  IDs, the requirement link and the legacy flag never change once set.
   Changing fix type, tier, size or reason resets the approval. Warnings (never blocks): ISO 29148 checklist on the
   story, disposition vs fix types, Must above 60 % of effort.
 - **Draft from site.** `draft_from_site` turns each step's non-Standard step-card items into unsaved Config / Gap
@@ -256,6 +258,8 @@ with documents generated from it (`register/`, roadmap §4.9). Open it from a de
   approval), signed after it on top of the current signed A (`base_hash`); B is blocked while A changed since signing,
   an open requirement has no element, an element has no fix type or approval, or a T3 rule fails. Packs signed before
   are stage *Full* and keep their snapshot and hash; schema 1/2 rebuilds read only legacy gaps.
+  A B is approved only while its A is current; signing a new A withdraws open B packs and supersedes signed ones on
+  the older A. Row shapes are versioned too (`snapshot.ROW_SINCE`), so a later row field never changes a stored hash.
 - **Governance** measures documents against *Full* and *A* packs only (`stages.GOVERNED_STAGES`): cases, home cards,
   pack versions and known lanes ignore B. Full and A version and supersede together; B has its own versions.
 - **Views.** `register/document.py` builds sections 0–15 (`register/sections.py`). Client view = 0–7 and 9–13 (§8 is
@@ -264,6 +268,9 @@ with documents generated from it (`register/`, roadmap §4.9). Open it from a de
   (9–13, 15; the settings inventory in 5) render "Not in scope of this version". The client view is pinned to signed
   snapshots with `?pack=<A or B pack>`; without it, it is a live draft marked "Draft — not signed". Client PDF:
   `download_document_pdf` (POST). The builder view is never pinned or signed.
+  The client view's step cards are business lines (fields to fill, blocking rules, buttons, notifications, prints,
+  tagged Standard / Configured / Custom); a pinned pack that is not Signed / Superseded reads as a draft (PDF
+  watermark). All register endpoints apply the same Company User Permission scoping as packs.
 - **Demo:** `demo/register_demo.py` (`setup` / `teardown`): client codes DTC / DRC, senior consultant Nisha, Trading P2P
   (12 requirements + the 2 migrated ones, business context, 2 decisions) and O2C (8), Retail O2C (3); Trading P2P and O2C
   signed A then B (effective now: home cards show the new A, which has no cases yet).
