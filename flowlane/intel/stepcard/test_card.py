@@ -7,7 +7,7 @@ from flowlane.intel import nodes
 from flowlane.intel.api.stepcard import get_step_card
 from flowlane.intel.design.testing import IntelDesignTestCase
 from flowlane.intel.signoff.diff import diff_snapshots
-from flowlane.intel.signoff.snapshot import build_snapshot, content_hash, lane_hashes, lane_slices
+from flowlane.intel.signoff.snapshot import SNAPSHOT_SCHEMA, build_snapshot, content_hash, lane_hashes, lane_slices
 from flowlane.intel.stepcard import card
 
 PO = "Purchase Order"
@@ -110,7 +110,7 @@ class TestStepCard(IntelDesignTestCase):
 
 	def test_new_snapshot_has_frozen_cards(self):
 		snap = build_snapshot(self.make_design())
-		self.assertEqual(snap["schema"], 3)  # staged A since Plan 11 (R71); cards unchanged
+		self.assertEqual(snap["schema"], SNAPSHOT_SCHEMA)  # staged A since Plan 11 (R71); cards unchanged
 		po_step = next(s["step_id"] for s in snap["steps"] if s["doctype"] == PO)
 		frozen = snap["step_cards"][po_step]
 		self.assertEqual(frozen["doctype"], PO)
@@ -228,7 +228,7 @@ class TestStepCard(IntelDesignTestCase):
 		from flowlane.intel.signoff.snapshot import rebuild_args
 
 		args = rebuild_args(json.loads(json.dumps(first)))
-		self.assertEqual(args, {"schema": 3, "stage": "A", "js_unread_reason": "node absent on prod; buttons checked by hand"})
+		self.assertEqual(args, {"schema": SNAPSHOT_SCHEMA, "stage": "A", "js_unread_reason": "node absent on prod; buttons checked by hand"})
 		with mock.patch.object(jsscan, "find_node", return_value=None):
 			try:
 				self.assertEqual(content_hash(build_snapshot(design, **args)), content_hash(first))
