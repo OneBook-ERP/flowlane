@@ -8,19 +8,21 @@ const props = defineProps({
   requirement: { type: Object, default: null },
   steps: { type: Array, required: true },
   defaultStep: { type: String, default: '' },
+  preset: { type: Object, default: null }, // a new requirement started from an inventory need (Plan 13)
   busy: Boolean,
 })
 const emit = defineEmits(['save', 'cancel'])
 
 const r = props.requirement
+const p = props.preset || {}
 const form = ref({
   map_step: r?.map_step || props.defaultStep || '',
-  story: r?.story || '',
-  moscow: r?.moscow || 'Should',
-  disposition: r?.disposition || 'Fit',
+  story: r?.story || p.story || '',
+  moscow: r?.moscow || p.moscow || 'Should',
+  disposition: r?.disposition || p.disposition || 'Fit',
   req_class: r?.req_class || 'Solution',
   business_reason: r?.business_reason || '',
-  solution_note: r?.solution_note || '',
+  solution_note: r?.solution_note || p.solution_note || '',
   reject_reason: r?.reject_reason || '',
 })
 const valid = computed(() => form.value.story.trim() && (form.value.disposition !== 'Rejected' || form.value.reject_reason.trim()))

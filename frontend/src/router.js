@@ -53,6 +53,12 @@ const routes = [
     props: true,
   },
   {
+    path: '/intel/design/:map/inventories',
+    name: 'IntelInventories',
+    component: () => import('@/intel/pages/CatalogInventories.vue'),
+    props: (route) => ({ map: route.params.map, tab: route.query.tab || 'settings' }),
+  },
+  {
     path: '/intel/design/:map/tests',
     name: 'IntelTests',
     component: () => import('@/intel/pages/AcceptanceTests.vue'),

@@ -18,7 +18,7 @@ OVERALL_SECTIONS = ("steps", "connections", "rules", "roles", "gaps", "scope", "
 # data; no expected chain — that is builder-only and never hashed). Stage A is unchanged apart from its `schema` value.
 # 5: the OneBook Standard Catalog (Plan 13): stage A adds `catalog` (the version the design was built on); later keys
 # of this schema are listed in SINCE_SCHEMA with 5. Schema 1–4 snapshots build exactly as before.
-SNAPSHOT_SCHEMA = 4
+SNAPSHOT_SCHEMA = 5
 # key -> first schema that emits it; Plans 12 and 13 add keys here and raise SNAPSHOT_SCHEMA
 SINCE_SCHEMA = {"schema": 2, "step_cards": 2, "stage": 3, "context": 3, "base_hash": 3, "requirements": 3, "gap_elements": 3, "tests": 4, "catalog": 5, "settings": 5, "outputs": 5, "integrations": 5, "migration": 5}
 STAGES = ("A", "B")

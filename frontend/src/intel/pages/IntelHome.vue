@@ -9,6 +9,7 @@ import { designsListResource } from '@/intel/data/design.js'
 import { packsListResource } from '@/intel/data/pack.js'
 import { summariesResource } from '@/intel/data/govern.js'
 import { packStatusFor } from '@/intel/data/packStatus.js'
+import { catalogChip } from '@/intel/data/catalog.js'
 import NewDesignDialog from '@/intel/components/NewDesignDialog.vue'
 
 const CYCLES = [
@@ -48,6 +49,8 @@ const summaryOf = (map) => summaries.data?.[signedPack(map)] || null
 const conformTone = (v) => (v == null ? 'text-gray-500' : v >= 95 ? 'text-green-700' : v >= 80 ? 'text-amber-700' : 'text-red-700')
 const statusOf = (map) => packStatusFor(packs.data, map)
 const TONES = { gray: 'bg-gray-100 text-gray-600', amber: 'bg-amber-100 text-amber-800', green: 'bg-green-100 text-green-800' }
+const chipOf = (cycle) => catalogChip(designs.data?.catalog, cycle)
+const CHIP_TONES = { green: 'bg-green-50 text-green-800', amber: 'bg-amber-100 text-amber-800', gray: 'bg-gray-100 text-gray-500' }
 const newFor = ref(null)
 const openDesign = (map) => router.push({ name: 'IntelDesign', params: { map } })
 
@@ -93,6 +96,7 @@ async function startRescan() {
           <div class="text-xs font-semibold uppercase tracking-wide text-gray-500">{{ c.key }}</div>
           <div class="mt-1 text-lg font-semibold">{{ c.title }}</div>
           <p class="mt-2 text-sm text-gray-600">{{ c.blurb }}</p>
+          <span v-if="chipOf(c.key) && !comingSoon(c.key)" class="mr-2 mt-3 inline-block rounded px-2 py-0.5 text-xs" :class="CHIP_TONES[chipOf(c.key).tone]" :title="designs.data.catalog.note || ''" :data-testid="`catalog-${c.key}`">{{ chipOf(c.key).label }}</span>
           <span v-if="appMissing(c.key)" class="mt-3 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800" data-testid="app-missing">app not installed</span>
           <span v-else-if="comingSoon(c.key)" class="mt-3 inline-block rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-600">coming soon</span>
           <span v-else-if="loadError(c.key)" class="mt-3 block text-xs text-red-700">Could not load: {{ loadError(c.key) }}</span>
@@ -112,7 +116,7 @@ async function startRescan() {
             <router-link :to="{ name: 'IntelDesign', params: { map: d.map } }" class="flex flex-wrap items-center justify-between gap-2 px-5 py-3 hover:bg-gray-50">
               <div>
                 <div class="font-medium">{{ d.cycle }} · {{ d.company }}</div>
-                <div class="text-xs text-gray-500">{{ d.variants.join(', ') || 'no paths selected' }}</div>
+                <div class="text-xs text-gray-500">{{ d.variants.join(', ') || 'no paths selected' }}<span v-if="d.catalog_version"> · catalog {{ d.catalog_version }}</span></div>
               </div>
               <div class="flex items-center gap-3 text-xs text-gray-600">
                 <router-link

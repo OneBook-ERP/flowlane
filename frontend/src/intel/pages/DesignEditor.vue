@@ -161,6 +161,7 @@ const LEGEND = [
           Differences only
         </label>
         <router-link :to="{ name: 'IntelRegister', params: { map } }" class="text-sm text-sky-700 hover:underline">Register</router-link>
+        <router-link :to="{ name: 'IntelInventories', params: { map } }" class="text-sm text-sky-700 hover:underline">Catalog &amp; inventories</router-link>
         <router-link :to="{ name: 'IntelTests', params: { map } }" class="text-sm text-sky-700 hover:underline">Tests</router-link>
         <router-link :to="{ name: 'IntelUat', params: { map } }" class="text-sm text-sky-700 hover:underline">UAT</router-link>
         <router-link :to="{ name: 'IntelAudit', params: { map } }" class="text-sm text-sky-700 hover:underline">Audit</router-link>

@@ -86,8 +86,8 @@ class TestCatalogInPacks(StageTestCase):
 		onebook.ensure_onebook_catalog()
 		version = onebook.seed_catalog()["version"]
 		self.assertEqual(frappe.db.get_value("Flowlane Process Map", self.map, "intel_catalog_version"), version)
-		with mock.patch.object(snapshot, "SNAPSHOT_SCHEMA", 5):
-			name = self.signed("A")
+		self.assertEqual(snapshot.SNAPSHOT_SCHEMA, 5)  # Plan 13 Task 5: schema 5 is the default
+		name = self.signed("A")
 		stored = json.loads(frappe.db.get_value("Intel Signed Pack", name, "snapshot"))
 		self.assertEqual(stored["schema"], 5)
 		self.assertEqual(stored["catalog"], {"version": version, "erpnext_major": 16})

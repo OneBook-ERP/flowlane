@@ -15,8 +15,8 @@ from flowlane.intel.signoff.diff import diff_snapshots
 from flowlane.intel.signoff.snapshot import SNAPSHOT_SCHEMA, build_snapshot, content_hash, lane_hashes, lane_slices
 from flowlane.intel.signoff.test_pack import CONSULTANT, USERS, PackTestCase
 
-A_KEYS = {"schema", "stage", "cycle", "company", "variants", "steps", "connections", "rules", "roles", "scope", "gates", "step_cards", "context"}
-B_KEYS = {"schema", "stage", "cycle", "company", "base_hash", "requirements", "gap_elements", "tests"}
+A_KEYS = {"schema", "stage", "cycle", "company", "variants", "steps", "connections", "rules", "roles", "scope", "gates", "step_cards", "context", "catalog", "settings"}  # schema 5 (Plan 13)
+B_KEYS = {"schema", "stage", "cycle", "company", "base_hash", "requirements", "gap_elements", "tests", "outputs", "integrations", "migration"}  # schema 5 (Plan 13)
 
 
 class StageTestCase(PackTestCase):
@@ -75,7 +75,7 @@ class TestStages(StageTestCase):
 		self.assertEqual(snap["context"], [{"kind": "Outcome", "text": "PO cycle", "measure": "≤ 2 days", "sequence": 1}])
 		self.assertEqual(lane_slices(snap)["Overall"]["context"], snap["context"])
 		self.assertNotIn("gaps", lane_slices(snap)["Overall"])
-		self.assertEqual(set(build_snapshot(self.map, schema=2)), A_KEYS - {"stage", "context"} | {"gaps"})
+		self.assertEqual(set(build_snapshot(self.map, schema=2)), A_KEYS - {"stage", "context", "catalog", "settings"} | {"gaps"})
 
 	def test_stage_b_snapshot_keys_and_base_hash(self):
 		req, el = self.register()

@@ -8,6 +8,7 @@ import { errorText } from '@/intel/data/design.js'
 import { APPROVALS, DISPOSITIONS, MOSCOW, MUST_LIMIT, filterRegister, gapNo, registerApi, registerResource, warningsOf } from '@/intel/data/register.js'
 import FixTypeChip from '@/intel/components/FixTypeChip.vue'
 import RequirementForm from '@/intel/components/RequirementForm.vue'
+import { INVENTORY_PRESETS } from '@/intel/data/catalog.js'
 import GapElementForm from '@/intel/components/GapElementForm.vue'
 
 const props = defineProps({ map: { type: String, required: true } })
@@ -21,6 +22,8 @@ watch(() => filters.value.step, (step) => router.replace({ query: step ? { step 
 const rows = computed(() => filterRegister(data.value?.rows, filters.value))
 const share = computed(() => data.value?.effort_share)
 const editingReq = ref(null) // 'new' | requirement
+const preset = ref(null) // an INVENTORY_PRESETS entry for a new requirement
+const startPreset = (key) => { preset.value = INVENTORY_PRESETS[key] || null; editingReq.value = 'new' }
 const editingEl = ref(null) // { requirement, element|null }
 const open = ref(new Set())
 const drafts = ref(null)
@@ -94,7 +97,12 @@ async function adopt(p) {
         <router-link :to="{ name: 'IntelDocument', params: { map, view: 'client' } }" class="text-sm text-sky-700 hover:underline">Client view</router-link>
         <router-link :to="{ name: 'IntelDocument', params: { map, view: 'builder' } }" class="text-sm text-sky-700 hover:underline">Builder view</router-link>
         <Button v-if="data.can_write" variant="subtle" :loading="busy" @click="draftFromSite">Draft from site</Button>
-        <Button v-if="data.can_write" variant="solid" @click="editingReq = 'new'">Add requirement</Button>
+        <router-link :to="{ name: 'IntelInventories', params: { map } }" class="text-sm text-sky-700 hover:underline">Catalog &amp; inventories</router-link>
+        <select v-if="data.can_write" class="rounded border border-gray-300 px-2 py-1 text-sm" aria-label="New output, integration or migration requirement" :value="''" @change="startPreset($event.target.value); $event.target.value = ''">
+          <option value="">New output / integration / migration…</option>
+          <option v-for="(p, k) in INVENTORY_PRESETS" :key="k" :value="k">{{ p.label }}</option>
+        </select>
+        <Button v-if="data.can_write" variant="solid" @click="preset = null; editingReq = 'new'">Add requirement</Button>
       </div>
     </header>
 
@@ -113,7 +121,7 @@ async function adopt(p) {
         <span class="ml-auto text-gray-500">{{ rows.length }} of {{ data.rows.length }}</span>
       </div>
 
-      <RequirementForm v-if="editingReq === 'new'" :steps="data.steps" :default-step="data.steps.find((s) => s.step_code === filters.step)?.name || ''" :busy="busy" @save="saveReq" @cancel="editingReq = null" />
+      <RequirementForm v-if="editingReq === 'new'" :key="preset?.label || 'blank'" :preset="preset" :steps="data.steps" :default-step="data.steps.find((s) => s.step_code === filters.step)?.name || ''" :busy="busy" @save="saveReq" @cancel="editingReq = null" />
 
       <section v-if="drafts" class="rounded-xl border border-sky-200 bg-white p-4" data-testid="drafts">
         <div class="flex items-center justify-between"><h2 class="font-semibold">Proposed from the site <span class="text-xs font-normal text-gray-500">{{ drafts.length }} · nothing is saved until you add it</span></h2>

@@ -58,7 +58,7 @@ def list_designs() -> dict:
 	maps = frappe.get_all(
 		MAP_DOCTYPE,
 		filters={"intel_role": "To-Be Design", "intel_archived": 0},
-		fields=["name", "intel_cycle", "intel_company", "map_title", "intel_variants"],
+		fields=["name", "intel_cycle", "intel_company", "map_title", "intel_variants", "intel_catalog_version"],
 		order_by="modified desc",
 	)
 	designs = [
@@ -68,11 +68,14 @@ def list_designs() -> dict:
 			"company": m.intel_company,
 			"title": m.map_title,
 			"variants": json.loads(m.intel_variants or "[]"),
+			"catalog_version": m.intel_catalog_version,
 			"counts": _counts(m.name),
 		}
 		for m in maps
 	]
-	return {"designs": designs, "can_write": _has_write()}
+	from flowlane.intel.catalog.onebook import catalog_info
+
+	return {"designs": designs, "can_write": _has_write(), "catalog": catalog_info()}
 
 
 def _counts(map: str) -> dict:

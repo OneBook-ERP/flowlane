@@ -6,6 +6,7 @@ import { gherkinLines } from '@/intel/data/acceptance.js'
 import FixTypeChip from '@/intel/components/FixTypeChip.vue'
 import CompletenessPanel from '@/intel/components/CompletenessPanel.vue'
 import TraceTable from '@/intel/components/TraceTable.vue'
+import { METHODS, ORIGIN_TONES } from '@/intel/data/catalog.js'
 
 const props = defineProps({ section: { type: Object, required: true }, view: { type: String, default: 'client' } })
 const c = computed(() => props.section.content || {})
@@ -68,7 +69,47 @@ const KIND_TITLES = { Why: 'Why', Outcome: 'Outcomes', 'Pain point': 'Pain point
 
     <div v-else-if="section.key === 'settings'" class="mt-3 space-y-2 text-sm">
       <ul class="space-y-1"><li v-for="(r, i) in c.rules" :key="i"><span class="text-xs text-gray-500">{{ r.step }} · {{ r.type }}</span><br />{{ r.text }}</li></ul>
-      <p class="text-xs italic text-gray-500">{{ c.note }}</p>
+      <div v-if="c.gates?.length" class="text-xs"><b>Settings that switch the flow:</b> <span v-for="g in c.gates" :key="g.gate + g.from + g.to" class="mr-3">{{ g.from }} → {{ g.to }} ({{ g.open ? 'open' : 'closed' }})</span></div>
+      <table v-if="c.settings?.length" class="mt-2 w-full text-xs" data-testid="doc-settings">
+        <tr class="text-left text-gray-500"><th class="py-1 pr-2 font-medium">Setting</th><th class="pr-2 font-medium">Choice</th><th class="pr-2 font-medium">OneBook recommends</th><th class="pr-2 font-medium">Reason</th><th v-if="view === 'builder'" class="font-medium">Site now</th></tr>
+        <tr v-for="r in c.settings" :key="r.setting" class="border-t border-gray-100 align-top" :class="r.deviates ? 'bg-amber-50' : ''">
+          <td class="py-1 pr-2">{{ r.label }}<div v-if="r.flow_effect" class="text-gray-500">{{ r.flow_effect }}</div></td>
+          <td class="pr-2 font-medium">{{ r.chosen_value }}<span v-if="r.deviates" class="ml-1 rounded bg-amber-200 px-1 text-[10px] text-amber-900">differs</span></td>
+          <td class="pr-2">{{ r.recommended_value }}</td><td class="pr-2">{{ r.reason }}</td>
+          <td v-if="view === 'builder'" class="text-gray-500">{{ r.current_value }} <span class="text-[10px]">{{ r.value_origin }}</span><span v-if="r.client_confirmed" class="ml-1 text-green-700">✓ client</span></td>
+        </tr>
+      </table>
+      <p v-if="c.note" class="text-xs italic text-gray-500">{{ c.note }}</p>
+    </div>
+
+    <div v-else-if="section.key === 'outputs'" class="mt-3 space-y-2 text-sm" data-testid="doc-outputs">
+      <p v-if="c.note" class="text-gray-500">{{ c.note }}</p>
+      <p v-else-if="!c.groups?.length" class="text-gray-500">No reports, prints or notifications decided yet.</p>
+      <p v-if="c.counts" class="text-xs text-gray-600"><span v-for="(n, k) in c.counts" :key="k" class="mr-3">{{ k }} {{ n }}</span></p>
+      <div v-for="g in c.groups" :key="g.output_type"><div class="text-xs font-semibold uppercase text-gray-500">{{ g.output_type }}</div>
+        <table class="w-full text-xs"><tr v-for="i in g.items" :key="i.ref_name" class="border-b border-gray-100"><td class="py-1 pr-2">{{ i.ref_name }} <span v-if="i.origin" class="rounded px-1 text-[10px]" :class="ORIGIN_TONES[i.origin]">{{ i.origin }}</span></td><td class="w-20 pr-2">{{ i.use }}</td><td class="w-20 font-mono">{{ i.step_code }}</td><td class="w-32 font-mono text-gray-500">{{ i.req_id }}</td></tr></table></div>
+      <p v-if="view === 'builder' && c.undecided?.length" class="text-xs text-amber-800">{{ c.undecided.length }} output(s) on the site not decided yet: {{ c.undecided.slice(0, 6).map((u) => u.ref_name).join(', ') }}<span v-if="c.undecided.length > 6"> …</span></p>
+    </div>
+
+    <div v-else-if="section.key === 'integrations'" class="mt-3 text-sm" data-testid="doc-integrations">
+      <p v-if="c.note" class="text-gray-500">{{ c.note }}</p>
+      <p v-else-if="!c.rows?.length" class="text-gray-500">No integrations.</p>
+      <table v-else class="w-full text-xs">
+        <tr class="text-left text-gray-500"><th class="py-1 pr-2 font-medium">ID</th><th class="pr-2 font-medium">Direction · system</th><th class="pr-2 font-medium">Trigger · payload</th><th class="pr-2 font-medium">Frequency</th><th class="pr-2 font-medium">When it fails</th><th class="pr-2 font-medium">Owner</th><th class="font-medium">Status</th></tr>
+        <tr v-for="r in c.rows" :key="r.int_id" class="border-t border-gray-100 align-top"><td class="py-1 pr-2 font-mono">{{ r.int_id }}</td><td class="pr-2">{{ r.direction }} · <b>{{ r.system }}</b></td><td class="pr-2">{{ r.trigger }}<span v-if="r.payload"> · {{ r.payload }}</span></td><td class="pr-2">{{ r.frequency }}</td><td class="pr-2">{{ r.error_handling }}</td><td class="pr-2">{{ r.owner_name }}</td>
+          <td>{{ r.status }}<div v-if="r.req_id" class="font-mono text-gray-500">{{ r.req_id }}</div><div v-for="w in r.warnings || []" :key="w" class="text-amber-800">{{ w }}</div></td></tr>
+      </table>
+    </div>
+
+    <div v-else-if="section.key === 'migration'" class="mt-3 text-sm" data-testid="doc-migration">
+      <p v-if="c.note" class="text-gray-500">{{ c.note }}</p>
+      <p v-else-if="!c.rows?.length" class="text-gray-500">No data migration entities.</p>
+      <table v-if="c.rows?.length" class="w-full text-xs">
+        <tr class="text-left text-gray-500"><th class="py-1 pr-2 font-medium">Data</th><th class="pr-2 font-medium">Source</th><th class="pr-2 text-right font-medium">Volume</th><th class="pr-2 font-medium">Cleansing owner</th><th class="pr-2 font-medium">Cut-off</th><th class="pr-2 font-medium">Checks</th><th class="font-medium">Method</th></tr>
+        <tr v-for="r in c.rows" :key="r.entity" class="border-t border-gray-100 align-top"><td class="py-1 pr-2">{{ r.label }}<div v-if="view === 'builder' && r.template" class="text-[10px] text-gray-500">{{ r.template.columns }} columns · mandatory: {{ r.template.mandatory.join(', ') }}</div></td>
+          <td class="pr-2">{{ r.source_system }}</td><td class="pr-2 text-right">{{ r.volume ? Number(r.volume).toLocaleString() : '' }}</td><td class="pr-2">{{ r.cleansing_owner }}</td><td class="pr-2">{{ r.cut_off }}</td><td class="pr-2">{{ r.checks }}</td>
+          <td>{{ METHODS[r.method] || r.method }}<div v-if="r.req_id" class="font-mono text-gray-500">{{ r.req_id }}</div></td></tr>
+      </table>
     </div>
 
     <div v-else-if="section.key === 'roles'" class="mt-3 grid gap-3 text-sm md:grid-cols-2">
