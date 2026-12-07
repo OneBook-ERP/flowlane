@@ -882,6 +882,101 @@ from R125.
   no longer rebuild; only Signed packs must rebuild. (R7) testers may hold consultant roles (R119 names them
   explicitly); a UI warning is a later improvement.
 
+### 4.11 OneBook standard catalog and inventories (Plan 13, 2026-12-07)
+
+#### 4.11.1 Design
+
+The OneBook Standard Catalog for P2P and O2C, versioned per ERPNext major: curated variants (Recommended / Supported /
+Discouraged), the settings inventory with the client's choices (§5), the curated standard tests, and the inventories of
+document sections 9 (reports, prints, notifications), 10 (integrations) and 11 (data migration). Snapshot schema 5 signs
+the choices and inventories. The plan is `docs/superpowers/plans/2026-12-06-process-intel-p13-standard-catalog.md`; it
+predates Plans 10–12, so it was adapted to the code as built (rulings below).
+
+#### 4.11.2 As built
+
+- Task 1 — `Intel Catalog Version`, curated columns on `Intel Variant`, seed `catalog/seed/onebook/` (16.1, ERPNext 16;
+  P2P 13 variants, O2C 10), `catalog/onebook.py` (`ensure_onebook_catalog` on migrate, mismatch note), design catalog
+  version (set at generate, copied on clone, backfilled), stage-A `catalog` key.
+- Task 2 — `Intel Setting Item` (P2P 16, O2C 16; every candidate field exists on v16), `Intel Setting Choice`,
+  `catalog/settings.py` (inventory, origin, gate effect, drafted choices, validation), §5 builder
+  (`catalog/doc_sections.py`), APIs, clone copies choices as drafts.
+- Task 3 — curated standard tests: P2P 20 (T-01, 02, 06, 09–11, 13–21 kept from Plan 12 drafts; T-22–26 new), O2C 16
+  (T-01, 02, 07, 10–18 kept; T-19–22 new); drafted rows not curated retired (P2P T-03–05, 07, 08, 12; O2C T-03–06, 08,
+  09). Every curated variant has a standard test.
+- Task 4 — `Intel Output Item`, `Intel Integration`, `Intel Migration Entity`, `Intel Migration Entity Template`
+  (`register/inventories.py`), migration seeds (9 entities per cycle), §9–11 builders and PDF, APIs, stage-B rows.
+- Task 5 — `SNAPSHOT_SCHEMA = 5`; page `CatalogInventories.vue` (`/intel/design/:map/inventories`, own-root scroll) with
+  `SettingsInventory`, `OutputInventory`, `IntegrationRegister`, `MigrationPlan`; `data/catalog.js`; §5 and §9–11 in
+  the document view; catalog chips on the home page; *New output / integration / migration* on the register.
+- Task 6 — `demo/catalog_demo.py`; Trading P2P A v3.1 / B v1.3 and O2C A v1.2 / B v1.2 signed at schema 5.
+
+#### 4.11.3 Rulings
+
+(The plan's R88–R95 collided with Plans 11–12; renumbered from R128. Each: what — why — cost if wrong.)
+
+- R128 each design records its catalog version (`intel_catalog_version`: set at generate, copied on clone, backfilled on
+  migrate) and the stage-A `catalog` key reads it, not the site's current catalog — why: a 16.2 release must not stale
+  every signed A — cost if wrong: designs keep their old version until an explicit adopt (backlog).
+- R129 curation writes the catalog columns of non-custom variants only (`update_modified=False`); catalog step titles
+  are left as they are in 16.1 — why: titles feed rendered tests and signed snapshots — cost: none.
+- R130 `build_snapshot(schema=None)` resolves `SNAPSHOT_SCHEMA` at call time — why: tests patch it — cost: none.
+- R131 a setting choice freezes the recommendation when it is made; stage A signs the choice, the frozen recommendation
+  and the reason, never the site's current value; drafted choices have no `decided_by` — why: a catalog change or a
+  site edit must not move a signed A — cost: a later recommendation needs a new choice.
+- R132 setting origin reuses the step-card field origin, plus "Configured via <Settings>" for the value; the gate effect
+  is computed from every gate of the setting — why: one origin vocabulary — cost: none.
+- R133 clone copies setting choices as unconfirmed drafts (retired settings skipped); outputs, integrations and
+  migration rows are not cloned (re-draft them on the clone) — why: integration IDs and volumes belong to one client —
+  cost: the consultant re-enters volumes and integrations on a clone.
+- R134 curated tests carry their catalog `std_id` in the seed (new IDs taken from the series, then pinned); a cycle whose
+  curated rows fail validation is not loaded; retiring a drafted row does not touch adopted instances — why: IDs stay
+  stable across sites and releases — cost: a renumbering needs a new catalog version.
+- R135 `{{setting:}}` placeholders only for Select / number settings; tick-box settings are phrased in fixed words —
+  why: "Yes / No" values read badly inside a sentence — cost: none.
+- R136 the catalog is seed JSON per ERPNext major; a site on another major loads nothing and shows "Catalog X is for
+  ERPNext N; this site runs M" — why: settings and tests are checked against the meta of that major — cost: a v17
+  site waits for a v17 catalog.
+- R137 settings, migration entities and curated tests are checked against the site at load; a missing field / DocType /
+  variant is skipped with a note, rows no longer seeded are retired (never deleted) — why: a site without an app still
+  migrates — cost: a skipped row is visible only in the load result.
+- R138 the §9 inventory is AUTO: `standard` and `origin` come from the site record, never from the caller; *Keep the
+  standard ones* marks only Standard outputs Use; Configured and Custom wait for the consultant; New / Change need a
+  requirement; Use / Not used need the record on the site — why: what the site has is fact, the decision is the
+  consultant's — cost: none.
+- R139 integration IDs `<CLIENT>-<CYCLE>-Inn` from the series, never deleted (status Dropped; only teardown and tests
+  purge) and never reused; a row linked to a requirement without an I1 / I2 / M1 element is warned, not blocked; M1
+  counts because an installed app (india_compliance e-invoice) is the integration — why: an integration can be agreed
+  before its gap element is designed — cost: a missing element shows only as a warning.
+- R140 webhook prefill shows the host only and only to builder roles; the owner as a team name (`owner_name`) is signed,
+  the owner user is not — why: URLs carry tokens; users change — cost: none.
+- R141 the migration template is derived from the site meta the way Data Import exports it (mandatory, links, rest;
+  child columns "Label (Table)"; a repeated label falls back to the field name); `template_json` is refreshed on every
+  save and never signed — why: the import file must match the site at go-live — cost: a meta change after B alters
+  the template without a new B (by design).
+- R142 schema 5: stage A adds `catalog` and `settings`, stage B adds `outputs`, `integrations` and `migration`, all on the
+  Overall lane; schema 4 and older packs rebuild unchanged — why: these are whole-process decisions — cost: a lane
+  owner does not see a lane-specific integration on their lane.
+- R143 client views and the PDF show tick-box values as Yes / No and a gate that starts without a source document as
+  "Created directly" (R95) — why: business language — cost: none.
+- R144 backfill stamps every existing design with the catalog version, curated cycle or not; non-curated cycles show
+  "not curated" — why: the version names the catalog the design was built against — cost: none.
+- R145 demo: the plan's `po_required = Yes` and `over_billing_allowance = 0` equal the 16.1 recommendations, so they are
+  reasoned confirmations; the three deviations are over-receipt 5 % (goods by weight), `so_required = No` and
+  `dn_required = No` (counter sales) — why: a deviation must differ from OneBook — cost: none.
+- R146 demo: the capex PO print (`Purchase Order - Capex`, built in Plan 12, Configured on the site) is recorded as New
+  for DTC-P2P-R009; the capex spend report is New for DTC-P2P-R010 (not on the site); DTC-O2C-I02 has no requirement —
+  why: they are new to the client's standard — cost: none.
+- R147 the Custom Field origin test reads a user-made Custom Field already on the site (skips when there is none):
+  inserting one in a test runs DDL, which commits — cost: the test depends on demo data.
+
+#### 4.11.4 Open points
+
+- Outputs, integrations and migration rows are not copied by clone (R133).
+- §9 in the client view lists every standard output kept (61 on Trading P2P); a collapsed "standard, kept" line may read
+  better.
+- The §5 rule texts from the step scan ("… not required … (currently: No)") describe the site, not the client's choice.
+- A catalog adopt (move a design to a newer catalog version) is backlog.
+
 ## 5. Later steps (outline)
 
 - **Step 2 — HRMS:** install `hrms` on intel.localhost; cycles Hire-to-Pay and Expense;

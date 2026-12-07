@@ -318,6 +318,44 @@ Standard §5–§6 and document sections 12, 13 and 15 (`acceptance/`, roadmap �
   every pack stay. A deleted demo run frees its run ID: the next setup signs a new run under the same ID with another
   hash (R116, R122).
 
+## OneBook standard catalog and inventories (Plan 13)
+
+Document sections 5, 9, 10 and 11 (`catalog/onebook.py`, `catalog/settings.py`, `register/inventories.py`,
+`catalog/doc_sections.py`; roadmap §4.11). Open from a design (or the register): *Catalog & inventories*, tabs
+Settings · Reports & prints · Integrations · Data migration.
+
+- **Catalog.** Seed JSON in `catalog/seed/onebook/` per ERPNext major (`catalog.json`: version 16.1, ERPNext 16, cycles
+  P2P and O2C). Loaded by `migrate` (`ensure_onebook_catalog`): `Intel Catalog Version`, curated variant columns
+  (recommendation Recommended / Supported / Discouraged, when to use, typical settings), the settings inventory, the
+  curated standard tests and the migration entities. A site on another ERPNext major loads nothing and says why. Each
+  design records the catalog version it was built on (`Flowlane Process Map.intel_catalog_version`); stage A signs that,
+  so a later catalog release does not stale a signed design. Cycles outside the catalog show "not curated".
+- **Settings (§5).** `Intel Setting Item` (`<cycle>:<Settings DocType>.<field>`, checked against the site meta at load)
+  and per design `Intel Setting Choice`: the client's value, the OneBook recommendation frozen when the choice is made,
+  a reason (required when the choice differs), client confirmed. The page also shows the value the site has now and
+  where it comes from (builder-side, never signed) and which paths a gate setting opens or closes.
+- **Reports, prints, notifications (§9).** AUTO inventory of the design's step DocTypes (reports by `ref_doctype`, print
+  formats and notifications from the step card, dashboard charts) with Standard / Configured / Custom chips;
+  `Intel Output Item` records Use / Not used / New / Change; New and Change need a requirement. *Keep the standard ones*
+  marks every standard output Use.
+- **Integrations (§10).** `Intel Integration` (`<CLIENT>-<CYCLE>-Inn`, never deleted: drop it): direction, system,
+  trigger, payload, frequency, error handling, owner, status. Webhooks on the step DocTypes are offered as a prefill
+  (host only). A row linked to a requirement without an I1 / I2 / M1 gap element shows a warning.
+- **Data migration (§11).** `Intel Migration Entity` per design, drafted from the catalog (P2P: supplier groups to opening
+  purchase invoices; O2C: customer groups to opening sales invoices): source, volume, cleansing owner, cut-off, checks,
+  method D1 (import as is) / D2 (transform first, needs a requirement). Each entity carries its import columns derived
+  from the site meta (mandatory, then links, then the rest; Data Import's header labels) and a CSV header download.
+- **Sign-off.** Snapshot schema 5: stage A adds `catalog` and `settings`, stage B adds `outputs`, `integrations` and
+  `migration` (business fields only; templates, origins and current values stay builder-side), all on the Overall lane.
+  Older packs rebuild at their own schema.
+- **Requirements.** *New output / integration / migration* on the register starts a requirement worded for the gap it
+  usually becomes (C6 / C7, I1 / I2, D2).
+- **Demo:** `demo/catalog_demo.py` (`setup` / `teardown`), after `acceptance_demo`: Trading P2P and O2C choices confirmed
+  with three reasoned deviations (over-receipt 5 %; no sales order and no delivery note for counter sales), standard
+  outputs kept plus the capex PO print and a capex spend report (New), DTC-P2P-I01 supplier portal, DTC-O2C-I01
+  e-invoice, DTC-O2C-I02 bank statement, migration volumes with a 2027-03-31 cut-off; A and B re-signed at schema 5.
+  Retail P2P / O2C get drafted choices only. Same refusal rule and manifest teardown as the acceptance demo.
+
 ## Custom apps
 
 **Captured automatically**
@@ -377,6 +415,8 @@ DocType outside the cycle (Material Request in O2C) is listed in the step panel 
 | `govern/` | Capture, back-fill, link mining, cases, checks, stats, audit report |
 | `stepcard/` | Step cards: field diff, Python / JS rules, site configuration, cache, frozen cards |
 | `register/` | Requirement register: IDs, step codes, fix types, approval, migration, document sections and views |
+| `catalog/onebook.py`, `catalog/settings.py` | OneBook standard catalog (versioned seed), settings inventory and choices |
+| `register/inventories.py` | Outputs, integrations and data-migration inventories (§9–11) |
 | `api/` | Whitelisted endpoints for the `/flowlane/intel` pages |
 | `demo/` | Demo-data generator, ground truth and `verify()` |
 
