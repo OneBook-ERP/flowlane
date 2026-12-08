@@ -132,9 +132,13 @@ The trace table runs from step to requirement, element, artefact, test, result a
 
 For P2P and O2C the OneBook Standard Catalog (versioned per ERPNext major, currently 16.1) supplies curated paths,
 standard tests and a **settings inventory**: each setting that changes the flow, its value on the site now, the
-OneBook recommendation and the client's choice, with a reason whenever the choice differs. The same page keeps the
-inventories of **reports and prints**, **integrations** and **data migration** (source, volume, cleansing owner,
-cut-off, checks, import columns and a CSV template per entity).
+OneBook recommendation and the client's choice, with a reason whenever the choice differs. A setting holds one value
+per company, so a choice is shared by every cycle that lists it ("shared with O2C"); if older designs disagree, stage A
+is blocked until the consultant keeps one with *Keep this for every cycle*. The same page keeps the inventories of
+**reports and prints**, **integrations** (a webhook found on the site is offered as a prefill in business words; its
+host stays builder-side and is never signed) and **data migration** (source, volume, cleansing owner, cut-off, checks,
+import columns and a CSV template per entity, downloadable by builders). A design built where no catalog matches the
+site's ERPNext version says, and signs, "no catalog for ERPNext N".
 
 ![Settings, reports & prints, integrations and data migration](docs/images/gifs/catalog-inventories.gif)
 
@@ -153,6 +157,11 @@ traceability. It is never signed.
 ![Client view section 7 (left) and builder view section 8 (right)](docs/images/client-vs-builder.png)
 
 ![O2C client view: settings that differ from the OneBook recommendation, with the client's reason](docs/images/o2c-client-settings.png)
+
+In the client view, §9 lists new, changed and dropped reports and prints in full, and counts the standard ones kept as
+delivered per type; §10 and §11 carry integrations and data migration in business words.
+
+![O2C client view: reports and prints, integrations, data migration](docs/images/o2c-client-outputs.png)
 
 ---
 
@@ -176,8 +185,9 @@ traceability. It is never signed.
 - **UAT runs**: entry and exit criteria, tester results, defects, exceptions, evidence from real documents, a signed
   results hash.
 - **Traceability and build completeness**: tagged build artefacts, undocumented customisations, trace table and CSV.
-- **OneBook Standard Catalog** for P2P and O2C: curated paths, settings inventory with the client's choices, standard
-  tests.
+- **OneBook Standard Catalog** for P2P and O2C: curated paths, settings inventory with the client's choices (one
+  value per company, shared across cycles, conflicts resolved before stage A), standard tests; what a catalog load
+  skipped is shown to builders on the catalog page.
 - **Inventories** of reports / prints / notifications, integrations and data-migration entities.
 - **Views of one model**: client document (with PDF), builder document, UAT, audit.
 - **Post-go-live governance** (checking real documents against the signed process, exceptions, audit reports) exists
@@ -262,7 +272,9 @@ cd apps/flowlane/frontend && yarn test          # vitest: diagram engines, store
 bench --site $SITE run-tests --app flowlane     # backend tests, Process Intel tests sit next to each package
 ```
 
-Run the backend suite on a test site, not a client site.
+Run the backend suite on a test site, not a client site. Tests must not run DDL (inserting a Custom Field or DocType
+commits on MariaDB): use `flowlane.intel.design.testing.custom_field_row` to fake a user-made field, row only.
+`flowlane/intel/test_no_ddl.py` fails the suite when a test module does DDL.
 
 ## Status and roadmap
 

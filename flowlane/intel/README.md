@@ -368,23 +368,48 @@ Settings · Reports & prints · Integrations · Data migration (`?tab=outputs|in
   P2P and O2C). Loaded by `migrate` (`ensure_onebook_catalog`): `Intel Catalog Version`, curated variant columns
   (recommendation Recommended / Supported / Discouraged, when to use, typical settings), the settings inventory, the
   curated standard tests and the migration entities. A site on another ERPNext major loads nothing and says why. Each
-  design records the catalog version it was built on (`Flowlane Process Map.intel_catalog_version`); stage A signs that,
-  so a later catalog release does not stale a signed design. Cycles outside the catalog show "not curated".
+  design records the catalog version it was built on (`Flowlane Process Map.intel_catalog_version`, a protected field set
+  at generate and copied on clone); stage A signs that, so a later catalog release does not stale a signed design. A
+  catalog load never stamps a design: existing designs were stamped once by the patch `intel_catalog_version_backfill`.
+  A design made while no catalog matches the site records `none:<major>`; it shows and its stage A signs "no catalog for
+  ERPNext <major>". Cycles outside the catalog show "not curated".
+- **Load notes.** What the last catalog load skipped is kept in Intel Settings `catalog_notes` and shown to builders on
+  the catalog page until a clean load replaces it. A curated standard-test ID that collides with another test on the
+  site holds back the whole cycle (nothing written or retired); a loader that fails is rolled back and noted while the
+  other loaders still run.
 - **Settings (§5).** `Intel Setting Item` (`<cycle>:<Settings DocType>.<field>`, checked against the site meta at load)
-  and per design `Intel Setting Choice`: the client's value, the OneBook recommendation frozen when the choice is made,
-  a reason (required when the choice differs), client confirmed. The page also shows the value the site has now and
-  where it comes from (builder-side, never signed) and which paths a gate setting opens or closes.
+  and `Intel Setting Choice`: the client's value, the OneBook recommendation frozen when the choice is made, a reason
+  (required when the choice differs), client confirmed. A settings field is a Single, so it holds one value per company:
+  a choice is kept **per company + field**, shared by every cycle that lists the field (the page says "One value for the
+  company: shared with O2C"), and a second row for the same company and field is refused. Each pack signs the shared
+  choice under its own cycle's item key, so the snapshot row format is unchanged. Older per-design rows were given a
+  company by the patch `intel_shared_setting_choices`, which folded identical ones; rows that disagree are a
+  **conflict** that blocks stage A until a consultant picks one with *Keep this for every cycle*
+  (`resolve_setting_conflict(map, keep)`; the other rows are deleted, their reasons stay in the packs that signed them).
+  Clone copies the source's shown choices and skips fields the target company has already decided. The page also shows
+  the value the site has now and where it comes from (builder-side, never signed, not sent to read-only roles) and which
+  paths a gate setting opens or closes.
+
+  ![Settings shared with O2C](../../docs/images/settings-inventory.png)
 - **Reports, prints, notifications (§9).** AUTO inventory of the design's step DocTypes (reports by `ref_doctype`, print
   formats and notifications from the step card, dashboard charts) with Standard / Configured / Custom chips;
   `Intel Output Item` records Use / Not used / New / Change; New and Change need a requirement. *Keep the standard ones*
-  marks every standard output Use.
+  marks every standard output Use. The client view of §9 lists New / Change / Not used outputs in full and collapses
+  the standard outputs kept as delivered into a count per type ("35 reports, 23 print formats, 2 dashboards").
+
+  ![O2C client view §9–11](../../docs/images/o2c-client-outputs.png)
 - **Integrations (§10).** `Intel Integration` (`<CLIENT>-<CYCLE>-Inn`, never deleted: drop it): direction, system,
-  trigger, payload, frequency, error handling, owner, status. Webhooks on the step DocTypes are offered as a prefill
-  (host only). A row linked to a requirement without an I1 / I2 / M1 gap element shows a warning.
+  trigger, payload, frequency, error handling, owner, status. Webhooks on the step DocTypes are offered as a prefill in
+  business words: system "External system (webhook)" (the consultant renames it) and trigger "When a <DocType> is
+  submitted". The webhook's host goes to `source_host`, set by the server from `source_ref`: builder-only, never signed,
+  never in the client document; read-only roles get neither field (nor `owner_user`). A row linked to a requirement
+  without an I1 / I2 / M1 gap element shows a warning.
 - **Data migration (§11).** `Intel Migration Entity` per design, drafted from the catalog (P2P: supplier groups to opening
   purchase invoices; O2C: customer groups to opening sales invoices): source, volume, cleansing owner, cut-off, checks,
   method D1 (import as is) / D2 (transform first, needs a requirement). Each entity carries its import columns derived
-  from the site meta (mandatory, then links, then the rest; Data Import's header labels) and a CSV header download.
+  from the site meta (mandatory, then links, then the rest; Data Import's header labels) and a CSV header download
+  (`download_migration_template(map, doctype)`: builder roles only, for an entity of that design). Read-only roles see
+  the column counts, not the column names.
 - **Sign-off.** Snapshot schema 5: stage A adds `catalog` and `settings`, stage B adds `outputs`, `integrations` and
   `migration` (business fields only; templates, origins and current values stay builder-side), all on the Overall lane.
   Older packs rebuild at their own schema.
@@ -394,7 +419,10 @@ Settings · Reports & prints · Integrations · Data migration (`?tab=outputs|in
   with three reasoned deviations (over-receipt 5 %; no sales order and no delivery note for counter sales), standard
   outputs kept plus the capex PO print and a capex spend report (New), DTC-P2P-I01 supplier portal, DTC-O2C-I01
   e-invoice, DTC-O2C-I02 bank statement, migration volumes with a 2027-03-31 cut-off; A and B re-signed at schema 5.
-  Retail P2P / O2C get drafted choices only. Same refusal rule and manifest teardown as the acceptance demo.
+  Shared settings: the demo keeps Trading's P2P rows (over-receipt 5 %, strict 3-way match), which re-signed Trading
+  O2C A and B (v1.3). Retail P2P / O2C get drafted choices only. The demo edits or confirms only rows in its manifest;
+  `force_resign=True` re-signs A and B even when current, and setup always refuses when a Trading design's latest
+  signed pack is not demo-signed. Otherwise the same refusal rule and manifest teardown as the acceptance demo.
 
 ## Custom apps
 
@@ -460,6 +488,13 @@ DocType outside the cycle (Material Request in O2C) is listed in the step panel 
 | `acceptance/` | Gherkin tests, standard test library, build artefacts, UAT runs, completeness, traceability (§12, 13, 15) |
 | `api/` | Whitelisted endpoints for the `/flowlane/intel` pages |
 | `demo/` | Demo-data generator, ground truth and `verify()` |
+
+## Tests
+
+Backend tests sit next to each package (`test_*.py`). Tests never run DDL: a Custom Field or DocType insert / save, or
+`create_custom_field(s)`, commits on MariaDB and leaves columns on the shared site if a run is killed. A test that needs
+a user-made Custom Field writes the row only with `design.testing.custom_field_row` (no column, rolled back).
+`test_no_ddl.py` checks every test module (AST) and fails on a DDL call.
 
 Design docs: `docs/superpowers/specs/2026-11-27-process-intel-design.md`,
 `docs/superpowers/specs/2026-11-28-process-intel-cycle-roadmap.md` (as built, rulings and open points per plan) and
