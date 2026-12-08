@@ -9,7 +9,7 @@ from flowlane.intel.api import register as api
 from flowlane.intel.register.test_requirement import SENIOR
 from flowlane.intel.signoff import pack as pk
 from flowlane.intel.signoff import stages
-from flowlane.intel.signoff.snapshot import build_snapshot, content_hash, lane_slices, rebuild_args
+from flowlane.intel.signoff.snapshot import SNAPSHOT_SCHEMA, build_snapshot, content_hash, lane_slices, rebuild_args
 
 CODE_WORDS = ("fault", "violation", "error")
 
@@ -123,7 +123,7 @@ class TestCompleteness(UatTestCase):
 		self.assertEqual(content_hash(build_snapshot(self.map, schema=3, stage="B", base_hash="x")), h3)
 		b = self.signed("B")
 		stored = json.loads(frappe.db.get_value(pk.PACK, b, "snapshot"))
-		self.assertEqual((stored["schema"], len(stored["tests"])), (4, 2))
+		self.assertEqual((stored["schema"], len(stored["tests"])), (SNAPSHOT_SCHEMA, 2))  # signed at the current schema (5 since Plan 13)
 		self.assertEqual(content_hash(build_snapshot(self.map, **rebuild_args(stored))), frappe.db.get_value(pk.PACK, b, "content_hash"))
 
 
