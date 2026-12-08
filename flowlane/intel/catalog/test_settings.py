@@ -133,6 +133,12 @@ class TestSettingsInventory(IntelDesignTestCase):
 SHARED = ("Stock Settings", "over_delivery_receipt_allowance")
 
 
+def stages_blockers(map):
+	from flowlane.intel.signoff import stages
+
+	return stages.stage_a_blockers(map)
+
+
 class TestSharedSettings(IntelDesignTestCase):
 	"""I1: a Single settings field has one value for the company, whatever the cycle."""
 
@@ -196,6 +202,17 @@ class TestSharedSettings(IntelDesignTestCase):
 		self.assertEqual((settings.conflicts(self.o2c), stages.stage_a_blockers(self.o2c)), ([], []))
 		self.assertEqual(self.signed(self.o2c)[key]["chosen_value"], "5")
 
+	def test_archived_design_never_blocks(self):
+		"""N-m1: a legacy row of an archived design is not a conflict for the live ones; rows name each design's signed A."""
+		key = ".".join(SHARED)
+		api.save_setting_choice({"name": self.rows(self.map)[key]["choice"], "chosen_value": "5", "reason": "Steel arrives by weight"})
+		self.legacy_row("0")
+		rows = settings.conflicts(self.map)[0]["rows"]
+		self.assertEqual({r["cycle"] for r in rows}, {"P2P", "O2C"})
+		self.assertTrue(all("signed_a" in r for r in rows))
+		frappe.db.set_value("Flowlane Process Map", self.o2c, "intel_archived", 1, update_modified=False)
+		self.assertEqual((settings.conflicts(self.map), stages_blockers(self.map)), ([], []))
+
 	def test_identical_legacy_rows_fold_without_moving_a_hash(self):
 		key = ".".join(SHARED)
 		self.legacy_row("0")  # agrees with the drafted P2P row
@@ -225,3 +242,15 @@ class TestDecidedBy(IntelDesignTestCase):
 		frappe.db.set_value(settings.CHOICE, name, "decided_by", "Guest")
 		api.save_setting_choice({"name": name, "reason": "Rates change at receipt for imports"})
 		self.assertEqual(frappe.db.get_value(settings.CHOICE, name, "decided_by"), "Guest")  # reason only: unchanged
+
+
+class TestSharedSeed(IntelDesignTestCase):
+	def test_shared_fields_recommend_one_value(self):
+		"""N-m4: a field two cycles list is one company choice, so every cycle's seed must recommend the same value."""
+		by_field = {}
+		for cycle in onebook.seed_catalog()["cycles"]:
+			for r in onebook.rows_of(f"settings_{cycle.lower()}.json"):
+				by_field.setdefault((r["settings_doctype"], r["fieldname"]), {})[cycle] = str(r.get("recommended_value"))
+		shared = {k: v for k, v in by_field.items() if len(v) > 1}
+		self.assertTrue(shared)
+		self.assertEqual({k: v for k, v in shared.items() if len(set(v.values())) > 1}, {})

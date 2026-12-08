@@ -79,3 +79,10 @@ export function afterSave(forms, key) {
   const { [key]: _saved, ...rest } = forms || {}
   return rest
 }
+
+// Before "Keep this for every cycle": the other designs whose own choice is replaced, and the signed A each will leave.
+export function resolveWarning(label, rows, keep) {
+  const others = (rows || []).filter((r) => r.choice !== keep.choice)
+  const lines = others.map((r) => `- ${r.cycle || r.process_map}: ${r.chosen_value}${r.signed_a ? ` (signed stage A v${r.signed_a} will need signing again)` : ''}`)
+  return `${label}: keep ${keep.cycle} ${keep.chosen_value} for every cycle?\nThis replaces:\n${lines.join('\n')}`
+}

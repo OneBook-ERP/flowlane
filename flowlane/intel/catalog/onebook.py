@@ -76,6 +76,9 @@ def design_info(map: str) -> dict:
 	note = info["note"] or (None if curated else "Catalog not curated for this cycle")
 	version = m.intel_catalog_version
 	shown = design_catalog(map)["version"] if version and version.startswith("none:") else version
+	if curated and version and version.startswith("none:"):  # made before the catalog arrived (N-m6): not adopted
+		curated = False
+		note = f"Built before OneBook catalog {info['version']} ({shown}): adopting a catalog is not available yet"
 	return {**info, "design_version": shown, "curated": curated, "note": note, "load_notes": load_notes()}
 
 

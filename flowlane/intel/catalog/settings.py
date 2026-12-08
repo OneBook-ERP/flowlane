@@ -216,10 +216,21 @@ def _same(a, b, fieldtype=None) -> bool:
 
 def conflict_of(rows: list | None, fieldtype=None) -> list[dict]:
 	"""Rows of one company field that disagree (value or reason): what each design chose; empty when they agree."""
-	if not rows or len(rows) < 2 or all(_same(rows[0], r, fieldtype) for r in rows[1:]):
+	if not rows or len(rows) < 2:
 		return []
-	cycles = dict(frappe.get_all("Flowlane Process Map", filters={"name": ["in", [r.process_map for r in rows]]}, fields=["name", "intel_cycle"], as_list=True))
-	return [{"choice": r.name, "cycle": cycles.get(r.process_map), "process_map": r.process_map, "chosen_value": r.chosen_value, "reason": r.reason} for r in rows]
+	maps = {m.name: m for m in frappe.get_all("Flowlane Process Map", filters={"name": ["in", [r.process_map for r in rows]]}, fields=["name", "intel_cycle", "intel_archived"])}
+	rows = [r for r in rows if not (maps.get(r.process_map) or {}).get("intel_archived")]  # an archived design signs nothing new (N-m1)
+	if len(rows) < 2 or all(_same(rows[0], r, fieldtype) for r in rows[1:]):
+		return []
+	return [{"choice": r.name, "cycle": maps[r.process_map].intel_cycle if r.process_map in maps else None, "process_map": r.process_map, "chosen_value": r.chosen_value, "reason": r.reason, "signed_a": _signed_a(r.process_map)} for r in rows]
+
+
+def _signed_a(map: str) -> str | None:
+	"""The version of the design's latest signed stage A (a resolve can make it stale), if any."""
+	from flowlane.intel.signoff import stages
+
+	pack = stages.latest_signed_a(map)
+	return frappe.db.get_value("Intel Signed Pack", pack.name, "version") if pack else None
 
 
 def conflicts(map: str) -> list[dict]:
@@ -413,7 +424,7 @@ def validate_choice(doc) -> None:
 	doc.company = m.intel_company
 	doc.settings_doctype, doc.fieldname = item.settings_doctype, item.fieldname
 	if not before:  # one choice per company and field: every cycle listing it shares it (I1)
-		other = frappe.db.get_value(CHOICE, {"company": doc.company, "settings_doctype": doc.settings_doctype, "fieldname": doc.fieldname, "name": ["!=", doc.name or ""]}, "process_map")
+		other = frappe.db.get_value(CHOICE, {"company": doc.company, "settings_doctype": doc.settings_doctype, "fieldname": doc.fieldname, "name": ["!=", doc.name or ""]}, "process_map", for_update=True)  # locks the index range: two inserts cannot both pass (R165)
 		if other:
 			cycle = frappe.db.get_value("Flowlane Process Map", other, "intel_cycle")
 			frappe.throw(frappe._("{0} already chose {1} (in its {2} design): edit that choice, it is shared by every cycle").format(doc.company, item.label, cycle))

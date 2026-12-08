@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('frappe-ui', () => ({ createResource: vi.fn(), call: vi.fn() }))
-const { settingProblems, groupOutputs, orderTemplateColumns, catalogChip, deviates, afterSave } = await import('./catalog.js')
+const { settingProblems, groupOutputs, orderTemplateColumns, catalogChip, deviates, afterSave, resolveWarning } = await import('./catalog.js')
 
 describe('catalog helpers', () => {
   it('flags deviation without reason', () => {
@@ -52,5 +52,15 @@ describe('row forms', () => {
     const forms = { a: { reason: 'saved' }, b: { reason: 'typing' } }
     expect(afterSave(forms, 'a')).toEqual({ b: { reason: 'typing' } })
     expect(afterSave(forms, 'zzz')).toEqual(forms)
+  })
+})
+
+describe('resolveWarning', () => {
+  it('names the other designs and their signed A', () => {
+    const rows = [{ choice: 'a', cycle: 'P2P', chosen_value: '5' }, { choice: 'b', cycle: 'O2C', chosen_value: '0', signed_a: '1.2' }]
+    const text = resolveWarning('Over-delivery allowance', rows, rows[0])
+    expect(text).toContain('keep P2P 5')
+    expect(text).toContain('O2C: 0 (signed stage A v1.2 will need signing again)')
+    expect(text).not.toContain('P2P: 5')
   })
 })

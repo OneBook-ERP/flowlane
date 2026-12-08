@@ -6,7 +6,7 @@ import { ref, computed } from 'vue'
 import { Button, toast } from 'frappe-ui'
 import { errorText } from '@/intel/data/design.js'
 import { registerApi } from '@/intel/data/register.js'
-import { settingsResource, settingProblems, deviates, displayValue, afterSave } from '@/intel/data/catalog.js'
+import { settingsResource, settingProblems, deviates, displayValue, afterSave, resolveWarning } from '@/intel/data/catalog.js'
 
 const props = defineProps({ map: { type: String, required: true } })
 const resource = settingsResource(props.map)
@@ -41,6 +41,7 @@ async function save(r) {
   busy.value = ''
 }
 async function keep(r, row) {
+  if (!window.confirm(resolveWarning(r.label, r.conflict, row))) return // N-m2: other designs' signed A go stale
   busy.value = r.setting_key
   await call('resolve_setting_conflict', { map: props.map, keep: row.choice }, `${r.label}: ${row.cycle} choice kept for every cycle`, r.setting_key)
   busy.value = ''

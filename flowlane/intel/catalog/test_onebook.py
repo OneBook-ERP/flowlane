@@ -120,6 +120,9 @@ class TestCatalogInPacks(StageTestCase):
 			self.assertEqual(onebook.current_version(), "none:17")
 		frappe.db.set_value("Flowlane Process Map", self.map, "intel_catalog_version", "none:17", update_modified=False)
 		self.assertEqual(onebook.design_catalog(self.map), {"version": "no catalog for ERPNext 17", "erpnext_major": 17})
+		info = onebook.design_info(self.map)  # N-m6: a matching catalog does not make it curated
+		self.assertFalse(info["curated"])
+		self.assertIn("Built before OneBook catalog", info["note"])
 		name = self.signed("A")
 		onebook.ensure_onebook_catalog()  # a matching catalog arrives: the design keeps what it signed
 		self.assertEqual(frappe.db.get_value("Flowlane Process Map", self.map, "intel_catalog_version"), "none:17")
