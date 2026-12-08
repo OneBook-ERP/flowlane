@@ -372,7 +372,8 @@ Settings · Reports & prints · Integrations · Data migration (`?tab=outputs|in
   at generate and copied on clone); stage A signs that, so a later catalog release does not stale a signed design. A
   catalog load never stamps a design: existing designs were stamped once by the patch `intel_catalog_version_backfill`.
   A design made while no catalog matches the site records `none:<major>`; it shows and its stage A signs "no catalog for
-  ERPNext <major>". Cycles outside the catalog show "not curated".
+  ERPNext <major>" and stays non-curated ("Built before OneBook catalog …") even after a matching catalog loads.
+  Cycles outside the catalog show "not curated".
 - **Load notes.** What the last catalog load skipped is kept in Intel Settings `catalog_notes` and shown to builders on
   the catalog page until a clean load replaces it. A curated standard-test ID that collides with another test on the
   site holds back the whole cycle (nothing written or retired); a loader that fails is rolled back and noted while the
@@ -385,7 +386,9 @@ Settings · Reports & prints · Integrations · Data migration (`?tab=outputs|in
   choice under its own cycle's item key, so the snapshot row format is unchanged. Older per-design rows were given a
   company by the patch `intel_shared_setting_choices`, which folded identical ones; rows that disagree are a
   **conflict** that blocks stage A until a consultant picks one with *Keep this for every cycle*
-  (`resolve_setting_conflict(map, keep)`; the other rows are deleted, their reasons stay in the packs that signed them).
+  (`resolve_setting_conflict(map, keep)`; it first asks for confirmation, naming the other designs whose signed A will go
+  stale; the other rows are deleted, their reasons stay in the packs that signed them). Archived designs never cause a
+  conflict.
   Clone copies the source's shown choices and skips fields the target company has already decided. The page also shows
   the value the site has now and where it comes from (builder-side, never signed, not sent to read-only roles) and which
   paths a gate setting opens or closes.
@@ -402,7 +405,9 @@ Settings · Reports & prints · Integrations · Data migration (`?tab=outputs|in
   trigger, payload, frequency, error handling, owner, status. Webhooks on the step DocTypes are offered as a prefill in
   business words: system "External system (webhook)" (the consultant renames it) and trigger "When a <DocType> is
   submitted". The webhook's host goes to `source_host`, set by the server from `source_ref`: builder-only, never signed,
-  never in the client document; read-only roles get neither field (nor `owner_user`). A row linked to a requirement
+  never in the client document. `source_ref`, `source_host` and `owner_user` are permlevel 1 (Intel Consultant, Intel
+  Senior Consultant, System Manager), so read-only roles can't see them through desk or REST either. The host is read
+  once when the row is recorded; a renamed or deleted webhook never blocks editing or dropping the row. A row linked to a requirement
   without an I1 / I2 / M1 gap element shows a warning.
 - **Data migration (§11).** `Intel Migration Entity` per design, drafted from the catalog (P2P: supplier groups to opening
   purchase invoices; O2C: customer groups to opening sales invoices): source, volume, cleansing owner, cut-off, checks,
@@ -494,7 +499,9 @@ DocType outside the cycle (Material Request in O2C) is listed in the step panel 
 Backend tests sit next to each package (`test_*.py`). Tests never run DDL: a Custom Field or DocType insert / save, or
 `create_custom_field(s)`, commits on MariaDB and leaves columns on the shared site if a run is killed. A test that needs
 a user-made Custom Field writes the row only with `design.testing.custom_field_row` (no column, rolled back).
-`test_no_ddl.py` checks every test module (AST) and fails on a DDL call.
+`test_no_ddl.py` checks every test module in the app (AST) and fails on a DDL call: Custom Field / DocType inserts,
+`sql_ddl` / `add_column` / `add_index`, raw `alter`/`create`/`drop` SQL, `delete_doc("DocType")`, and Property Setters
+on `fieldtype` or `length`.
 
 Design docs: `docs/superpowers/specs/2026-11-27-process-intel-design.md`,
 `docs/superpowers/specs/2026-11-28-process-intel-cycle-roadmap.md` (as built, rulings and open points per plan) and
