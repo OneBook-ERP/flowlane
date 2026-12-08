@@ -1040,6 +1040,35 @@ Rulings:
 Skipped: M10 (seed_drafts skipping curated cycles) — the library tests seed drafts on a cycle that also has curated rows;
 left as is.
 
+#### 4.11.6 Fix wave, round 2 (2026-12-08)
+
+- R163 an integration's webhook host is read once, when the row is recorded from a webhook; later saves keep the stored
+  host, so a webhook renamed or deleted later never blocks editing or dropping the row (N1) — cost: the stored host can
+  be out of date.
+- R164 `source_host`, `source_ref` and `owner_user` on Intel Integration are permlevel 1, read / write for Intel
+  Consultant, Intel Senior Consultant and System Manager; desk and REST (`frappe.client.get`, `get_list`) no longer give
+  them to approvers or analysts (N2) — cost: an Intel Senior Consultant without the Consultant role still has no
+  level-0 access, so the level-1 rule only matters with it.
+- R165 no unique index on (company, settings_doctype, fieldname): rows made before choices were shared may still
+  disagree (R149), and a unique index would fail migrate on such a site. A plain index is added instead, and the
+  one-choice check reads it `for update`, so two concurrent inserts cannot both pass — cost: relies on InnoDB gap locks
+  (repeatable read).
+- R166 conflicts ignore rows of archived designs; each conflict row names the design's latest signed A, and "Keep this
+  for every cycle" asks for confirmation listing the other designs and the signed A each will leave (N-m1, N-m2) — cost:
+  an archived design keeps its own disagreeing row.
+- R167 `test_no_ddl` scans every test module of the app and also catches `sql_ddl` / `add_column` / `add_index` /
+  `add_unique`, DDL in `frappe.db.sql`, `delete_doc("DocType" | "Custom Field")`, the keyword and variable forms of
+  `get_doc`, and Property Setters on `fieldtype` / `length`. The workflow test skips when Purchase Order has no
+  `workflow_state` field instead of creating one; the test Custom Field row is not mandatory (N-m5) — cost: the guard is
+  static and can be fooled by indirection.
+- R168 a design stamped `none:<major>` is not curated even after a matching catalog arrives: it shows "Built before
+  OneBook catalog …" until an adopt flow exists (N-m6) — cost: no inventories for such a design.
+- A seed test checks that a field listed by several cycles carries one recommendation (N-m4).
+
+Skipped: re-homing shared rows when `delete_maps` purges a design (N-m1, second half) — the purge is a test and demo
+teardown path; the cost is that a purged design's shared rows go and siblings' A go stale. N-m7 (host in the builder-only
+found list) left as is. M10 / N-m9 accepted as before.
+
 ## 5. Later steps (outline)
 
 - **Step 2 — HRMS:** install `hrms` on intel.localhost; cycles Hire-to-Pay and Expense;
