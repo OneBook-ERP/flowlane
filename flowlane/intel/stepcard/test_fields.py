@@ -58,14 +58,14 @@ class TestStepCardFields(IntegrationTestCase):
 		self.assertFalse([c for f in by_field.values() for c in f.get("changes", []) if c["from"] == c["to"]])
 
 	def test_custom_field_user_made_is_configured(self):
-		name = custom_field_row(self, PO, "intel_sc_probe", label="Intel SC Probe", insert_after="supplier", reqd=1)  # no DDL (I4)
+		name = custom_field_row(self, PO, "intel_sc_probe", label="Intel SC Probe", insert_after="supplier")  # row only, not mandatory: no DDL, and a stray row never blocks a PO save (I4, N-m5)
 		item = self._by_field()["intel_sc_probe"]
 		self.assertEqual(item["origin"], "Configured")
 		self.assertEqual(item["source"]["doctype"], "Custom Field")
 		self.assertEqual(item["source"]["name"], name)
 		self.assertIn("modified", item["source"])
 		self.assertEqual(item["insert_after"], "supplier")
-		self.assertTrue(item["mandatory"])
+		self.assertFalse(item.get("mandatory"))
 
 	def test_record_tag_for_other_records(self):
 		self.assertEqual(origin.record_tag(None, True), "Standard")
