@@ -972,10 +972,73 @@ predates Plans 10–12, so it was adapted to the code as built (rulings below).
 #### 4.11.4 Open points
 
 - Outputs, integrations and migration rows are not copied by clone (R133).
-- §9 in the client view lists every standard output kept (61 on Trading P2P); a collapsed "standard, kept" line may read
-  better.
+- ~~§9 in the client view lists every standard output kept~~: collapsed to a count per type (R157).
 - The §5 rule texts from the step scan ("… not required … (currently: No)") describe the site, not the client's choice.
 - A catalog adopt (move a design to a newer catalog version) is backlog.
+
+#### 4.11.5 Fix wave after review (2026-12-08)
+
+The Plan 13 review raised five issues and a set of minors. As fixed:
+
+- **Shared settings (I1).** A Single settings field has one value per company: an Intel Setting Choice now carries
+  `company`, and a second row for the same company + field is refused. Every cycle that lists the field shows the same
+  choice ("shared with O2C"). Rows made before (one per design) stay; identical ones were folded by the patch
+  `intel_shared_setting_choices`; disagreeing ones are a conflict that blocks stage A until a consultant keeps one
+  ("Keep this for every cycle", `resolve_setting_conflict`). The demo kept Trading's P2P rows (over-receipt 5 %, strict
+  3-way match), which re-signed Trading O2C A and B (demo-signed, v1.3).
+- **Webhook prefill (I2).** A found webhook prefills `system = "External system (webhook)"` (editable) and the trigger in
+  business words ("When a Sales Invoice is submitted"); the host goes to `source_host`, set by the server from the
+  webhook, builder-only and never signed. Read roles get neither `source_ref` nor `source_host`.
+- **Catalog version (I3).** The backfill is the one-time patch `intel_catalog_version_backfill`; a catalog load never
+  stamps a design. A design made while no catalog matches the site records `none:<major>` and its A signs "no catalog
+  for ERPNext <major>". `intel_catalog_version` is a protected map field.
+- **No DDL in tests (I4).** Tests that need a user-made Custom Field write the row only (`design.testing.custom_field_row`,
+  `db_insert`, no column, rolled back). `test_no_ddl` fails when a test module inserts or saves a Custom Field or
+  DocType, or calls `create_custom_field(s)`. The orphan columns `intel_sc_probe` / `intel_test_field` were dropped and
+  the Deleted Document rows of those test fields and `custom_rating_band` removed.
+- **Curated ID collision (I5).** A curated standard-test ID that names another test on the site holds the whole cycle
+  back: nothing is written or retired; the reason is logged and kept in Intel Settings `catalog_notes`, shown to
+  builders on the catalog page until a clean load replaces it.
+
+Rulings:
+
+- R148 a setting choice is per company + field, not per design: a Single holds one value, so two designs cannot sign
+  two values — cost: a cycle's choice can be edited from another cycle's page (shown as "shared with").
+- R149 legacy per-design rows are not merged by guess: each design keeps signing its own row (signed A stays
+  byte-identical); only rows equal in value, reason and recommendation fold; the rest block A until one is kept —
+  cost: a consultant must resolve each conflict before the next A.
+- R150 a shared choice is signed under this cycle's item key (`O2C:Stock Settings.…`), so the snapshot row format is
+  unchanged — cost: the same choice appears under two keys across two packs.
+- R151 resolving a conflict deletes the other rows (the decision moves to the kept row) — cost: the losing reason lives
+  only in the signed packs that held it.
+- R152 a webhook's host is a builder hint, never the system name: the signed B and the client document carry business
+  words only — cost: the consultant names the system by hand.
+- R153 `source_host` is derived by the server from `source_ref`, and `source_ref` must be a webhook of the design —
+  cost: a webhook renamed later keeps the old reference.
+- R154 the catalog backfill is a patch (runs once), and an unmatched catalog is an explicit `none:<major>` sentinel —
+  cost: a design made before the catalog and never stamped stays unstamped (its A signs version null).
+- R155 tests never run DDL; the guard is a static check of test modules (AST, not strings) — cost: a test reading a
+  user-made field writes a row the meta sees but the table has no column for, so it never saves that DocType.
+- R156 a curated collision skips the cycle whole (no partial load, no retire) and persists the note — cost: one bad ID
+  holds back every curated test of the cycle until fixed.
+- R157 the client §9 shows standard outputs kept as delivered as a count per type; New / Change / Not used are listed
+  in full; a "New" use always reads origin New — cost: the client does not see which standard reports are kept.
+- R158 `decided_by` is server-only: none on drafts, the session user when the chosen value changes, else unchanged —
+  cost: a reason-only edit is not attributed.
+- R159 read-only roles get business data only: migration templates as counts, no `owner_user` / `source_ref` /
+  `source_host`, no AUTO site values in settings; the CSV template is a builder download for an entity of the design —
+  cost: a reader cannot preview column names.
+- R160 demo `force_resign` re-signs A and B even when current, but setup always refuses when the latest signed pack of a
+  Trading design is not demo-signed; the demo only edits or confirms rows in its manifest — cost: a demo row someone
+  else created is left undecided.
+- R161 a catalog loader that fails is rolled back to its savepoint and noted; the other loaders still run — cost: a
+  partial catalog is possible (the note says which part).
+- R162 clone copies the source's shown choices (own or shared), skips fields the target company has decided, and keeps
+  the source's recommendation — cost: a cloned design may show a recommendation older than the catalog.
+- R144 is superseded by R154; R147 by R155.
+
+Skipped: M10 (seed_drafts skipping curated cycles) — the library tests seed drafts on a cycle that also has curated rows;
+left as is.
 
 ## 5. Later steps (outline)
 
