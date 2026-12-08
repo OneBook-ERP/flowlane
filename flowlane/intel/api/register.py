@@ -734,7 +734,8 @@ def download_trace_csv(map: str) -> None:
 # ---------------------------------------------------------------- settings inventory (Plan 13, §5)
 
 CHOICE = "Intel Setting Choice"
-CHOICE_WRITABLE = ("chosen_value", "reason", "client_confirmed", "decided_by")
+CHOICE_WRITABLE = ("chosen_value", "reason", "client_confirmed")  # decided_by is server-only (set when the value changes)
+SETTING_BUILDER_ONLY = ("current_value", "value_origin", "origin", "site_differs", "settings_doctype", "fieldname", "decided_by")
 
 
 @frappe.whitelist()
@@ -745,13 +746,18 @@ def get_settings(map: str) -> dict:
 	_can_read()
 	m = _intel_map(map)
 	info = onebook.design_info(map)
+	builder = design_api._has_write()
+	rows = settings.inventory(map) if info["curated"] else []
+	if not builder:  # read-only roles see the business decision, not the site's current values (M2)
+		rows = [{k: v for k, v in r.items() if k not in SETTING_BUILDER_ONLY} for r in rows]
 	return {
 		"map": map,
 		"cycle": m.intel_cycle,
 		"company": m.intel_company,
-		"can_write": design_api._has_write(),
+		"can_write": builder,
 		"catalog": info,
-		"rows": settings.inventory(map) if info["curated"] else [],
+		"rows": rows,
+		"conflicts": settings.conflicts(map) if info["curated"] else [],
 	}
 
 
@@ -766,11 +772,23 @@ def save_setting_choice(doc) -> dict:
 	else:
 		_intel_map(values.get("process_map"))
 		row = frappe.get_doc({"doctype": CHOICE, "process_map": values.get("process_map"), "setting_item": values.get("setting_item"), **{k: values[k] for k in CHOICE_WRITABLE if k in values}})
-	if "chosen_value" in values and "decided_by" not in values:
-		row.decided_by = frappe.session.user  # whoever records the value decided it
 	with intel_write():
 		row.save(ignore_permissions=True)
 	return row.as_dict()
+
+
+@frappe.whitelist(methods=["POST"])
+def resolve_setting_conflict(map: str, keep: str) -> dict:
+	"""Keep one of the company's disagreeing choices for a setting field (I1); the others are deleted and every design
+	of the company then shows (and signs) the kept one."""
+	from flowlane.intel.catalog import settings
+
+	_can_write()
+	m = _intel_map(map)
+	row = frappe.db.get_value(CHOICE, keep, ["company", "settings_doctype", "fieldname"], as_dict=True)
+	if not row or row.company != m.intel_company:
+		frappe.throw(frappe._("{0} is not a setting choice of {1}").format(keep, m.intel_company))
+	return {"removed": settings.resolve_conflict(row.company, row.settings_doctype, row.fieldname, keep)}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -842,7 +860,8 @@ def list_integrations(map: str) -> dict:
 	for r in rows:
 		r["warnings"] = inventories.integration_warnings(r)
 		if not builder:
-			r.pop("owner_user", None)
+			for k in ("owner_user", "source_ref", "source_host"):  # builder-side only (I2, M2)
+				r.pop(k, None)
 	return {
 		"map": map,
 		"cycle": m.intel_cycle,
@@ -872,10 +891,15 @@ def list_migration(map: str) -> dict:
 
 	_can_read()
 	m = _intel_map(map)
+	builder = design_api._has_write()
 	rows = frappe.get_all(inventories.ENTITY, filters={"process_map": map}, fields=["*"], order_by="sequence asc, creation asc")
 	for r in rows:
-		r["template"] = json.loads(r.pop("template_json") or "null")
-	return {"map": map, "cycle": m.intel_cycle, "company": m.intel_company, "can_write": design_api._has_write(), "rows": rows, "catalog": design_info(map), "requirements": _req_options(map)}
+		template = json.loads(r.pop("template_json") or "null")
+		if builder:
+			r["template"] = template
+		elif template:  # read-only roles: counts only, no field names or origins (M2)
+			r["template"] = {"count": len(template["columns"]), "mandatory_count": sum(1 for c in template["columns"] if c["reqd"])}
+	return {"map": map, "cycle": m.intel_cycle, "company": m.intel_company, "can_write": builder, "rows": rows, "catalog": design_info(map), "requirements": _req_options(map)}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -896,13 +920,15 @@ def draft_migration(map: str) -> dict:
 
 
 @frappe.whitelist()
-def download_migration_template(doctype: str) -> None:
-	"""A CSV header row as Data Import reads it (columns derived from the site meta)."""
+def download_migration_template(map: str, doctype: str) -> None:
+	"""A CSV header row as Data Import reads it (columns derived from the site meta): builder roles, and only for an
+	entity of the design's migration plan (M3)."""
 	from flowlane.intel.register import inventories
 
-	_can_read()
-	if not frappe.db.exists("DocType", doctype) or frappe.get_meta(doctype).istable:
-		frappe.throw(frappe._("{0} is not a DocType that can be imported").format(doctype))
+	_can_write()
+	_intel_map(map)
+	if not frappe.db.exists(inventories.ENTITY, {"process_map": map, "entity": doctype}):
+		frappe.throw(frappe._("{0} is not in this design's migration plan").format(doctype))
 	frappe.response["type"] = "download"
 	frappe.response["filename"] = f"{frappe.scrub(doctype)}_template.csv"
 	frappe.response["filecontent"] = inventories.template_csv(doctype)

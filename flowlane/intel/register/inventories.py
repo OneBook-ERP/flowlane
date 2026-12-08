@@ -129,8 +129,15 @@ def draft_outputs(map: str) -> int:
 	return made
 
 
+def _check_step_code(doc) -> None:
+	"""A step code is signed in stage B: it must be one of the design's steps (M4)."""
+	if doc.get("step_code") and not frappe.db.exists("Flowlane Map Step", {"process_map": doc.process_map, "intel_step_code": doc.step_code}):
+		frappe.throw(frappe._("{0} is not a step of this design").format(doc.step_code))
+
+
 def validate_output(doc) -> None:
 	_immutable(doc, ("process_map", "output_type", "ref_name"))
+	_check_step_code(doc)
 	if doc.use in NEEDS_REQUIREMENT and not doc.requirement:
 		frappe.throw(frappe._("A {0} output needs a requirement (the gap it answers)").format(doc.use.lower()))
 	_check_requirement(doc)
@@ -165,8 +172,17 @@ def name_integration(doc) -> None:
 
 
 def validate_integration(doc) -> None:
-	_immutable(doc, ("int_id", "process_map"))
+	_immutable(doc, ("int_id", "process_map", "source_ref"))
 	_check_requirement(doc)
+	_check_step_code(doc)
+	if doc.direction not in ("Inbound", "Outbound", "Both"):
+		frappe.throw(frappe._("Direction must be Inbound, Outbound or Both"))
+	doc.source_host = None
+	if doc.source_ref:  # AUTO: only a webhook of the design's steps; its host stays builder-side (I2)
+		found = next((f for f in _webhooks(doc.process_map) if f["source_ref"] == doc.source_ref), None)
+		if not found:
+			frappe.throw(frappe._("{0} is not a webhook of this design's steps").format(doc.source_ref))
+		doc.source_host = found["host"]
 
 
 def trash_integration(doc) -> None:
@@ -184,11 +200,21 @@ def integration_warnings(doc) -> list[str]:
 	return [frappe._("{0} has no I1 / I2 / M1 gap element: an integration usually needs one").format(doc.get("requirement"))]
 
 
-def webhook_integrations(map: str) -> list[dict]:
-	"""AUTO prefill: the Webhooks of the step DocTypes as outbound integrations, by host only (R63)."""
+EVENT_WORDS = {
+	"after_insert": "created",
+	"on_update": "saved",
+	"on_submit": "submitted",
+	"on_cancel": "cancelled",
+	"on_trash": "deleted",
+	"on_update_after_submit": "updated after submission",
+	"on_change": "changed",
+}
+WEBHOOK_SYSTEM = "External system (webhook)"  # the consultant names the business system
+
+
+def _webhooks(map: str) -> list[dict]:
 	from flowlane.intel.stepcard import card
 
-	have = set(frappe.get_all(INTEGRATION, filters={"process_map": map, "source_ref": ["is", "set"]}, pluck="source_ref"))
 	out = []
 	for doctype, code in step_doctypes(map).items():
 		try:
@@ -196,20 +222,27 @@ def webhook_integrations(map: str) -> list[dict]:
 		except Exception:
 			continue
 		for w in hooks:
-			host = (w.get("target") or "").split(" ", 1)[-1]
+			article = "an" if doctype[:1].lower() in "aeiou" else "a"
 			out.append(
 				{
 					"source_ref": f"Webhook {w['name']}",
 					"direction": "Outbound",
-					"system": host,
-					"trigger": f"{doctype}: {w.get('event') or 'event'}",
+					"system": WEBHOOK_SYSTEM,
+					"trigger": f"When {article} {doctype} is {EVENT_WORDS.get(w.get('event'), 'changed')}",
 					"payload": doctype,
 					"step_code": code,
 					"disabled": bool(w.get("disabled")),
-					"recorded": f"Webhook {w['name']}" in have,
+					"host": (w.get("target") or "").split(" ", 1)[-1],
 				}
 			)
 	return out
+
+
+def webhook_integrations(map: str) -> list[dict]:
+	"""AUTO prefill for builder roles: the Webhooks of the step DocTypes as outbound integrations, worded for the client
+	(the system is a neutral placeholder the consultant renames; the host is shown here and kept builder-side, R140 / I2)."""
+	have = set(frappe.get_all(INTEGRATION, filters={"process_map": map, "source_ref": ["is", "set"]}, pluck="source_ref"))
+	return [{**f, "recorded": f["source_ref"] in have} for f in _webhooks(map)]
 
 
 # ---------------------------------------------------------------- §11 data migration

@@ -18,7 +18,8 @@
   "step_code",
   "requirement",
   "status",
-  "source_ref"
+  "source_ref",
+  "source_host"
  ],
  "fields": [
   {
@@ -108,6 +109,13 @@
    "label": "Found On Site",
    "read_only": 1,
    "description": "The webhook this row was prefilled from (AUTO)"
+  },
+  {
+   "fieldname": "source_host",
+   "fieldtype": "Data",
+   "label": "Source host",
+   "read_only": 1,
+   "description": "Builder-only: the host of the webhook this row was recorded from. Never signed, never shown to the client"
   }
  ],
  "index_web_pages_for_search": 0,

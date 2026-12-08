@@ -88,10 +88,23 @@ class TestIntegrations(InventoryTestCase):
 		).insert(ignore_permissions=True)
 		found = [f for f in api.list_integrations(self.map)["found"] if f["payload"] == "Purchase Order"]
 		self.assertEqual(len(found), 1)
-		self.assertEqual((found[0]["system"], found[0]["direction"], found[0]["recorded"]), ("hooks.example.com", "Outbound", False))
+		# I2: business words for what is signed; the host is a builder-only hint
+		self.assertEqual((found[0]["system"], found[0]["trigger"]), (inventories.WEBHOOK_SYSTEM, "When a Purchase Order is submitted"))
+		self.assertEqual((found[0]["host"], found[0]["direction"], found[0]["recorded"]), ("hooks.example.com", "Outbound", False))
 		self.assertNotIn("SECRET-TOKEN", frappe.as_json(found))
-		api.save_integration({"process_map": self.map, **{k: found[0][k] for k in ("direction", "system", "trigger", "payload", "step_code", "source_ref")}})
+		row = api.save_integration({"process_map": self.map, **{k: found[0][k] for k in ("direction", "trigger", "payload", "step_code", "source_ref")}, "system": "Supplier portal"})
 		self.assertTrue(next(f for f in api.list_integrations(self.map)["found"] if f["payload"] == "Purchase Order")["recorded"])
+		name = row["name"] if isinstance(row, dict) else row
+		self.assertEqual(frappe.db.get_value(inventories.INTEGRATION, name, "source_host"), "hooks.example.com")  # server-set
+		b = build_snapshot(self.map, schema=5, stage="B", base_hash="x")
+		self.assertNotIn("hooks.example.com", json.dumps(b))
+		self.assertNotIn("on_submit", json.dumps(b["integrations"]))
+		from flowlane.intel.register.document import document_model
+
+		self.assertNotIn("hooks.example.com", json.dumps(document_model(self.map, "client")))
+		self.assertIn("hooks.example.com", json.dumps(document_model(self.map, "builder")))
+		with self.assertRaises(frappe.ValidationError):  # not a webhook of this design
+			api.save_integration({"process_map": self.map, "direction": "Outbound", "system": "X", "source_ref": "No such hook"})
 
 
 class TestMigration(InventoryTestCase):
@@ -192,3 +205,50 @@ class TestStageBInventories(InventoryTestCase):
 		builder = {s["no"]: s for s in document_model(self.map, "builder")["sections"]}
 		self.assertIn("template", builder[11]["content"]["rows"][0])
 		self.assertIn("undecided", builder[9]["content"])
+		self.assertEqual(client[9]["content"]["groups"][0]["items"][0]["origin"], "New")  # M6
+
+	def test_client_section_9_collapses_standard_kept(self):
+		"""M6: the client reads decisions; standard outputs kept as delivered are a count per type."""
+		from flowlane.intel.register.document import document_model
+
+		api.draft_outputs(self.map) if hasattr(api, "draft_outputs") else None
+		rows = frappe.get_all(inventories.OUTPUT, filters={"process_map": self.map, "standard": 1, "use": "Use"}, pluck="name")
+		if not rows:
+			self.skipTest("no standard outputs drafted on this site")
+		client = {s["no"]: s for s in document_model(self.map, "client")["sections"]}[9]["content"]
+		builder = {s["no"]: s for s in document_model(self.map, "builder")["sections"]}[9]["content"]
+		self.assertEqual(sum(client["kept_standard"].values()), len(rows))
+		listed = [i for g in client["groups"] for i in g["items"]]
+		self.assertFalse([i for i in listed if i.get("use") == "Use" and i.get("standard")])
+		self.assertEqual(sum(len(g["items"]) for g in builder["groups"]), len(listed) + len(rows))
+
+
+class TestReadRoles(InventoryTestCase):
+	"""M2 / M3: read-only roles get business data only; the CSV template is a builder download for the design's entities."""
+
+	def test_read_roles_business_only(self):
+		from unittest import mock
+
+		from flowlane.intel.api import design as design_api
+
+		api.draft_migration(self.map)
+		api.save_integration({"process_map": self.map, "direction": "Both", "system": "Supplier portal", "owner_user": "Administrator"})
+		with mock.patch.object(design_api, "_has_write", return_value=False):
+			rows = api.list_migration(self.map)["rows"]
+			ints = api.list_integrations(self.map)["rows"]
+		self.assertTrue(rows and all("columns" not in (r.get("template") or {}) for r in rows))
+		self.assertTrue(all({"count", "mandatory_count"} == set(r["template"]) for r in rows if r.get("template")))
+		self.assertFalse({"owner_user", "source_ref", "source_host"} & set(ints[0]))
+
+	def test_template_download_checks_design(self):
+		api.draft_migration(self.map)
+		api.download_migration_template(self.map, "Supplier")
+		self.assertTrue(frappe.response["filecontent"].startswith("Supplier Name,"))
+		with self.assertRaises(frappe.ValidationError):
+			api.download_migration_template(self.map, "User")  # not an entity of the plan
+		frappe.set_user("Guest")
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				api.download_migration_template(self.map, "Supplier")
+		finally:
+			frappe.set_user("Administrator")
