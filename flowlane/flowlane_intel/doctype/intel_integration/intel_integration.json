@@ -77,7 +77,8 @@
    "fieldname": "owner_user",
    "fieldtype": "Link",
    "label": "Owner (team)",
-   "options": "User"
+   "options": "User",
+   "permlevel": 1
   },
   {
    "fieldname": "owner_name",
@@ -108,20 +109,22 @@
    "fieldtype": "Data",
    "label": "Found On Site",
    "read_only": 1,
-   "description": "The webhook this row was prefilled from (AUTO)"
+   "description": "The webhook this row was prefilled from (AUTO)",
+   "permlevel": 1
   },
   {
    "fieldname": "source_host",
    "fieldtype": "Data",
    "label": "Source host",
    "read_only": 1,
-   "description": "Builder-only: the host of the webhook this row was recorded from. Never signed, never shown to the client"
+   "description": "Builder-only: the host of the webhook this row was recorded from. Never signed, never shown to the client",
+   "permlevel": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "istable": 0,
  "links": [],
- "modified": "2026-12-08 00:00:00.000000",
+ "modified": "2026-12-08 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Flowlane Intel",
  "name": "Intel Integration",
@@ -154,6 +157,24 @@
   {
    "read": 1,
    "role": "Process Analyst"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "write": 1,
+   "role": "System Manager"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "write": 1,
+   "role": "Intel Consultant"
+  },
+  {
+   "permlevel": 1,
+   "read": 1,
+   "write": 1,
+   "role": "Intel Senior Consultant"
   }
  ],
  "sort_field": "creation",

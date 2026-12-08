@@ -177,6 +177,10 @@ def validate_integration(doc) -> None:
 	_check_step_code(doc)
 	if doc.direction not in ("Inbound", "Outbound", "Both"):
 		frappe.throw(frappe._("Direction must be Inbound, Outbound or Both"))
+	before = doc.get_doc_before_save()
+	if before:  # the host was read when the row was recorded; a webhook renamed or deleted later never blocks a save (N1)
+		doc.source_host = before.source_host
+		return
 	doc.source_host = None
 	if doc.source_ref:  # AUTO: only a webhook of the design's steps; its host stays builder-side (I2)
 		found = next((f for f in _webhooks(doc.process_map) if f["source_ref"] == doc.source_ref), None)

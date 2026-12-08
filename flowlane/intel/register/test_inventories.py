@@ -211,7 +211,7 @@ class TestStageBInventories(InventoryTestCase):
 		"""M6: the client reads decisions; standard outputs kept as delivered are a count per type."""
 		from flowlane.intel.register.document import document_model
 
-		api.draft_outputs(self.map) if hasattr(api, "draft_outputs") else None
+		api.draft_outputs(self.map)
 		rows = frappe.get_all(inventories.OUTPUT, filters={"process_map": self.map, "standard": 1, "use": "Use"}, pluck="name")
 		if not rows:
 			self.skipTest("no standard outputs drafted on this site")
@@ -252,3 +252,46 @@ class TestReadRoles(InventoryTestCase):
 				api.download_migration_template(self.map, "Supplier")
 		finally:
 			frappe.set_user("Administrator")
+
+
+APPROVER = "intel-int-approver@example.com"
+
+
+class TestWebhookRowLifecycle(InventoryTestCase):
+	def record(self):
+		frappe.get_doc(
+			{"doctype": "Webhook", "__newname": "_Test Intel PO hook 2", "webhook_doctype": "Purchase Order", "webhook_docevent": "on_submit", "request_url": "https://hooks.example.com/po", "request_method": "POST", "enabled": 0}
+		).insert(ignore_permissions=True)
+		found = next(f for f in api.list_integrations(self.map)["found"] if f["payload"] == "Purchase Order")
+		row = api.save_integration({"process_map": self.map, **{k: found[k] for k in ("direction", "system", "trigger", "payload", "source_ref")}, "owner_user": "Administrator"})
+		return found["source_ref"], row["name"]
+
+	def test_deleted_webhook_never_blocks_the_row(self):
+		"""N1: the host is read once, when the row is recorded; the webhook can go later and the row still saves."""
+		hook, name = self.record()
+		frappe.delete_doc("Webhook", hook, force=True)
+		api.save_integration({"name": name, "status": "Dropped"})
+		self.assertEqual(frappe.db.get_value(inventories.INTEGRATION, name, ["status", "source_host"]), ("Dropped", "hooks.example.com"))
+		doc = frappe.get_doc(inventories.INTEGRATION, name)
+		doc.source_host = "evil.example.com"  # a client cannot overwrite the AUTO host
+		doc.save(ignore_permissions=True)
+		self.assertEqual(frappe.db.get_value(inventories.INTEGRATION, name, "source_host"), "hooks.example.com")
+
+	def test_builder_fields_permlevel_1(self):
+		"""N2: an approver reading through desk / REST gets no host, webhook reference or owner user."""
+		from frappe.client import get, get_list
+
+		from flowlane.intel.signoff.test_pack import make_user
+
+		_hook, name = self.record()
+		make_user(APPROVER, "Intel Approver")
+		frappe.set_user(APPROVER)
+		try:
+			doc = get(inventories.INTEGRATION, name)
+			self.assertEqual({"source_host", "source_ref", "owner_user"} & {k for k, v in doc.items() if v}, set())
+			rows = get_list(inventories.INTEGRATION, filters={"name": name}, fields=["name", "system", "source_host", "owner_user", "source_ref"])
+			self.assertEqual(len(rows), 1)
+			self.assertEqual({k for k, v in rows[0].items() if v} & {"source_host", "source_ref", "owner_user"}, set())
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(get(inventories.INTEGRATION, name)["source_host"], "hooks.example.com")  # builders still read it
