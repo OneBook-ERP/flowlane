@@ -35,17 +35,18 @@ def _settings(ctx) -> dict:
 		"settings": [],
 	}
 	info = _curated(ctx)
-	if not info["curated"]:
-		out["note"] = info["note"]
-		return out
-	live = {r["setting_key"]: r for r in settings.inventory(ctx.map)}
-	if ctx.live:
-		signed = [{k: r[k] for k in ("chosen_value", "recommended_value", "reason")} | {"setting": key} for key, r in live.items() if r["choice"]]
-	elif "settings" in snap:
+	if ctx.live:  # what stage A would sign now, including choices on settings the catalog since retired (M5)
+		if not info["curated"]:
+			out["note"] = info["note"]
+			return out
+		signed = settings.snapshot_rows(ctx.map)
+		out["conflicts"] = [{"label": c["label"], "rows": [{k: r[k] for k in ("cycle", "chosen_value", "reason")} for r in c["rows"]]} for c in settings.conflicts(ctx.map)]
+	elif "settings" in snap:  # pinned: the signed rows, whatever the catalog says today
 		signed = snap["settings"]
 	else:
-		out["note"] = SIGNED_BEFORE.format("setting choices")
+		out["note"] = SIGNED_BEFORE.format("setting choices") if info["curated"] else info["note"]
 		return out
+	live = {r["setting_key"]: r for r in settings.inventory(ctx.map)} if ctx.view == "builder" and info["curated"] else {}
 	labels = _labels([s["setting"] for s in signed])
 	rows = []
 	for s in sorted(signed, key=lambda s: (labels.get(s["setting"], {}).get("sequence") or 0, s["setting"])):
@@ -110,8 +111,15 @@ def _outputs(ctx) -> dict:
 	out_rows = []
 	for r in rows:
 		auto = saved.get((r["output_type"], r["ref_name"]))
-		out_rows.append({**r, "standard": bool(auto and auto.standard), "origin": (auto.origin if auto else None) or ("New" if r.get("use") == "New" else None)})
-	out = {"groups": _grouped(out_rows, inventories.OUTPUT_TYPES), "counts": _use_counts(out_rows)}
+		origin = "New" if r.get("use") == "New" else (auto.origin if auto else None)  # new to the client's standard (M6)
+		out_rows.append({**r, "standard": bool(auto and auto.standard), "origin": origin})
+	out = {"counts": _use_counts(out_rows)}
+	if ctx.view == "builder":
+		out["groups"] = _grouped(out_rows, inventories.OUTPUT_TYPES)
+	else:  # the client reads the decisions; standard outputs kept as delivered are a count per type (M6)
+		kept = [r for r in out_rows if r.get("use") == "Use" and r["standard"]]
+		out["kept_standard"] = {t: n for t in inventories.OUTPUT_TYPES if (n := sum(1 for r in kept if r["output_type"] == t))}
+		out["groups"] = _grouped([r for r in out_rows if not (r.get("use") == "Use" and r["standard"])], inventories.OUTPUT_TYPES)
 	if ctx.view == "builder":
 		undecided = [r for r in inventories.output_inventory(ctx.map) if not r["item"]]
 		out["undecided"] = [{k: r.get(k) for k in ("output_type", "ref_name", "ref_doctype", "step_code", "origin", "standard")} for r in undecided]
@@ -144,8 +152,8 @@ def _integrations(ctx) -> dict:
 		return {"rows": [], "note": note}
 	rows = sorted(rows, key=lambda r: r["int_id"])
 	if ctx.view == "builder":
-		extra = {r.int_id: r for r in frappe.get_all(inventories.INTEGRATION, filters={"process_map": ctx.map}, fields=["int_id", "owner_user", "source_ref", "requirement"])}
-		rows = [{**r, "owner_user": extra.get(r["int_id"], {}).get("owner_user"), "source_ref": extra.get(r["int_id"], {}).get("source_ref"), "warnings": inventories.integration_warnings(extra.get(r["int_id"]) or {})} for r in rows]
+		extra = {r.int_id: r for r in frappe.get_all(inventories.INTEGRATION, filters={"process_map": ctx.map}, fields=["int_id", "owner_user", "source_ref", "source_host", "requirement"])}
+		rows = [{**r, "owner_user": extra.get(r["int_id"], {}).get("owner_user"), "source_ref": extra.get(r["int_id"], {}).get("source_ref"), "source_host": extra.get(r["int_id"], {}).get("source_host"), "warnings": inventories.integration_warnings(extra.get(r["int_id"]) or {})} for r in rows]
 	return {"rows": rows}
 
 
@@ -172,5 +180,5 @@ def _migration(ctx) -> dict:
 		out_rows.append(row)
 	out = {"rows": out_rows}
 	if not out_rows and not _curated(ctx)["curated"]:
-		out["note"] = "Catalog not curated for this cycle: add migration entities by hand"
+		out["note"] = "Catalog not curated for this cycle: no catalog entities to draft"
 	return out

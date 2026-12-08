@@ -5,7 +5,7 @@ import { ref, computed } from 'vue'
 import { Button, toast } from 'frappe-ui'
 import { errorText } from '@/intel/data/design.js'
 import { registerApi } from '@/intel/data/register.js'
-import { outputsResource, groupOutputs, OUTPUT_TYPES, OUTPUT_USES, ORIGIN_TONES } from '@/intel/data/catalog.js'
+import { outputsResource, groupOutputs, OUTPUT_TYPES, OUTPUT_USES, ORIGIN_TONES, afterSave } from '@/intel/data/catalog.js'
 
 const props = defineProps({ map: { type: String, required: true } })
 const resource = outputsResource(props.map)
@@ -23,8 +23,8 @@ async function call(method, params, ok, key) {
   try {
     const result = await registerApi(method, params)
     await resource.reload()
-    edits.value = {}
-    adding.value = null
+    edits.value = afterSave(edits.value, key)
+    if (key === 'new') adding.value = null
     toast.success(typeof ok === 'function' ? ok(result) : ok)
   } catch (e) {
     toast.error(errorText(e))

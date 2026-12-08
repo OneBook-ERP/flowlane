@@ -28,6 +28,7 @@ async function save() {
   const doc = editing.value === 'new' ? { process_map: props.map, ...form.value } : { name: editing.value.name, ...form.value }
   delete doc.recorded
   delete doc.disabled
+  delete doc.host // builder-side: the server derives it from the webhook (never signed)
   if (editing.value !== 'new') delete doc.source_ref
   try {
     const r = await registerApi('save_integration', { doc: JSON.stringify(doc) })
@@ -56,7 +57,7 @@ const reqLabel = (name) => data.value?.requirements.find((q) => q.name === name)
       <div v-if="data.found.filter((f) => !f.recorded).length" class="rounded-xl border border-sky-100 bg-sky-50 p-3 text-sm">
         <div class="text-xs font-semibold text-sky-900">Found on the site (webhooks)</div>
         <div v-for="f in data.found.filter((f) => !f.recorded)" :key="f.source_ref" class="mt-1 flex flex-wrap items-center gap-2 text-xs">
-          <span>{{ f.trigger }} → <b>{{ f.system }}</b></span><span v-if="f.disabled" class="text-gray-500">(disabled)</span>
+          <span>{{ f.trigger }} → <b>{{ f.host }}</b></span><span v-if="f.disabled" class="text-gray-500">(disabled)</span>
           <button v-if="data.can_write" class="text-sky-700 hover:underline" @click="startEdit(null, f)">Record</button>
         </div>
       </div>
@@ -86,6 +87,7 @@ const reqLabel = (name) => data.value?.requirements.find((q) => q.name === name)
             <span class="rounded bg-gray-100 px-1.5 text-xs">{{ r.direction }}</span>
             <span class="font-medium">{{ r.system }}</span>
             <span v-if="r.requirement" class="font-mono text-xs text-gray-500">{{ reqLabel(r.requirement) }}</span>
+            <span v-if="r.source_host" class="text-[11px] text-gray-400" title="Builder only, never signed">webhook {{ r.source_host }}</span>
             <span class="ml-auto rounded-full px-2 py-0.5 text-xs" :class="r.status === 'Agreed' ? 'bg-green-100 text-green-800' : r.status === 'Dropped' ? 'bg-gray-200 text-gray-600' : 'bg-amber-100 text-amber-900'">{{ r.status }}</span>
             <button v-if="data.can_write" class="text-xs text-sky-700 hover:underline" @click="startEdit(r)">Edit</button>
           </div>

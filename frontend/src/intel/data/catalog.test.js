@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 
 vi.mock('frappe-ui', () => ({ createResource: vi.fn(), call: vi.fn() }))
-const { settingProblems, groupOutputs, orderTemplateColumns, catalogChip, deviates } = await import('./catalog.js')
+const { settingProblems, groupOutputs, orderTemplateColumns, catalogChip, deviates, afterSave } = await import('./catalog.js')
 
 describe('catalog helpers', () => {
   it('flags deviation without reason', () => {
@@ -42,7 +42,15 @@ describe('catalog helpers', () => {
     const catalog = { version: '16.1', cycles: ['P2P', 'O2C'], match: true }
     expect(catalogChip(catalog, 'P2P')).toEqual({ label: 'OneBook catalog 16.1', tone: 'green', curated: true })
     expect(catalogChip(catalog, 'MFG')).toEqual({ label: 'not curated', tone: 'gray', curated: false })
-    expect(catalogChip({ ...catalog, match: false, note: 'Catalog 16.1 is for ERPNext 16; this site runs 17' }, 'P2P').tone).toBe('amber')
+    expect(catalogChip({ ...catalog, match: false, note: 'Catalog 16.1 is for ERPNext 16; this site runs 17' }, 'P2P')).toEqual({ label: 'no catalog for this ERPNext', tone: 'amber', curated: false })
     expect(catalogChip(null, 'P2P')).toBe(null)
+  })
+})
+
+describe('row forms', () => {
+  it('keeps unsaved edits of other rows after a save', () => {
+    const forms = { a: { reason: 'saved' }, b: { reason: 'typing' } }
+    expect(afterSave(forms, 'a')).toEqual({ b: { reason: 'typing' } })
+    expect(afterSave(forms, 'zzz')).toEqual(forms)
   })
 })

@@ -1,7 +1,7 @@
 <script setup>
 // Catalog & inventories of one design (Plan 13): the settings inventory (§5) and the reports / prints / notifications
 // (§9), integrations (§10) and data migration (§11) registers, one tab each. Scrolls inside its own root.
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { designResource } from '@/intel/data/design.js'
 import SettingsInventory from '@/intel/components/SettingsInventory.vue'
@@ -19,6 +19,7 @@ const TABS = [
 ]
 const current = computed(() => TABS.find((t) => t.key === props.tab) || TABS[0])
 const design = designResource(props.map)
+watch(() => props.map, (map) => design.update({ params: { map } }) || design.reload())
 const info = computed(() => design.data?.catalog || null)
 const go = (key) => router.replace({ query: { tab: key } })
 </script>
@@ -47,7 +48,11 @@ const go = (key) => router.replace({ query: { tab: key } })
       </nav>
     </header>
     <div class="mx-auto max-w-6xl p-6">
-      <component :is="current.component" :key="current.key" :map="map" />
+      <ul v-if="design.data?.can_write && info?.load_notes?.length" class="mb-4 space-y-0.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900" data-testid="catalog-notes">
+        <li class="font-semibold">Last catalog load skipped:</li>
+        <li v-for="n in info.load_notes" :key="n">{{ n }}</li>
+      </ul>
+      <component :is="current.component" :key="`${map}:${current.key}`" :map="map" />
     </div>
   </div>
 </template>

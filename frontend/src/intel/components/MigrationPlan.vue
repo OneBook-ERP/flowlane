@@ -6,7 +6,7 @@ import { ref, computed } from 'vue'
 import { Button, toast } from 'frappe-ui'
 import { errorText } from '@/intel/data/design.js'
 import { registerApi } from '@/intel/data/register.js'
-import { migrationResource, orderTemplateColumns, templateCsvUrl, METHODS, ORIGIN_TONES } from '@/intel/data/catalog.js'
+import { migrationResource, orderTemplateColumns, templateCsvUrl, METHODS, ORIGIN_TONES, afterSave } from '@/intel/data/catalog.js'
 
 const props = defineProps({ map: { type: String, required: true } })
 const resource = migrationResource(props.map)
@@ -24,7 +24,7 @@ async function call(method, params, ok, key) {
   try {
     const result = await registerApi(method, params)
     await resource.reload()
-    forms.value = {}
+    forms.value = afterSave(forms.value, key)
     toast.success(typeof ok === 'function' ? ok(result) : ok)
   } catch (e) {
     toast.error(errorText(e))
@@ -52,9 +52,12 @@ const draft = () => call('draft_migration', { map: props.map }, (r) => `${r.crea
           <div class="flex flex-wrap items-center gap-2">
             <span class="font-medium">{{ r.label }}</span><span class="text-xs text-gray-400">{{ r.entity }}</span>
             <span class="rounded bg-gray-100 px-1.5 text-xs">{{ METHODS[r.method] || r.method }}</span>
-            <span v-if="r.template" class="text-xs text-gray-500">{{ r.template.columns.length }} columns · {{ r.template.columns.filter((c) => c.reqd).length }} mandatory</span>
-            <button class="ml-auto text-xs text-sky-700 hover:underline" @click="open[r.name] = !open[r.name]">{{ open[r.name] ? 'Hide columns' : 'Columns' }}</button>
-            <a :href="templateCsvUrl(r.entity)" class="text-xs text-sky-700 hover:underline">CSV template</a>
+            <span v-if="r.template?.columns" class="text-xs text-gray-500">{{ r.template.columns.length }} columns · {{ r.template.columns.filter((c) => c.reqd).length }} mandatory</span>
+            <span v-else-if="r.template" class="text-xs text-gray-500">{{ r.template.count }} columns · {{ r.template.mandatory_count }} mandatory</span>
+            <template v-if="data.can_write && r.template?.columns">
+              <button class="ml-auto text-xs text-sky-700 hover:underline" @click="open[r.name] = !open[r.name]">{{ open[r.name] ? 'Hide columns' : 'Columns' }}</button>
+              <a :href="templateCsvUrl(map, r.entity)" class="text-xs text-sky-700 hover:underline">CSV template</a>
+            </template>
           </div>
           <div class="mt-2 grid gap-2 text-xs md:grid-cols-4">
             <label>Source system<input v-model="formOf(r).source_system" :disabled="!data.can_write" class="mt-0.5 w-full rounded border border-gray-300 px-1.5 py-0.5" /></label>
@@ -68,7 +71,7 @@ const draft = () => call('draft_migration', { map: props.map }, (r) => `${r.crea
               <option v-for="q in data.requirements" :key="q.name" :value="q.name">{{ q.req_id }} · {{ q.story.slice(0, 30) }}</option></select></label>
           </div>
           <div v-if="data.can_write && dirty(r)" class="mt-2"><Button size="sm" variant="solid" :disabled="formOf(r).method === 'D2' && !formOf(r).requirement" :loading="busy === r.name" @click="save(r)">Save</Button></div>
-          <div v-if="open[r.name] && r.template" class="mt-2 rounded border border-gray-100 bg-gray-50 p-2 text-xs" data-testid="template-columns">
+          <div v-if="open[r.name] && r.template?.columns" class="mt-2 rounded border border-gray-100 bg-gray-50 p-2 text-xs" data-testid="template-columns">
             <div class="flex flex-wrap gap-1">
               <span v-for="c in orderTemplateColumns(r.template.columns)" :key="c.fieldname" class="rounded border px-1.5" :class="c.reqd ? 'border-gray-500 font-semibold' : 'border-gray-200'" :title="c.options ? `${c.fieldtype}: ${c.options}` : c.fieldtype">
                 {{ c.label }}<span v-if="c.origin !== 'Standard'" class="ml-1 rounded px-1 text-[10px]" :class="ORIGIN_TONES[c.origin]">{{ c.origin }}</span></span>

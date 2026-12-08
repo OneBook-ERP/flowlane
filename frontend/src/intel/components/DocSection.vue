@@ -79,6 +79,7 @@ const KIND_TITLES = { Why: 'Why', Outcome: 'Outcomes', 'Pain point': 'Pain point
           <td v-if="view === 'builder'" class="text-gray-500">{{ r.current_value }} <span class="text-[10px]">{{ r.value_origin }}</span><span v-if="r.client_confirmed" class="ml-1 text-green-700">✓ client</span></td>
         </tr>
       </table>
+      <p v-for="cf in c.conflicts || []" :key="cf.label" class="rounded bg-red-50 px-2 py-1 text-xs text-red-800" data-testid="setting-conflict">{{ cf.label }}: the company's designs chose different values ({{ cf.rows.map((r) => `${r.cycle} ${r.chosen_value}`).join('; ') }}). Keep one before signing.</p>
       <p v-if="c.note" class="text-xs italic text-gray-500">{{ c.note }}</p>
     </div>
 
@@ -86,6 +87,8 @@ const KIND_TITLES = { Why: 'Why', Outcome: 'Outcomes', 'Pain point': 'Pain point
       <p v-if="c.note" class="text-gray-500">{{ c.note }}</p>
       <p v-else-if="!c.groups?.length" class="text-gray-500">No reports, prints or notifications decided yet.</p>
       <p v-if="c.counts" class="text-xs text-gray-600"><span v-for="(n, k) in c.counts" :key="k" class="mr-3">{{ k }} {{ n }}</span></p>
+      <p v-if="c.kept_standard && Object.keys(c.kept_standard).length" class="text-sm" data-testid="kept-standard">Standard, kept as delivered:
+        <span v-for="(n, t) in c.kept_standard" :key="t" class="mr-2">{{ n }} {{ t.toLowerCase() }}{{ n === 1 ? '' : 's' }}</span></p>
       <div v-for="g in c.groups" :key="g.output_type"><div class="text-xs font-semibold uppercase text-gray-500">{{ g.output_type }}</div>
         <table class="w-full text-xs"><tr v-for="i in g.items" :key="i.ref_name" class="border-b border-gray-100"><td class="py-1 pr-2">{{ i.ref_name }} <span v-if="i.origin" class="rounded px-1 text-[10px]" :class="ORIGIN_TONES[i.origin]">{{ i.origin }}</span></td><td class="w-20 pr-2">{{ i.use }}</td><td class="w-20 font-mono">{{ i.step_code }}</td><td class="w-32 font-mono text-gray-500">{{ i.req_id }}</td></tr></table></div>
       <p v-if="view === 'builder' && c.undecided?.length" class="text-xs text-amber-800">{{ c.undecided.length }} output(s) on the site not decided yet: {{ c.undecided.slice(0, 6).map((u) => u.ref_name).join(', ') }}<span v-if="c.undecided.length > 6"> …</span></p>

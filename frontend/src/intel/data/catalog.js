@@ -7,7 +7,8 @@ export const settingsResource = (map) => createResource({ url: `${API}.get_setti
 export const outputsResource = (map) => createResource({ url: `${API}.get_outputs`, params: { map }, auto: true })
 export const integrationsResource = (map) => createResource({ url: `${API}.list_integrations`, params: { map }, auto: true })
 export const migrationResource = (map) => createResource({ url: `${API}.list_migration`, params: { map }, auto: true })
-export const templateCsvUrl = (doctype) => `/api/method/${API}.download_migration_template?doctype=${encodeURIComponent(doctype)}`
+export const templateCsvUrl = (map, doctype) =>
+  `/api/method/${API}.download_migration_template?map=${encodeURIComponent(map)}&doctype=${encodeURIComponent(doctype)}`
 
 export const OUTPUT_TYPES = ['Report', 'Print Format', 'Notification', 'Dashboard', 'Email Template']
 export const OUTPUT_USES = ['Use', 'Not used', 'New', 'Change']
@@ -59,7 +60,8 @@ export function orderTemplateColumns(columns) {
 export function catalogChip(catalog, cycle) {
   if (!catalog || !catalog.version) return null
   if (!(catalog.cycles || []).includes(cycle)) return { label: 'not curated', tone: 'gray', curated: false }
-  return { label: `OneBook catalog ${catalog.version}`, tone: catalog.match === false ? 'amber' : 'green', curated: true }
+  if (catalog.match === false) return { label: 'no catalog for this ERPNext', tone: 'amber', curated: false } // as the server's `curated`
+  return { label: `OneBook catalog ${catalog.version}`, tone: 'green', curated: true }
 }
 
 export const displayValue = (row, value) => (CHECKS.includes(row.fieldtype) ? (normalise('Check', value) === '1' ? 'Yes' : 'No') : value ?? '')
@@ -70,4 +72,10 @@ export const INVENTORY_PRESETS = {
   output: { label: 'New output', story: 'As a … I want a new report / print / notification … so that …', disposition: 'Gap', solution_note: 'Needs a C6 print format or a C7 report (§9 outputs)' },
   integration: { label: 'New integration', story: 'As a … I want … exchanged with … so that …', disposition: 'Gap', solution_note: 'Needs an I1 (standard connector) or I2 (custom) integration (§10)' },
   migration: { label: 'New migration need', story: 'As a … I want … cleaned or transformed on load so that …', disposition: 'Gap', solution_note: 'Needs a D2 scripted migration transform (§11)' },
+}
+
+// After one row is saved only that row's form is dropped (it reloads from the server); other rows keep unsaved edits.
+export function afterSave(forms, key) {
+  const { [key]: _saved, ...rest } = forms || {}
+  return rest
 }
