@@ -294,14 +294,16 @@ def load_curated(rows: list[dict], version: str | None = None) -> dict:
 	for cycle in cycles:  # the series never hands out an ID the catalog already names
 		top = max([int(r["std_id"].rsplit("-", 1)[1]) for r in rows if r["cycle"] == cycle and r.get("std_id")] or [0])
 		_bump_series(f"STD-{cycle}-T-", top)
+	collided = collisions(rows, by_id, by_key)
+	if collided:  # a curated ID the site uses for another test: the whole cycle waits, nothing is retired (I5)
+		out["skipped"] += [f"Standard tests {', '.join(cycles)} not loaded: {c}" for c in collided]
+		frappe.log_error(title="OneBook catalog: standard test IDs collide", message="\n".join(collided))
+		return out
 	kept = set()
 	with intel_write():
 		for row in rows:
 			key = row.get("draft_key")
 			site = by_id.get(row.get("std_id")) if row.get("std_id") else by_key.get((row["cycle"], key))
-			if site and key and site.draft_key and site.draft_key != key:
-				out["skipped"].append(f"{site.name} on this site is another test ({site.draft_key}): curated {key} not loaded")
-				continue
 			values = _curated_values(row, version)
 			if site:
 				doc = frappe.get_doc(STD, site.name)
@@ -325,6 +327,17 @@ def load_curated(rows: list[dict], version: str | None = None) -> dict:
 	return out
 
 
+def collisions(rows: list[dict], by_id: dict, by_key: dict) -> list[str]:
+	"""Curated rows whose catalog ID is a different test on this site (its draft key differs)."""
+	out = []
+	for row in rows:
+		key = row.get("draft_key")
+		site = by_id.get(row.get("std_id")) if row.get("std_id") else by_key.get((row["cycle"], key))
+		if site and key and site.draft_key and site.draft_key != key:
+			out.append(f"{site.name} on this site is another test ({site.draft_key}), the catalog's is {key}")
+	return out
+
+
 def _curated_values(row: dict, version: str | None) -> dict:
 	text = row["scenario_template"]
 	rendered, _ = render_template(text, {k: "x" for k in placeholders(text)})
@@ -344,12 +357,15 @@ def _curated_values(row: dict, version: str | None) -> dict:
 
 
 def _bump_series(prefix: str, at_least: int) -> None:
+	"""The series never hands out an ID below `at_least` (portable: no MariaDB-only upsert, M11)."""
 	if at_least <= 0:
 		return
-	frappe.db.sql(
-		"insert into `tabSeries` (`name`, `current`) values (%s, %s) on duplicate key update `current` = greatest(`current`, %s)",
-		(prefix, at_least, at_least),
-	)
+	series = frappe.qb.DocType("Series")
+	current = frappe.qb.from_(series).select(series.current).where(series.name == prefix).for_update().run()
+	if not current:
+		frappe.qb.into(series).columns(series.name, series.current).insert(prefix, at_least).run()
+	elif (current[0][0] or 0) < at_least:
+		frappe.qb.update(series).set(series.current, at_least).where(series.name == prefix).run()
 
 
 def load_seed(seed: dict) -> dict:
@@ -401,13 +417,12 @@ def design_values(map: str, templates: list[str]) -> dict:
 
 
 def _chosen(map: str, settings: str, field: str):
-	"""Plan 13's chosen setting value for the design, when that DocType exists."""
-	if not frappe.db.table_exists("Intel Setting Choice"):
-		return None
-	try:
-		return frappe.db.get_value("Intel Setting Choice", {"process_map": map, "settings_doctype": settings, "fieldname": field}, "chosen_value")
-	except Exception:
-		return None
+	"""Plan 13's chosen setting value for the design (its own row, else the company's shared choice, I1)."""
+	from flowlane.intel.catalog import settings as catalog_settings
+
+	company = frappe.db.get_value("Flowlane Process Map", map, "intel_company")
+	choice = catalog_settings.choice_for(map, catalog_settings.company_choices(company).get((settings, field)))
+	return choice.chosen_value if choice else None
 
 
 def mandatory_text(doctype: str) -> str | None:

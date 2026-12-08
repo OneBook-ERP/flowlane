@@ -11,3 +11,5 @@ flowlane.patches.intel_step_codes_backfill
 flowlane.patches.intel_register_migrate_gaps
 flowlane.patches.intel_pack_stage_full
 flowlane.patches.intel_legacy_acceptance_tests
+flowlane.patches.intel_catalog_version_backfill
+flowlane.patches.intel_shared_setting_choices

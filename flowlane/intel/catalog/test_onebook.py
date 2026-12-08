@@ -7,7 +7,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from flowlane.intel.catalog import onebook
-from flowlane.intel.signoff import snapshot
+from flowlane.intel.signoff import snapshot, stages
 from flowlane.intel.signoff.snapshot import build_snapshot, content_hash, lane_hashes
 from flowlane.intel.signoff.test_stages import StageTestCase
 
@@ -98,3 +98,36 @@ class TestCatalogInPacks(StageTestCase):
 			self.assertEqual(content_hash(build_snapshot(self.map, schema=5)), frappe.db.get_value("Intel Signed Pack", name, "content_hash"))
 		self.assertEqual(json.loads(frappe.db.get_value("Intel Signed Pack", name, "snapshot"))["catalog"]["version"], version)
 		self.assertNotIn("catalog", build_snapshot(self.map, schema=4))
+		# loading the 16.99 catalog (M12) leaves the design on 16.1 and its A current
+		seed = {**onebook.seed_catalog(), "version": "16.99"}
+		with mock.patch.object(onebook, "seed_catalog", return_value=seed):
+			onebook.ensure_onebook_catalog()
+		self.assertEqual(frappe.db.get_value("Flowlane Process Map", self.map, "intel_catalog_version"), version)
+		self.assertEqual(stages.current_a_pack(self.map), name)
+
+	def test_unstamped_design_never_stamped_later(self):
+		"""I3: a design signed with no catalog version keeps rebuilding after a catalog load (no backfill on migrate)."""
+		frappe.db.set_value("Flowlane Process Map", self.map, "intel_catalog_version", None, update_modified=False)
+		name = self.signed("A")
+		self.assertEqual(json.loads(frappe.db.get_value("Intel Signed Pack", name, "snapshot"))["catalog"], {"version": None, "erpnext_major": None})
+		onebook.ensure_onebook_catalog()
+		self.assertIsNone(frappe.db.get_value("Flowlane Process Map", self.map, "intel_catalog_version"))
+		self.assertEqual(stages.current_a_pack(self.map), name)
+
+	def test_design_without_matching_catalog_signs_sentinel(self):
+		"""I3: generated while no catalog matches the site, a design records `none:<major>` and signs it explicitly."""
+		with mock.patch.object(onebook, "site_major", return_value=17):
+			self.assertEqual(onebook.current_version(), "none:17")
+		frappe.db.set_value("Flowlane Process Map", self.map, "intel_catalog_version", "none:17", update_modified=False)
+		self.assertEqual(onebook.design_catalog(self.map), {"version": "no catalog for ERPNext 17", "erpnext_major": 17})
+		name = self.signed("A")
+		onebook.ensure_onebook_catalog()  # a matching catalog arrives: the design keeps what it signed
+		self.assertEqual(frappe.db.get_value("Flowlane Process Map", self.map, "intel_catalog_version"), "none:17")
+		self.assertEqual(stages.current_a_pack(self.map), name)
+
+	def test_catalog_version_protected(self):
+		"""I3: the version is signed in A, so only generate / clone (the intel write flag) set it."""
+		doc = frappe.get_doc("Flowlane Process Map", self.map)
+		doc.intel_catalog_version = "16.99"
+		with self.assertRaises(frappe.ValidationError):
+			doc.save(ignore_permissions=True)

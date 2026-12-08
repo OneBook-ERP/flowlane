@@ -11,7 +11,9 @@
   "last_mined_at",
   "last_mining_summary",
   "standard_apps",
-  "client_codes"
+  "client_codes",
+  "catalog_section",
+  "catalog_notes"
  ],
  "fields": [
   {
@@ -59,6 +61,18 @@
    "label": "Client Codes",
    "options": "Intel Client Code",
    "description": "One code per company for requirement IDs (<CLIENT>-<CYCLE>-R<nnn>). A code cannot change once requirements use it."
+  },
+  {
+   "fieldname": "catalog_section",
+   "fieldtype": "Section Break",
+   "label": "OneBook catalog"
+  },
+  {
+   "fieldname": "catalog_notes",
+   "fieldtype": "Long Text",
+   "label": "Catalog load notes",
+   "read_only": 1,
+   "description": "What the last catalog load skipped and why (JSON list); shown on the Catalog & inventories page"
   }
  ],
  "index_web_pages_for_search": 1,

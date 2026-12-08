@@ -41,7 +41,8 @@ def validate_map_step(doc, method=None) -> None:
 
 
 PROTECTED_MAP_FIELDS = (
-	"intel_role", "intel_company", "intel_cycle", "intel_variants", "intel_suppressed", "intel_archived"
+	"intel_role", "intel_company", "intel_cycle", "intel_variants", "intel_suppressed", "intel_archived",
+	"intel_catalog_version",  # signed in stage A (schema 5): set at generate / clone only (I3)
 )
 
 

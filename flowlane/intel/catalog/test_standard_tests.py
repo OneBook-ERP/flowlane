@@ -1,6 +1,7 @@
 """Curated standard test library for P2P and O2C (Plan 13 Task 3), loaded from the OneBook catalog seed."""
 
 import json
+from unittest import mock
 
 import frappe
 
@@ -73,3 +74,24 @@ class TestCuratedStandardTests(IntelDesignTestCase):
 		ready = frappe.get_all("Intel Acceptance Test", filters={"std_test": "STD-P2P-T-03", "status": "Ready"}, pluck="name")
 		self.assertTrue(all(frappe.db.get_value("Intel Acceptance Test", n, "status") == "Ready" for n in ready))
 		self.assertTrue(json.loads(frappe.db.get_value(library.STD, "STD-P2P-T-01", "expected_chain")))
+
+
+class TestCuratedCollision(IntelDesignTestCase):
+	"""I5: a curated ID that names another test on the site holds the whole cycle back, visibly, and retires nothing."""
+
+	def test_collision_skips_cycle_and_notes_it(self):
+		frappe.set_user("Administrator")
+		onebook.ensure_onebook_catalog()
+		rows = [{**r, "cycle": "P2P"} for r in rows_of("standard_tests_p2p.json")]
+		live = set(frappe.get_all(library.STD, filters={"cycle": "P2P", "retired": 0}, pluck="name"))
+		clash = {**rows[0], "draft_key": "path|Somebody else's test"}
+		result = library.load_curated([clash, *rows[2:]])  # rows[1] missing: would be retired on a clean load
+		self.assertTrue(result["skipped"] and "not loaded" in result["skipped"][0])
+		self.assertEqual((result["created"], result["updated"], result["retired"]), (0, 0, 0))
+		self.assertEqual(set(frappe.get_all(library.STD, filters={"cycle": "P2P", "retired": 0}, pluck="name")), live)
+		with mock.patch.object(library, "load_curated", return_value=result):
+			onebook.ensure_onebook_catalog()
+		self.assertTrue(any("not loaded" in n for n in onebook.load_notes()))
+		self.assertTrue(any("not loaded" in n for n in onebook.design_info(self.make_design())["load_notes"]))
+		onebook.ensure_onebook_catalog()  # a clean load replaces the notes
+		self.assertFalse(any("not loaded" in n for n in onebook.load_notes()))

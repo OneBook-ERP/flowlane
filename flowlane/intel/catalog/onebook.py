@@ -8,8 +8,9 @@ catalog rows; designs make choices. Content loads only when the catalog's `erpne
 otherwise designs show the mismatch note and nothing curated is written. Curation is descriptive: it writes the
 when-to-use fields of the seeded variants and never touches their steps (`Intel Variant Step`) or transitions.
 
-A design records the catalog version it was built on (`Flowlane Process Map.intel_catalog_version`), and a stage-A
-snapshot from schema 5 holds that version, so a later catalog release never moves a signed design.
+A design records the catalog version it was built on (`Flowlane Process Map.intel_catalog_version`, set at generate,
+protected, `none:<major>` when no catalog matched; designs older than Plan 13 were stamped once by a patch), and a
+stage-A snapshot from schema 5 holds that version, so a later catalog release never moves a signed design.
 """
 
 import json
@@ -36,6 +37,13 @@ def site_major() -> int | None:
 		return int(str(erpnext.__version__).split(".")[0])
 	except ValueError:
 		return None
+
+
+NO_CATALOG = "none:{0}"  # a design made while no catalog matches the site's ERPNext major (I3)
+
+
+def no_catalog(major) -> str:
+	return NO_CATALOG.format(major if major is not None else "")
 
 
 def mismatch_note(seed: dict, major: int | None) -> str:
@@ -66,20 +74,37 @@ def design_info(map: str) -> dict:
 	m = frappe.db.get_value("Flowlane Process Map", map, ["intel_cycle", "intel_catalog_version"], as_dict=True) or frappe._dict()
 	curated = bool(m.intel_cycle in info["cycles"] and info["match"])
 	note = info["note"] or (None if curated else "Catalog not curated for this cycle")
-	return {**info, "design_version": m.intel_catalog_version, "curated": curated, "note": note}
+	version = m.intel_catalog_version
+	shown = design_catalog(map)["version"] if version and version.startswith("none:") else version
+	return {**info, "design_version": shown, "curated": curated, "note": note, "load_notes": load_notes()}
+
+
+def load_notes() -> list[str]:
+	"""What the last catalog load skipped (persisted in Intel Settings.catalog_notes, I5)."""
+	raw = frappe.db.get_single_value("Intel Settings", "catalog_notes")
+	try:
+		return json.loads(raw or "[]")
+	except ValueError:
+		return []
 
 
 def design_catalog(map: str) -> dict:
-	"""The stage-A `catalog` key (schema 5): the version the design was built on and that version's ERPNext major."""
+	"""The stage-A `catalog` key (schema 5): the version the design was built on and that version's ERPNext major. A
+	design made while no catalog matched the site signs that explicitly ("no catalog for ERPNext 17"), so a later catalog
+	release never changes what it signed (I3)."""
 	version = frappe.db.get_value("Flowlane Process Map", map, "intel_catalog_version")
+	if version and version.startswith("none:"):
+		major = version.split(":", 1)[1]
+		return {"version": f"no catalog for ERPNext {major}".strip(), "erpnext_major": int(major) if major.isdigit() else None}
 	major = frappe.db.get_value(VERSION, version, "erpnext_major") if version else None
 	return {"version": version or None, "erpnext_major": major}
 
 
-def current_version() -> str | None:
-	"""The catalog version a new design records: the committed one, when it is loaded on this site."""
+def current_version() -> str:
+	"""The catalog version a new design records: the committed one when it matches the site's ERPNext major, else the
+	sentinel `none:<major>` (never empty, so nothing stamps the design later)."""
 	info = catalog_info()
-	return info["version"] if info["match"] and frappe.db.exists(VERSION, info["version"]) else None
+	return info["version"] if info["match"] else no_catalog(info["site_major"])
 
 
 # ---------------------------------------------------------------- loading
@@ -92,6 +117,7 @@ def ensure_onebook_catalog() -> dict:
 	out = {"version": seed["version"], "variants": 0, "settings": 0, "tests": 0, "migration": 0, "skipped": []}
 	if major != seed["erpnext_major"]:
 		out["skipped"].append(mismatch_note(seed, major))
+		_save_notes(out["skipped"])
 		return out
 	_ensure_version(seed)
 	rows = [r for c in seed["cycles"] for r in _rows(f"variants_{c.lower()}.json")]
@@ -99,12 +125,23 @@ def ensure_onebook_catalog() -> dict:
 	out["variants"] = curated["count"]
 	out["skipped"] += curated["skipped"]
 	_curate_steps(seed["cycles"], seed["version"])
-	_backfill_designs(seed["version"])
 	for key, load in _loaders():
-		result = load(seed)
+		frappe.db.savepoint("intel_catalog_loader")
+		try:
+			result = load(seed)
+		except Exception as e:  # one bad loader never stops the others or the setup step (M17)
+			frappe.db.rollback(save_point="intel_catalog_loader")
+			frappe.log_error(title=f"OneBook catalog: {key} not loaded")
+			result = {"skipped": [f"{key.capitalize()} not loaded: {e!r}"]}
 		out[key] = result.get("count", 0)
 		out["skipped"] += result.get("skipped", [])
+	_save_notes(out["skipped"])
 	return out
+
+
+def _save_notes(notes: list[str]) -> None:
+	"""Persist what this load skipped (Intel Settings.catalog_notes, shown on the catalog page), replacing the last."""
+	frappe.db.set_single_value("Intel Settings", "catalog_notes", json.dumps(notes))
 
 
 def _loaders() -> list:
@@ -159,11 +196,3 @@ def _curate_steps(cycles: list[str], version: str) -> None:
 	"""Catalog step codes of curated cycles carry the catalog version; codes and titles never change (R68)."""
 	for name in frappe.get_all("Intel Catalog Step", filters={"cycle": ["in", cycles], "client_specific": 0}, pluck="name"):
 		frappe.db.set_value("Intel Catalog Step", name, "catalog_version", version, update_modified=False)
-
-
-def _backfill_designs(version: str) -> None:
-	"""Designs made before the catalog existed record the first version loaded (a column write: no hash moves)."""
-	for name in frappe.get_all(
-		"Flowlane Process Map", filters={"intel_role": ["is", "set"], "intel_catalog_version": ["is", "not set"]}, pluck="name"
-	):
-		frappe.db.set_value("Flowlane Process Map", name, "intel_catalog_version", version, update_modified=False)
