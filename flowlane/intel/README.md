@@ -1,18 +1,41 @@
 # Process Intel — how the logic is fetched
 
 Process Intel builds a business-process map (P2P, O2C, Manufacturing, Inventory, …) from what a
-site actually contains, then lets a team design, sign and govern it. This page explains where each
-piece of the map comes from.
+site actually contains, then lets a team design it, register requirements and gaps, sign it in two
+stages, test it and audit the build. This page explains where each piece comes from and how each
+feature works. For the product overview and a visual tour see the [app README](../../README.md); the
+method is the [OneBook Requirement & Solution Standard](../../docs/superpowers/specs/2026-12-06-onebook-requirement-standard.md).
 
 ```
-1. Code (Python files of every installed app) ─┐
-2. Site configuration (database)               ─┼─► Intel Transition ─► Cycle graph ─► Explorer / Designer / Signed Pack
-3. Intel catalogue (seed JSON in this app)     ─┘                             ▲
-4. Real documents (database)  ───────────────────── mining ──────────────────┘  Governance
+1. Code (Python via ast, form JS via acorn) ─┐
+2. Site configuration (database)            ─┼─► Intel Transition ─► Cycle graph ─► Explorer / Designer
+3. Intel catalogue + OneBook catalog (seed) ─┘                          │            Step cards (per step)
+                                                                        ▼
+               Register (requirements, gap elements, fix types) ─► Signed packs A / B ─► Client / builder document
+                                                                        │
+                                   Acceptance tests ─► UAT runs ─► Audit (completeness, traceability)
+4. Real documents (database) ── mining ──► statistics, UAT evidence; governance (on hold)
 ```
 
 Run the extraction from the **Re-scan** button on `/flowlane/intel` (Code scan panel), or `flowlane.intel.extract.runner.run_extraction()`.
 Each run is recorded as an **Intel Extractor Run** (apps scanned, counts, diff since the last run).
+
+## Pages
+
+| Page | Route (under `/flowlane`) | Section below |
+|---|---|---|
+| Home: cycles, designs, code scan | `/intel` | — |
+| Cycle explorer and step cards ([screenshot](../../docs/images/step-card.png)) | `/intel/cycle/<CYCLE>` | 1–3, *Step cards* |
+| Whole ERP map ([screenshot](../../docs/images/landscape.png)) | `/intel/landscape` | — |
+| Design (to-be) ([screenshot](../../docs/images/design-p2p.png)) | `/intel/design/<map>` | *Requirement register* |
+| Requirement register ([screenshot](../../docs/images/register.png)) | `/intel/design/<map>/register` | *Requirement register* |
+| Client / builder document ([screenshot](../../docs/images/client-vs-builder.png)) | `/intel/design/<map>/client`, `/builder` | *Requirement register* (Views) |
+| Acceptance tests ([screenshot](../../docs/images/acceptance-tests.png)) | `/intel/design/<map>/tests` | *Acceptance tests* |
+| UAT runs ([screenshot](../../docs/images/uat-run.png)) | `/intel/design/<map>/uat` | *Acceptance tests* |
+| Audit ([screenshot](../../docs/images/audit.png)) | `/intel/design/<map>/audit` | *Acceptance tests* |
+| Catalog & inventories ([screenshot](../../docs/images/settings-inventory.png)) | `/intel/design/<map>/inventories` | *OneBook standard catalog* |
+| Signed pack A / B ([A](../../docs/images/pack-stage-a.png), [B](../../docs/images/pack-stage-b.png)) | `/intel/pack/<pack>` | *Requirement register* (Two-step sign-off) |
+| Governance (on hold) | `/intel/govern/<pack>` | 4 |
 
 ## 1. Code
 
@@ -32,6 +55,8 @@ Entry point: `extract/runner.py` → `_extract()`.
   the link field written back on the target (e.g. `purchase_order` on Purchase Receipt Item).
 - **Unresolvable calls** (DocType held in a variable) are stored as `? → ?` with
   `is_dynamic = 1`, never guessed.
+- **JavaScript** (form JS, `doctype_js` hooks, Client Scripts) is not part of the extractor run: step cards parse it
+  on demand with acorn (see *Step cards*).
 
 Each edge becomes one **Intel Transition** row keyed by
 `fingerprint = sha1(from | to | kind | method)`, so re-runs report what was added or removed.
@@ -153,7 +178,9 @@ CRM link specs (`link_specs.json`):
 | CRM Lead | CRM Deal | Header Link | `CRM Deal.lead` (explains CRM's hand-built `create_deal`) |
 | CRM Deal | Quotation | Header Link | `Quotation.crm_deal` (Data field of the ERPNext CRM integration; DEAL claims a quotation only when it is set) |
 
-## 4. Real documents (governance)
+## 4. Real documents (governance — on hold)
+
+Post-go-live governance is built but **on hold**: it is not part of the current delivery. Link mining (step 1 below) still feeds cycle statistics and UAT evidence.
 
 Governance reads what users actually did (`govern/links.py`, `cases.py`, `checks.py`):
 
@@ -176,6 +203,8 @@ submit / cancel; steps outside ERPNext come from manual entries or an **Intel Im
 
 A cycle map says which documents follow which; the **step card** says what happens inside one step
 (`stepcard/`, roadmap §4.8). Open it from the explorer: click a node, tab *Step card*.
+
+![Step card for Purchase Order](../../docs/images/step-card.png)
 
 | Section | What is listed | Read from |
 |---|---|---|
@@ -231,6 +260,9 @@ The register is the core of the OneBook Requirement & Solution Standard
 with documents generated from it (`register/`, roadmap §4.9). Open it from a design: *Register*, *Client view*,
 *Builder view*.
 
+![Requirement register](../../docs/images/register.png)
+![Gap element form with the proposed fix type](../../docs/images/gifs/register-fix-type.gif)
+
 - **Model.** `Intel Requirement` (story, step, MoSCoW, disposition Fit / Config / Gap / Parked / Rejected, class,
   business reason, solution note) holds gap elements: `Intel Gap` rows with a `requirement` (fix type, tier, size,
   needs, proposal and its basis, senior approval, design notes). Rows from before the register are `legacy` elements of
@@ -262,23 +294,29 @@ with documents generated from it (`register/`, roadmap §4.9). Open it from a de
   the older A. Row shapes are versioned too (`snapshot.ROW_SINCE`), so a later row field never changes a stored hash.
 - **Governance** measures documents against *Full* and *A* packs only (`stages.GOVERNED_STAGES`): cases, home cards,
   pack versions and known lanes ignore B. Full and A version and supersede together; B has its own versions.
-- **Views.** `register/document.py` builds sections 0–15 (`register/sections.py`). Client view = 0–7 and 9–13 (§8 is
-  the one-line solution note in §7); builder view = all, adding §8 solution design per element (needs, proposal basis,
-  approval, design notes, touch points from the step card) and §14 decision log. Sections not built in this version
-  (9–13, 15; the settings inventory in 5) render "Not in scope of this version". The client view is pinned to signed
-  snapshots with `?pack=<A or B pack>`; without it, it is a live draft marked "Draft — not signed". Client PDF:
-  `download_document_pdf` (POST). The builder view is never pinned or signed.
+- **Views.** `register/document.py` builds sections 0–15 (`register/sections.py`); every section now has a builder
+  (§5 and §9–11 in `catalog/doc_sections.py`, §12, §13 and §15 in `acceptance/doc_sections.py`), and a section without
+  one would render "Not in scope of this version". Client view = 0–7 and 9–13 (§8 is the one-line solution note in
+  §7); builder view = all, adding §8 solution design per element (needs, proposal basis, approval, design notes, touch
+  points from the step card), §14 decision log and §15 traceability; UAT view = 12–13; audit view = 15. The client
+  view is pinned to signed snapshots with `?pack=<A or B pack>`; without it, it is a live draft marked "Draft — not
+  signed". Client PDF: `download_document_pdf` (POST). The builder and audit views are never pinned or signed.
+  ![Client view §7 and builder view §8](../../docs/images/client-vs-builder.png)
   The client view's step cards are business lines (fields to fill, blocking rules, buttons, notifications, prints,
   tagged Standard / Configured / Custom); a pinned pack that is not Signed / Superseded reads as a draft (PDF
   watermark). All register endpoints apply the same Company User Permission scoping as packs.
 - **Demo:** `demo/register_demo.py` (`setup` / `teardown`): client codes DTC / DRC, senior consultant Nisha, Trading P2P
   (12 requirements + the 2 migrated ones, business context, 2 decisions) and O2C (8), Retail O2C (3); Trading P2P and O2C
-  signed A then B (effective now: home cards show the new A, which has no cases yet).
+  signed A then B (effective now: home cards show the new A, which has no cases yet). The acceptance and catalog demos
+  re-sign them later (schema 4, then 5).
 
 ## Acceptance tests, UAT and traceability (Plan 12)
 
 Standard §5–§6 and document sections 12, 13 and 15 (`acceptance/`, roadmap §4.10). Open from a design: *Tests*,
 *UAT*, *Audit*; the register shows each requirement's test count and *Add test*.
+
+![Acceptance tests](../../docs/images/acceptance-tests.png)
+![UAT run, then the audit view](../../docs/images/gifs/uat-to-audit.gif)
 
 - **Tests.** `Intel Acceptance Test`: kind Standard / Requirement / Gap / Negative, status Draft / Ready / Retired
   (never deleted), a Gherkin scenario checked and stored in canonical form (`acceptance/gherkin.py`; a Then that says
@@ -322,7 +360,9 @@ Standard §5–§6 and document sections 12, 13 and 15 (`acceptance/`, roadmap �
 
 Document sections 5, 9, 10 and 11 (`catalog/onebook.py`, `catalog/settings.py`, `register/inventories.py`,
 `catalog/doc_sections.py`; roadmap §4.11). Open from a design (or the register): *Catalog & inventories*, tabs
-Settings · Reports & prints · Integrations · Data migration.
+Settings · Reports & prints · Integrations · Data migration (`?tab=outputs|integrations|migration`).
+
+![Catalog & inventories tabs](../../docs/images/gifs/catalog-inventories.gif)
 
 - **Catalog.** Seed JSON in `catalog/seed/onebook/` per ERPNext major (`catalog.json`: version 16.1, ERPNext 16, cycles
   P2P and O2C). Loaded by `migrate` (`ensure_onebook_catalog`): `Intel Catalog Version`, curated variant columns
@@ -412,13 +452,15 @@ DocType outside the cycle (Material Request in O2C) is listed in the step panel 
 | `status.py` | Status-based steps (E3): log spec, status records, walks |
 | `design/` | To-Be design generation, regeneration, cloning, write guard |
 | `signoff/` | Canonical snapshot, stages A/B, hashes, diff, signed pack, PDF, SVG sanitiser |
-| `govern/` | Capture, back-fill, link mining, cases, checks, stats, audit report |
+| `govern/` | Capture, back-fill, link mining, cases, checks, stats, audit report (governance on hold) |
 | `stepcard/` | Step cards: field diff, Python / JS rules, site configuration, cache, frozen cards |
 | `register/` | Requirement register: IDs, step codes, fix types, approval, migration, document sections and views |
 | `catalog/onebook.py`, `catalog/settings.py` | OneBook standard catalog (versioned seed), settings inventory and choices |
 | `register/inventories.py` | Outputs, integrations and data-migration inventories (§9–11) |
+| `acceptance/` | Gherkin tests, standard test library, build artefacts, UAT runs, completeness, traceability (§12, 13, 15) |
 | `api/` | Whitelisted endpoints for the `/flowlane/intel` pages |
 | `demo/` | Demo-data generator, ground truth and `verify()` |
 
-Design docs: `docs/superpowers/specs/2026-11-27-process-intel-design.md` and
-`docs/superpowers/specs/2026-11-28-process-intel-cycle-roadmap.md`.
+Design docs: `docs/superpowers/specs/2026-11-27-process-intel-design.md`,
+`docs/superpowers/specs/2026-11-28-process-intel-cycle-roadmap.md` (as built, rulings and open points per plan) and
+`docs/superpowers/specs/2026-12-06-onebook-requirement-standard.md` (the method).
