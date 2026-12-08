@@ -25,8 +25,8 @@ import json
 import frappe
 
 from flowlane.intel.catalog import settings
-from flowlane.intel.demo.acceptance_demo import _changed_since_demo, _sign_b
-from flowlane.intel.demo.register_demo import RETAIL, TRADING, _map
+from flowlane.intel.demo.acceptance_demo import _changed_since_demo, _demo_signed, _sign_now
+from flowlane.intel.demo.register_demo import RETAIL, TRADING, _current_b, _map
 from flowlane.intel.design.guard import intel_write
 from flowlane.intel.register import inventories
 from flowlane.intel.register.requirement import PURGE_FLAG, REQUIREMENT
@@ -111,10 +111,7 @@ def setup(commit: bool = True, force_resign: bool = False) -> dict:
 	frappe.set_user("Administrator")
 	trading = {c: _map(c, TRADING) for c in ("P2P", "O2C")}
 	retail = {c: _map(c, RETAIL) for c in ("P2P", "O2C")}
-	if not force_resign:
-		changed = [why for m in trading.values() for why in (_changed_since_demo(m, stage) for stage in ("A", "B")) if why]
-		if changed:
-			frappe.throw(f"design changed since demo signed it: {'; '.join(changed)}; re-run with force_resign=True")
+	_refuse(trading, force_resign)
 	out = {"maps": {"trading": trading, "retail": retail}}
 	for cycle, m in retail.items():
 		out[f"retail_{cycle}_choices"] = _choices(m, {}, confirm=False)
@@ -123,14 +120,51 @@ def setup(commit: bool = True, force_resign: bool = False) -> dict:
 		out[f"{cycle}_outputs"] = _outputs(m, OUTPUTS[cycle])
 		out[f"{cycle}_integrations"] = _integrations(m, INTEGRATIONS[cycle])
 		out[f"{cycle}_migration"] = _migration(m, MIGRATION[cycle])
+	out["resolved"] = _resolve_shared(trading)
 	out["packs"] = {}
 	for cycle, m in trading.items():
-		a = _sign_a(m)
-		b = _sign_b(m)
+		a = _sign_a(m, force_resign)
+		b = _sign_b(m, force_resign)
 		_remember("packs", [r["pack"] for r in (a, b) if r.get("note") != "already signed"])
 		out["packs"][cycle] = {"A": a, "B": b}
 	if commit:
 		frappe.db.commit()  # nosemgrep: demo data is committed on purpose
+	return out
+
+
+def _refuse(trading: dict, force_resign: bool) -> None:
+	"""Before setup changes anything (R125): the latest signed A and B of each Trading design must be the demo's own,
+	always; unless `force_resign`, the design must also still rebuild to them (no unreviewed edits). `force_resign`
+	re-signs designs whose packs are the demo's even when they no longer rebuild (M7); it never signs over someone
+	else's signature."""
+	foreign, changed = [], []
+	for m in trading.values():
+		for stage in ("A", "B"):
+			last = frappe.get_all(PACK, filters={"process_map": m, "stage": stage, "status": "Signed"}, pluck="name", order_by="creation desc", limit=1)
+			if last and not _demo_signed(last[0]):
+				foreign.append(f"{m} stage {stage} ({last[0]}) was signed outside the demo")
+			elif not force_resign:
+				why = _changed_since_demo(m, stage)
+				if why:
+					changed.append(why)
+	if foreign:
+		frappe.throw(f"not the demo's to sign: {'; '.join(foreign)}")
+	if changed:
+		frappe.throw(f"design changed since demo signed it: {'; '.join(changed)}; re-run with force_resign=True")
+
+
+def _resolve_shared(trading: dict) -> list[str]:
+	"""Trading's shared settings (I1): where the company's designs disagree and every disagreeing row is the demo's,
+	keep the P2P row (the reasoned decision: over-receipt 5 % for goods sold by weight; strict 3-way match)."""
+	mine = set(manifest()["choices"])
+	out = []
+	for conflict in settings.conflicts(trading["O2C"]):
+		rows = conflict["rows"]
+		if not all(r["choice"] in mine for r in rows):
+			continue  # someone else's choice: left for a consultant
+		keep = next((r for r in rows if r["process_map"] == trading["P2P"]), rows[0])
+		settings.resolve_conflict(TRADING, conflict["settings_doctype"], conflict["fieldname"], keep["choice"])
+		out.append(f"{conflict['label']}: kept {keep['cycle']} {keep['chosen_value']}")
 	return out
 
 
@@ -144,23 +178,28 @@ def _req(map: str, suffix: str | None) -> str | None:
 
 
 def _choices(map: str, decided: dict, confirm: bool) -> dict:
-	have = set(frappe.get_all(settings.CHOICE, filters={"process_map": map}, pluck="name"))
+	"""Draft the recommendations, then decide the demo's choices — only on rows the demo made (its manifest), never on a
+	choice someone else recorded (M8). Only decided rows are marked client-confirmed."""
+	have = set(frappe.get_all(settings.CHOICE, pluck="name"))
 	drafted = settings.draft_choices(map)
-	_remember("choices", [n for n in frappe.get_all(settings.CHOICE, filters={"process_map": map}, pluck="name") if n not in have])
-	cycle = frappe.db.get_value("Flowlane Process Map", map, "intel_cycle")
+	_remember("choices", [n for n in frappe.get_all(settings.CHOICE, pluck="name") if n not in have])
+	mine = set(manifest()["choices"])
+	m = frappe.db.get_value("Flowlane Process Map", map, ["intel_cycle", "intel_company"], as_dict=True)
+	shared = settings.company_choices(m.intel_company)
 	changed = 0
 	with intel_write():
-		for row in frappe.get_all(settings.CHOICE, filters={"process_map": map}, fields=["name", "setting_item"]):
+		for suffix, (value, reason) in decided.items():
+			dt, _, field = suffix.rpartition(".")
+			row = settings.choice_for(map, shared.get((dt, field)))
+			if not row or row.name not in mine:
+				continue
 			doc = frappe.get_doc(settings.CHOICE, row.name)
-			suffix = row.setting_item.split(":", 1)[1]
-			values = {"client_confirmed": 1 if confirm else doc.client_confirmed}
-			if suffix in decided:
-				values.update(chosen_value=decided[suffix][0], reason=decided[suffix][1], decided_by="Administrator")
+			values = {"chosen_value": value, "reason": reason, "client_confirmed": 1 if confirm else doc.client_confirmed}
 			if any(str(doc.get(k) or "") != str(v or "") for k, v in values.items()):
 				doc.update(values)
 				doc.save(ignore_permissions=True)
 				changed += 1
-	return {"drafted": drafted, "changed": changed, "cycle": cycle}
+	return {"drafted": drafted, "changed": changed, "cycle": m.intel_cycle}
 
 
 def _outputs(map: str, rows: list) -> dict:
@@ -191,10 +230,11 @@ def _migration(map: str, rows: dict) -> dict:
 	have = set(frappe.get_all(inventories.ENTITY, filters={"process_map": map}, pluck="name"))
 	inventories.draft_migration(map)
 	_remember("migration", [n for n in frappe.get_all(inventories.ENTITY, filters={"process_map": map}, pluck="name") if n not in have])
+	mine = set(manifest()["migration"])
 	changed = 0
 	with intel_write():
 		for name, entity in frappe.get_all(inventories.ENTITY, filters={"process_map": map}, fields=["name", "entity"], as_list=True):
-			if entity not in rows:
+			if entity not in rows or name not in mine:  # only rows the demo made (M8)
 				continue
 			source, volume, owner, checks = rows[entity]
 			doc = frappe.get_doc(inventories.ENTITY, name)
@@ -206,14 +246,22 @@ def _migration(map: str, rows: dict) -> dict:
 	return {"entities": frappe.db.count(inventories.ENTITY, {"process_map": map}), "changed": changed}
 
 
-def _sign_a(map: str) -> dict:
-	"""Stage A at the current schema: kept when the latest signed A is already at it and still rebuilds."""
+def _sign_b(map: str, force: bool = False) -> dict:
+	"""Stage B at the current schema: kept when the current B is at it and rebuilds, unless `force` (M7)."""
+	current = _current_b(map)
+	if current and not force and json.loads(frappe.db.get_value(PACK, current, "snapshot")).get("schema", 0) >= SNAPSHOT_SCHEMA:
+		return {"pack": current, "note": "already signed"}
+	return _sign_now(map)
+
+
+def _sign_a(map: str, force: bool = False) -> dict:
+	"""Stage A at the current schema: kept when the latest signed A is already at it and still rebuilds, unless `force`."""
 	from flowlane.intel.api import pack as pack_api
 	from flowlane.intel.signoff import pack as pack_module
 	from flowlane.intel.signoff import stages
 
 	current = stages.current_a_pack(map)
-	if current and json.loads(frappe.db.get_value(PACK, current, "snapshot")).get("schema", 0) >= SNAPSHOT_SCHEMA:
+	if current and not force and json.loads(frappe.db.get_value(PACK, current, "snapshot")).get("schema", 0) >= SNAPSHOT_SCHEMA:
 		return {"pack": current, "note": "already signed"}
 	sigs = [{"scope": s, "user": "Administrator", "designation": DEMO_DESIGNATION} for s in pack_api.prepare_submit(map, "A")["scopes"]]
 	try:
@@ -259,22 +307,22 @@ def teardown(commit: bool = True) -> dict:
 
 
 def _key(kind: str, doctype: str, name: str):
+	"""A row's business key as packs hold it: per design (M9); a setting choice per company and field (shared, I1)."""
 	if kind == "choices":
-		return frappe.db.get_value(doctype, name, "setting_item")
-	if kind == "outputs":
-		return tuple(frappe.db.get_value(doctype, name, ["output_type", "ref_name"]))
-	if kind == "integrations":
-		return frappe.db.get_value(doctype, name, "int_id")
-	return frappe.db.get_value(doctype, name, "entity")
+		r = frappe.db.get_value(doctype, name, ["company", "settings_doctype", "fieldname"], as_dict=True)
+		return (r.company, f"{r.settings_doctype}.{r.fieldname}")
+	r = frappe.db.get_value(doctype, name, ["process_map", "output_type", "ref_name"] if kind == "outputs" else ["process_map", "int_id" if kind == "integrations" else "entity"], as_list=True)[0]
+	return (r[0], tuple(r[1:]) if kind == "outputs" else r[1])
 
 
 def _held(maps: list) -> dict:
-	"""Rows any signed (or pending) pack of the demo designs holds, by business key."""
+	"""Rows any pack of the demo designs holds: by (design, key); choices by (company, field) since they are shared."""
 	held = {"choices": set(), "outputs": set(), "integrations": set(), "migration": set()}
-	for snap in frappe.get_all(PACK, filters={"process_map": ["in", maps]}, pluck="snapshot"):
-		s = json.loads(snap or "{}")
-		held["choices"] |= {r["setting"] for r in s.get("settings", [])}
-		held["outputs"] |= {(r["output_type"], r["ref_name"]) for r in s.get("outputs", [])}
-		held["integrations"] |= {r["int_id"] for r in s.get("integrations", [])}
-		held["migration"] |= {r["entity"] for r in s.get("migration", [])}
+	for p in frappe.get_all(PACK, filters={"process_map": ["in", maps]}, fields=["process_map", "snapshot"]):
+		s = json.loads(p.snapshot or "{}")
+		company = s.get("company")
+		held["choices"] |= {(company, r["setting"].split(":", 1)[-1]) for r in s.get("settings", [])}
+		held["outputs"] |= {(p.process_map, (r["output_type"], r["ref_name"])) for r in s.get("outputs", [])}
+		held["integrations"] |= {(p.process_map, r["int_id"]) for r in s.get("integrations", [])}
+		held["migration"] |= {(p.process_map, r["entity"]) for r in s.get("migration", [])}
 	return held
