@@ -128,6 +128,7 @@ def prepare_submit(map: str, stage: str = "A") -> dict:
 		empty = not snap["requirements"]
 	else:
 		snap = build_snapshot(map, schema=1)  # lanes only: step cards do not add or remove a scope
+		blockers = stages.stage_a_blockers(map)
 		empty = not snap["steps"]
 	scopes = list(lane_hashes(snap))
 	previous = frappe.db.get_value(

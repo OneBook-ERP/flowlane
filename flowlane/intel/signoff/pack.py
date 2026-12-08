@@ -51,6 +51,9 @@ def submit_for_review(map: str, signatories: list[dict], diagram_svg: str = "", 
 			frappe.throw("<br>".join(blockers), title=frappe._("Stage B cannot be submitted"))
 		snap = build_snapshot(map, stage="B", base_hash=frappe.db.get_value(PACK, base_pack, "content_hash"))
 	else:
+		blockers = stages.stage_a_blockers(map)
+		if blockers:
+			frappe.throw("<br>".join(blockers), title=frappe._("Stage A cannot be submitted"))
 		snap = build_snapshot(map, js_unread_reason=js_unread_reason)
 		if not snap["steps"]:
 			frappe.throw(frappe._("The design has no steps; add steps before submitting for review"))

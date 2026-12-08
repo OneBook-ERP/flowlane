@@ -182,14 +182,118 @@ def _items(cycle: str) -> list:
 	)
 
 
+CHOICE_FIELDS = ["name", "process_map", "company", "setting_item", "settings_doctype", "fieldname", "chosen_value", "recommended_value", "reason", "decided_by", "client_confirmed", "creation"]
+
+
+def _design(map: str):
+	return frappe.db.get_value("Flowlane Process Map", map, ["intel_cycle", "intel_company"], as_dict=True) or frappe._dict()
+
+
+def _field_key(row) -> tuple:
+	return (row.settings_doctype, row.fieldname)
+
+
+def company_choices(company: str) -> dict:
+	"""Every choice of a company grouped by `(Settings DocType, field)`: a Single settings field has one value for the
+	whole site, so the company decides it once and every cycle that lists it shows that choice (I1). Rows made before
+	this rule (one per design) can still be several per field."""
+	out = {}
+	for c in frappe.get_all(CHOICE, filters={"company": company}, fields=CHOICE_FIELDS, order_by="creation asc"):
+		out.setdefault(_field_key(c), []).append(c)
+	return out
+
+
+def choice_for(map: str, rows: list | None):
+	"""The choice a design shows and signs for one field: its own legacy row first, else the company's shared one."""
+	if not rows:
+		return None
+	return next((r for r in rows if r.process_map == map), rows[0])
+
+
+def _same(a, b, fieldtype=None) -> bool:
+	return normalise(fieldtype, a.chosen_value) == normalise(fieldtype, b.chosen_value) and (a.reason or "") == (b.reason or "")
+
+
+def conflict_of(rows: list | None, fieldtype=None) -> list[dict]:
+	"""Rows of one company field that disagree (value or reason): what each design chose; empty when they agree."""
+	if not rows or len(rows) < 2 or all(_same(rows[0], r, fieldtype) for r in rows[1:]):
+		return []
+	cycles = dict(frappe.get_all("Flowlane Process Map", filters={"name": ["in", [r.process_map for r in rows]]}, fields=["name", "intel_cycle"], as_list=True))
+	return [{"choice": r.name, "cycle": cycles.get(r.process_map), "process_map": r.process_map, "chosen_value": r.chosen_value, "reason": r.reason} for r in rows]
+
+
+def conflicts(map: str) -> list[dict]:
+	"""Fields of the design's cycle whose company choices disagree (I1): stage A cannot be signed while any is open."""
+	m = _design(map)
+	if not m.intel_cycle:
+		return []
+	grouped = company_choices(m.intel_company)
+	out = []
+	for item in _items(m.intel_cycle):
+		rows = grouped.get(_field_key(item))
+		found = conflict_of(rows, item.fieldtype)
+		if found:
+			out.append({"setting_key": item.setting_key, "label": item.label, "settings_doctype": item.settings_doctype, "fieldname": item.fieldname, "rows": found})
+	return out
+
+
+def conflict_blockers(map: str) -> list[str]:
+	return [
+		frappe._("{0}: the company's designs chose different values ({1}); keep one choice before signing").format(
+			c["label"], "; ".join(f"{r['cycle']} {r['chosen_value']}" for r in c["rows"])
+		)
+		for c in conflicts(map)
+	]
+
+
+def resolve_conflict(company: str, settings_doctype: str, fieldname: str, keep: str) -> int:
+	"""Keep one choice for a company field and delete the others (their designs then show the kept one)."""
+	from flowlane.intel.design.guard import intel_write
+
+	rows = company_choices(company).get((settings_doctype, fieldname)) or []
+	if keep not in [r.name for r in rows]:
+		frappe.throw(frappe._("{0} is not a choice of {1} for {2}.{3}").format(keep, company, settings_doctype, fieldname))
+	removed = 0
+	with intel_write():
+		for r in rows:
+			if r.name != keep:
+				frappe.delete_doc(CHOICE, r.name, ignore_permissions=True, force=True)
+				removed += 1
+	return removed
+
+
+def merge_identical(company: str | None = None) -> int:
+	"""Fold legacy per-design rows of a company field that agree in value, reason and frozen recommendation into one
+	(the oldest; client confirmation kept): nothing any design signs changes. Rows that disagree stay (a conflict)."""
+	from flowlane.intel.design.guard import intel_write
+
+	companies = [company] if company else frappe.get_all(CHOICE, distinct=True, pluck="company", filters={"company": ["is", "set"]})
+	removed = 0
+	with intel_write():
+		for co in companies:
+			for rows in company_choices(co).values():
+				keep, rest = rows[0], rows[1:]
+				same = [r for r in rest if _same(keep, r) and (r.recommended_value or "") == (keep.recommended_value or "")]
+				if len(same) != len(rest):
+					continue
+				if any(r.client_confirmed for r in same) and not keep.client_confirmed:
+					frappe.db.set_value(CHOICE, keep.name, "client_confirmed", 1, update_modified=False)
+				for r in same:
+					frappe.delete_doc(CHOICE, r.name, ignore_permissions=True, force=True)
+					removed += 1
+	return removed
+
+
 def inventory(map: str) -> list[dict]:
 	"""One row per catalog setting of the design's cycle: AUTO current value (read now) and origin, the catalog's
-	recommendation, and the client's choice with its reason."""
-	cycle = frappe.db.get_value("Flowlane Process Map", map, "intel_cycle")
-	choices = {c.setting_item: c for c in frappe.get_all(CHOICE, filters={"process_map": map}, fields=["name", "setting_item", "chosen_value", "recommended_value", "reason", "decided_by", "client_confirmed"])}
+	recommendation, and the company's choice (shared by every cycle that lists the field) with its reason."""
+	m = _design(map)
+	grouped = company_choices(m.intel_company)
+	cycles = _cycles_listing(m.intel_company)
 	out = []
-	for item in _items(cycle):
-		choice = choices.get(item.name)
+	for item in _items(m.intel_cycle):
+		rows = grouped.get(_field_key(item))
+		choice = choice_for(map, rows)
 		current = normalise(item.fieldtype, _current_value(item.settings_doctype, item.fieldname))
 		recommended = choice.recommended_value if choice else item.recommended_value
 		chosen = choice.chosen_value if choice else None
@@ -216,9 +320,20 @@ def inventory(map: str) -> list[dict]:
 				"deviates": bool(choice) and normalise(item.fieldtype, chosen) != normalise(item.fieldtype, recommended),
 				"site_differs": bool(choice) and current != normalise(item.fieldtype, chosen),
 				"gate_effect": gate_effect(item.settings_doctype, item.fieldname, chosen if choice else recommended),
+				"shared_with": sorted(c for c in cycles.get(_field_key(item), ()) if c != m.intel_cycle),
+				"conflict": conflict_of(rows, item.fieldtype),
 				**_origin(item.settings_doctype, item.fieldname, item.fieldtype, current),
 			}
 		)
+	return out
+
+
+def _cycles_listing(company: str) -> dict:
+	"""(Settings DocType, field) -> the cycles of the company's designs whose catalog lists it."""
+	cycles = set(frappe.get_all("Flowlane Process Map", filters={"intel_company": company, "intel_role": ["is", "set"], "intel_archived": 0}, pluck="intel_cycle"))
+	out = {}
+	for i in frappe.get_all(ITEM, filters={"cycle": ["in", list(cycles) or [""]], "retired": 0}, fields=["cycle", "settings_doctype", "fieldname"]):
+		out.setdefault((i.settings_doctype, i.fieldname), set()).add(i.cycle)
 	return out
 
 
@@ -257,15 +372,16 @@ def _origin(settings_doctype: str, fieldname: str, fieldtype: str, current: str)
 
 
 def draft_choices(map: str) -> int:
-	"""A choice equal to the recommendation for every setting the design has not decided yet (idempotent)."""
+	"""A choice equal to the recommendation for every setting the company has not decided yet (idempotent; a field
+	another cycle's design already decided is shared, not drafted again)."""
 	from flowlane.intel.design.guard import intel_write
 
-	cycle = frappe.db.get_value("Flowlane Process Map", map, "intel_cycle")
-	have = set(frappe.get_all(CHOICE, filters={"process_map": map}, pluck="setting_item"))
+	m = _design(map)
+	have = set(company_choices(m.intel_company))
 	made = 0
 	with intel_write():
-		for item in _items(cycle):
-			if item.name in have:
+		for item in _items(m.intel_cycle):
+			if _field_key(item) in have:
 				continue
 			doc = frappe.get_doc({"doctype": CHOICE, "process_map": map, "setting_item": item.name, "chosen_value": item.recommended_value})
 			doc.flags.draft = True  # a draft is the catalog's value, not anyone's decision yet
@@ -289,24 +405,61 @@ def validate_choice(doc) -> None:
 	else:
 		if item.retired:
 			frappe.throw(frappe._("Setting {0} is retired from the catalog").format(item.setting_key))
-		doc.recommended_value = item.recommended_value  # frozen: the recommendation the client decided against
-		if frappe.db.exists(CHOICE, {"process_map": doc.process_map, "setting_item": doc.setting_item, "name": ["!=", doc.name]}):
-			frappe.throw(frappe._("This design already has a choice for {0}").format(item.label))
-	if frappe.db.get_value("Flowlane Process Map", doc.process_map, "intel_cycle") != item.cycle:
+		kept = doc.flags.get("keep_recommendation")  # a clone keeps the recommendation its source decided against (M15)
+		doc.recommended_value = item.recommended_value if kept is None else kept  # frozen
+	m = _design(doc.process_map)
+	if m.intel_cycle != item.cycle:
 		frappe.throw(frappe._("Setting {0} belongs to another cycle").format(item.setting_key))
+	doc.company = m.intel_company
 	doc.settings_doctype, doc.fieldname = item.settings_doctype, item.fieldname
+	if not before:  # one choice per company and field: every cycle listing it shares it (I1)
+		other = frappe.db.get_value(CHOICE, {"company": doc.company, "settings_doctype": doc.settings_doctype, "fieldname": doc.fieldname, "name": ["!=", doc.name or ""]}, "process_map")
+		if other:
+			cycle = frappe.db.get_value("Flowlane Process Map", other, "intel_cycle")
+			frappe.throw(frappe._("{0} already chose {1} (in its {2} design): edit that choice, it is shared by every cycle").format(doc.company, item.label, cycle))
 	doc.chosen_value = normalise(item.fieldtype, doc.chosen_value)
 	doc.reason = " ".join((doc.reason or "").split())[:500] or None
 	check_choice({**item, "recommended_value": doc.recommended_value}, doc.chosen_value, doc.reason)
 	problem = _link_problem(item, doc.chosen_value)
 	if problem:
 		frappe.throw(frappe._("{0}: {1}").format(item.label, problem))
-	if not doc.flags.get("draft") and not doc.decided_by and (not before or before.chosen_value != doc.chosen_value):
-		doc.decided_by = frappe.session.user
+	if doc.flags.get("draft"):
+		doc.decided_by = None  # the catalog's value, nobody's decision yet
+	elif not before or before.chosen_value != doc.chosen_value:
+		doc.decided_by = frappe.session.user  # server-only: whoever records a new value decided it
+	else:
+		doc.decided_by = before.decided_by
 
 
 def snapshot_rows(map: str) -> list[dict]:
-	"""What stage A signs (schema 5): each choice by its catalog key — no current value, no user (R90 of the plan)."""
-	rows = frappe.get_all(CHOICE, filters={"process_map": map}, fields=["setting_item", "chosen_value", "recommended_value", "reason"])
-	keys = dict(frappe.get_all(ITEM, filters={"name": ["in", [r.setting_item for r in rows] or [""]]}, fields=["name", "setting_key"], as_list=True))
-	return [{"setting": keys.get(r.setting_item, r.setting_item), "chosen_value": r.chosen_value, "recommended_value": r.recommended_value, "reason": r.reason} for r in rows]
+	"""What stage A signs (schema 5): each choice by the design's catalog key — no current value, no user (R131). The
+	design's own (legacy) rows, then the company's shared choices for the other fields its cycle lists (I1)."""
+	m = _design(map)
+	items = frappe.get_all(ITEM, filters={"cycle": m.intel_cycle}, fields=["name", "setting_key", "settings_doctype", "fieldname", "retired"], order_by="retired asc, name asc")
+	key_of = {}
+	for i in items:
+		key_of.setdefault((i.settings_doctype, i.fieldname), i.setting_key)
+	names = {i.name: i.setting_key for i in items}
+	out = []
+	for field, rows in company_choices(m.intel_company).items():
+		own = [r for r in rows if r.process_map == map]
+		for r in own:
+			out.append(_signed_row(names.get(r.setting_item, r.setting_item), r))
+		if not own and field in key_of:
+			out.append(_signed_row(key_of[field], rows[0]))
+	return out
+
+
+def snapshot_source(map: str) -> list[str]:
+	"""Names of the choices a design shows: its own rows, then the company's shared ones for its cycle's fields."""
+	m = _design(map)
+	fields = {(i.settings_doctype, i.fieldname) for i in _items(m.intel_cycle)}
+	out = []
+	for field, rows in company_choices(m.intel_company).items():
+		own = [r.name for r in rows if r.process_map == map]
+		out += own or ([rows[0].name] if field in fields else [])
+	return out
+
+
+def _signed_row(key: str, r) -> dict:
+	return {"setting": key, "chosen_value": r.chosen_value, "recommended_value": r.recommended_value, "reason": r.reason}

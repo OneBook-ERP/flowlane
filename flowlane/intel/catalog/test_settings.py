@@ -128,3 +128,100 @@ class TestSettingsInventory(IntelDesignTestCase):
 		self.assertNotIn("current_value", row)  # AUTO values are builder-only
 		builder = next(s for s in document_model(self.map, "builder")["sections"] if s["no"] == 5)["content"]
 		self.assertIn("current_value", next(r for r in builder["settings"] if r["setting"] == PO_REQUIRED))
+
+
+SHARED = ("Stock Settings", "over_delivery_receipt_allowance")
+
+
+class TestSharedSettings(IntelDesignTestCase):
+	"""I1: a Single settings field has one value for the company, whatever the cycle."""
+
+	def setUp(self):
+		from flowlane.intel.design.generate import generate_tobe
+		from flowlane.intel.design.testing import TEST_COMPANY, delete_maps
+
+		frappe.set_user("Administrator")
+		onebook.ensure_onebook_catalog()
+		self.map = self.make_design()
+		self.o2c = generate_tobe("O2C", TEST_COMPANY)
+		self.addCleanup(lambda: (frappe.db.rollback(), delete_maps([self.o2c]), frappe.db.commit()))
+		settings.draft_choices(self.map)
+		settings.draft_choices(self.o2c)
+
+	def rows(self, map):
+		return {r["setting_key"].split(":", 1)[1]: r for r in settings.inventory(map)}
+
+	def signed(self, map):
+		return {r["setting"].split(":", 1)[1]: r for r in build_snapshot(map, schema=5)["settings"]}
+
+	def test_one_choice_shared_by_both_cycles(self):
+		key = ".".join(SHARED)
+		p2p, o2c = self.rows(self.map), self.rows(self.o2c)
+		self.assertEqual(p2p[key]["choice"], o2c[key]["choice"])
+		self.assertIn("O2C", p2p[key]["shared_with"])
+		company = frappe.db.get_value("Flowlane Process Map", self.map, "intel_company")
+		self.assertEqual(frappe.db.count(settings.CHOICE, {"company": company, "settings_doctype": SHARED[0], "fieldname": SHARED[1]}), 1)
+		api.save_setting_choice({"name": o2c[key]["choice"], "chosen_value": "5", "reason": "Steel arrives by weight"})  # edited from O2C
+		self.assertEqual((self.signed(self.map)[key]["chosen_value"], self.signed(self.o2c)[key]["chosen_value"]), ("5", "5"))
+		self.assertIn(f"O2C:{key}", {r["setting"] for r in build_snapshot(self.o2c, schema=5)["settings"]})  # by O2C's own key
+		with self.assertRaises(frappe.ValidationError):  # never a second row for the company field
+			frappe.get_doc({"doctype": settings.CHOICE, "process_map": self.o2c, "setting_item": f"O2C:{key}", "chosen_value": "0"}).insert(ignore_permissions=True)
+
+	def legacy_row(self, value, reason=None):
+		"""A per-design row as Plan 13 Task 2 made them (before choices were shared)."""
+		doc = frappe.get_doc({"doctype": settings.CHOICE, "process_map": self.o2c, "setting_item": f"O2C:{'.'.join(SHARED)}", "chosen_value": value, "reason": reason,
+			"settings_doctype": SHARED[0], "fieldname": SHARED[1], "company": frappe.db.get_value("Flowlane Process Map", self.o2c, "intel_company"), "recommended_value": "0"})
+		doc.name = frappe.generate_hash(length=10)
+		doc.creation = doc.modified = frappe.utils.now()
+		doc.db_insert()
+		return doc.name
+
+	def test_conflict_blocks_stage_a_until_one_is_kept(self):
+		from flowlane.intel.signoff import pack as pk
+		from flowlane.intel.signoff import stages
+
+		key = ".".join(SHARED)
+		p2p_choice = self.rows(self.map)[key]["choice"]
+		api.save_setting_choice({"name": p2p_choice, "chosen_value": "5", "reason": "Steel arrives by weight"})
+		legacy = self.legacy_row("0")
+		self.assertEqual(self.signed(self.o2c)[key]["chosen_value"], "0")  # each design still signs its own row
+		self.assertEqual(self.signed(self.map)[key]["chosen_value"], "5")
+		self.assertEqual([c["fieldname"] for c in settings.conflicts(self.o2c)], [SHARED[1]])
+		self.assertTrue(self.rows(self.o2c)[key]["conflict"])
+		self.assertTrue(stages.stage_a_blockers(self.map))
+		with self.assertRaises(frappe.ValidationError):
+			pk.submit_for_review(self.o2c, [], stage="A")
+		api.resolve_setting_conflict(self.o2c, p2p_choice)
+		self.assertFalse(frappe.db.exists(settings.CHOICE, legacy))
+		self.assertEqual((settings.conflicts(self.o2c), stages.stage_a_blockers(self.o2c)), ([], []))
+		self.assertEqual(self.signed(self.o2c)[key]["chosen_value"], "5")
+
+	def test_identical_legacy_rows_fold_without_moving_a_hash(self):
+		key = ".".join(SHARED)
+		self.legacy_row("0")  # agrees with the drafted P2P row
+		before = (content_hash(build_snapshot(self.map, schema=5)), content_hash(build_snapshot(self.o2c, schema=5)))
+		self.assertEqual(settings.conflicts(self.o2c), [])
+		self.assertEqual(settings.merge_identical(frappe.db.get_value("Flowlane Process Map", self.o2c, "intel_company")), 1)
+		self.assertEqual((content_hash(build_snapshot(self.map, schema=5)), content_hash(build_snapshot(self.o2c, schema=5))), before)
+		self.assertEqual(self.rows(self.map)[key]["choice"], self.rows(self.o2c)[key]["choice"])
+
+
+class TestDecidedBy(IntelDesignTestCase):
+	"""M1: decided_by is server-only and moves only when the chosen value changes."""
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		onebook.ensure_onebook_catalog()
+		self.map = self.make_design()
+
+	def test_decided_by_server_only(self):
+		settings.draft_choices(self.map)
+		name = frappe.db.get_value(settings.CHOICE, {"process_map": self.map, "setting_item": SAME_RATE})
+		self.assertIsNone(frappe.db.get_value(settings.CHOICE, name, "decided_by"))  # a draft is nobody's decision
+		api.save_setting_choice({"name": name, "client_confirmed": 1, "decided_by": "Guest"})
+		self.assertIsNone(frappe.db.get_value(settings.CHOICE, name, "decided_by"))  # caller cannot set it
+		api.save_setting_choice({"name": name, "chosen_value": "0", "reason": "Rates change at receipt"})
+		self.assertEqual(frappe.db.get_value(settings.CHOICE, name, "decided_by"), "Administrator")
+		frappe.db.set_value(settings.CHOICE, name, "decided_by", "Guest")
+		api.save_setting_choice({"name": name, "reason": "Rates change at receipt for imports"})
+		self.assertEqual(frappe.db.get_value(settings.CHOICE, name, "decided_by"), "Guest")  # reason only: unchanged

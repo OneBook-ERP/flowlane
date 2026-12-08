@@ -86,16 +86,23 @@ def _clone_gaps(map: str, new_map: str, step_map: dict) -> None:
 
 
 def _clone_choices(map: str, new_map: str) -> None:
-	"""§5 setting choices carry over as proposals: the target client has not confirmed them (retired settings are left)."""
+	"""§5 setting choices carry over as proposals: the target client has not confirmed them (retired settings are left).
+	Each keeps the recommendation it was decided against, so the copy matches the catalog version it records (M15). A
+	field the target company already decided is shared, not copied (I1)."""
+	from flowlane.intel.catalog import settings
+
 	live = set(frappe.get_all("Intel Setting Item", filters={"retired": 0}, pluck="name"))
-	for name in frappe.get_all("Intel Setting Choice", filters={"process_map": map}, pluck="name"):
-		source = frappe.get_doc("Intel Setting Choice", name)
-		if source.setting_item not in live:
+	target = frappe.db.get_value("Flowlane Process Map", new_map, "intel_company")
+	have = set(settings.company_choices(target))
+	for row in settings.snapshot_source(map):
+		source = frappe.get_doc("Intel Setting Choice", row)
+		if source.setting_item not in live or (source.settings_doctype, source.fieldname) in have:
 			continue
 		doc = frappe.get_doc(
 			{"doctype": "Intel Setting Choice", "process_map": new_map, "setting_item": source.setting_item, "chosen_value": source.chosen_value, "reason": source.reason}
 		)
 		doc.flags.draft = True  # nobody at the target decided it yet
+		doc.flags.keep_recommendation = source.recommended_value
 		try:
 			doc.insert(ignore_permissions=True)
 		except frappe.ValidationError:  # the catalog moved since: the target decides afresh

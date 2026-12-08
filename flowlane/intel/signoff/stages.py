@@ -105,6 +105,13 @@ def _acceptance_checks(map: str) -> list[str]:
 BLOCKER_CHECKS: tuple[Callable[[str], list[str]], ...] = (_register_checks, _acceptance_checks)
 
 
+def stage_a_blockers(map: str) -> list[str]:
+	"""Stage A cannot be signed while the company's designs disagree on a shared setting (I1)."""
+	from flowlane.intel.catalog import settings
+
+	return settings.conflict_blockers(map)
+
+
 def stage_b_blockers(map: str, a_pack: str | None | object = ...) -> list[str]:
 	"""Why stage B cannot be submitted (empty = it can). `a_pack`: a current_a_pack result already computed."""
 	if a_pack is ...:
