@@ -74,3 +74,23 @@ class IntelDesignTestCase(IntegrationTestCase):
 		frappe.db.rollback()
 		delete_maps(company_maps())
 		frappe.db.commit()
+
+
+def custom_field_row(test, dt: str, fieldname: str, **values) -> str:
+	"""A Custom Field record without its column (I4): `db_insert` writes only the row, so no DDL runs and nothing commits;
+	the meta sees the field. The test's cleanup deletes the row and clears the meta cache. Tests never insert Custom
+	Fields, DocTypes or Property Setters through `insert()` (guarded by test_no_ddl)."""
+	name = f"{dt}-{fieldname}"
+	doc = frappe.get_doc({"doctype": "Custom Field", "name": name, "dt": dt, "fieldname": fieldname, "fieldtype": "Data", "label": fieldname, "is_system_generated": 0, **values})
+	doc.creation = doc.modified = frappe.utils.now()
+	doc.owner = doc.modified_by = frappe.session.user
+	doc.db_insert()
+	frappe.clear_cache(doctype=dt)
+
+	def drop():
+		frappe.db.delete("Custom Field", {"name": name})
+		frappe.clear_cache(doctype=dt)
+
+	test.addCleanup(drop)
+	return name
+

@@ -3,6 +3,7 @@ from unittest import mock
 import frappe
 from frappe.tests import IntegrationTestCase
 
+from flowlane.intel.design.testing import custom_field_row
 from flowlane.intel.stepcard import fields, origin
 
 PO = "Purchase Order"
@@ -13,10 +14,7 @@ class TestStepCardFields(IntegrationTestCase):
 		frappe.db.savepoint("stepcard_fields")
 
 	def tearDown(self):
-		try:
-			frappe.db.rollback(save_point="stepcard_fields")
-		except frappe.db.OperationalError:
-			frappe.db.rollback()  # a Custom Field's DDL committed and dropped the savepoint
+		frappe.db.rollback(save_point="stepcard_fields")
 		frappe.clear_cache(doctype=PO)
 
 	def _by_field(self, doctype=PO, table=None):
@@ -60,32 +58,14 @@ class TestStepCardFields(IntegrationTestCase):
 		self.assertFalse([c for f in by_field.values() for c in f.get("changes", []) if c["from"] == c["to"]])
 
 	def test_custom_field_user_made_is_configured(self):
-		field = frappe.get_doc(
-			{
-				"doctype": "Custom Field",
-				"dt": PO,
-				"fieldname": "intel_sc_probe",
-				"fieldtype": "Data",
-				"label": "Intel SC Probe",
-				"insert_after": "supplier",
-				"reqd": 1,
-				"is_system_generated": 0,
-			}
-		).insert(ignore_permissions=True)
-		self.addCleanup(self._drop_field, field.name)
-		frappe.clear_cache(doctype=PO)
+		name = custom_field_row(self, PO, "intel_sc_probe", label="Intel SC Probe", insert_after="supplier", reqd=1)  # no DDL (I4)
 		item = self._by_field()["intel_sc_probe"]
 		self.assertEqual(item["origin"], "Configured")
 		self.assertEqual(item["source"]["doctype"], "Custom Field")
-		self.assertEqual(item["source"]["name"], field.name)
+		self.assertEqual(item["source"]["name"], name)
 		self.assertIn("modified", item["source"])
 		self.assertEqual(item["insert_after"], "supplier")
 		self.assertTrue(item["mandatory"])
-
-	def _drop_field(self, name):
-		frappe.delete_doc("Custom Field", name, force=True)
-		frappe.db.commit()
-		frappe.clear_cache(doctype=PO)
 
 	def test_record_tag_for_other_records(self):
 		self.assertEqual(origin.record_tag(None, True), "Standard")

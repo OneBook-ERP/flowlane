@@ -3,7 +3,7 @@ import json
 import frappe
 
 from flowlane.intel.design.generate import _is_configured, apply_variants, generate_tobe
-from flowlane.intel.design.testing import CYCLE, TEST_COMPANY, IntelDesignTestCase
+from flowlane.intel.design.testing import CYCLE, TEST_COMPANY, IntelDesignTestCase, custom_field_row
 
 COMPANY = TEST_COMPANY
 
@@ -11,10 +11,6 @@ COMPANY = TEST_COMPANY
 class TestGenerate(IntelDesignTestCase):
 	def setUp(self):
 		self.map = self.make_design()
-
-	def _drop_field(self, name):
-		frappe.delete_doc("Custom Field", name, force=True)
-		frappe.db.commit()
 
 	def _step_ids(self):
 		return {
@@ -65,17 +61,7 @@ class TestGenerate(IntelDesignTestCase):
 		# Purchase Invoice: the demo PO Approval workflow (a legitimate 'Configured' signal) may exist on Purchase Order
 		self.assertEqual(states["Purchase Receipt"], "Standard")
 		self.assertFalse(_is_configured("Purchase Invoice"))
-		field = frappe.get_doc(
-			{
-				"doctype": "Custom Field",
-				"dt": "Purchase Invoice",
-				"fieldname": "intel_test_field",
-				"fieldtype": "Data",
-				"label": "Intel Test",
-				"is_system_generated": 0,
-			}
-		).insert()
-		self.addCleanup(self._drop_field, field.name)
+		custom_field_row(self, "Purchase Invoice", "intel_test_field", label="Intel Test")  # row only: no DDL (I4)
 		self.assertTrue(_is_configured("Purchase Invoice"))
 
 	def test_custom_code_edge_marks_both_steps_configured(self):

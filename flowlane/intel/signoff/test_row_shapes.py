@@ -49,6 +49,21 @@ class TestRowShapes(StageTestCase):
 		self.assertEqual(set(row_keys("tests", 4)), TEST_4)
 		self.assertEqual(row_keys("tests", 3), ())
 
+	def test_row_since_pinned(self):
+		"""M12: the whole table is pinned; adding a key to a signed section needs a new schema number here."""
+		pinned = {
+			"steps": {"step_code": 3},
+			"requirements": dict.fromkeys(REQUIREMENT_3, 3),
+			"gap_elements": dict.fromkeys(("gap_id", "req_id", "behaviour", "fix_type", "tier", "size", "business_reason", "solution_note"), 3),
+			"context": dict.fromkeys(("kind", "text", "measure", "sequence"), 3),
+			"tests": dict.fromkeys(TEST_4, 4),
+			"settings": dict.fromkeys(("setting", "chosen_value", "recommended_value", "reason"), 5),
+			"outputs": dict.fromkeys(("output_type", "ref_name", "use", "step_code", "req_id"), 5),
+			"integrations": dict.fromkeys(("int_id", "direction", "system", "trigger", "payload", "frequency", "error_handling", "owner_name", "req_id", "status"), 5),
+			"migration": dict.fromkeys(("entity", "source_system", "volume", "cleansing_owner", "cut_off", "checks", "method", "req_id"), 5),
+		}
+		self.assertEqual(ROW_SINCE, pinned)
+
 	def test_schema4_row_shapes_pinned(self):
 		"""Schema 4 (Plan 12) adds only stage B `tests`; every schema-3 row keeps its shape."""
 		req, _ = self.register()
